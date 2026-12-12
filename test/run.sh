@@ -151,7 +151,7 @@ echo "==> Lane-merge branch: dry-run with reads_sheet pointing at the multi-lane
 # {meta.*} values, so sheet rules prune for it; only the concat rules (which
 # bind from the discovered group key) and the paired-end defaults run for it.
 sed -e 's|^reads_sheet = ""$|reads_sheet = "test/fixtures/reads_sheet.tsv"|' \
-    -e 's|^samples = \["S1", "S2", "SE1", "IL1"\]$|samples = ["S1", "S2", "SE1", "IL1", "S1_lane1", "S1_lane2"]|' \
+    -e 's|^samples = \["S1", "S2"\]$|samples = ["S1", "S2", "SE1", "IL1", "S1_lane1", "S1_lane2"]|' \
     main.oxoflow > .lane-merge-test-tmp.oxoflow
 grep -q '^reads_sheet = "test/fixtures/reads_sheet.tsv"$' .lane-merge-test-tmp.oxoflow
 grep -q '^samples = \["S1", "S2", "SE1", "IL1", "S1_lane1", "S1_lane2"\]$' .lane-merge-test-tmp.oxoflow
