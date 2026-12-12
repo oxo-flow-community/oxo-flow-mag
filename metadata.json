@@ -382,7 +382,7 @@
     "trimmomatic"
   ],
   "excluded": [
-    "seqtk mergepe multi-library lane merge (upstream preprocessing_shortread Run/Lane merging) — not ported; the port reads_sheet covers one stream per row (see README Multi-library lanes)"
+    "seqtk mergepe --mergemergedreads pair merge (upstream SEQTK_MERGEPE) — not ported; the separate multi-lane merge is ported via concat_lane_mate (CAT_FASTQ semantics), per the README"
   ],
   "not_applicable": [
     "kaiju — taxonomic profiling with kaiju; not portable: the process is absent from upstream nf-core/mag 5.5.0 entirely (removed upstream), so there is no module script to translate",
@@ -433,7 +433,7 @@
     "engine": "oxo-flow >= 0.17.0",
     "toolchain": "conda envs — pinned",
     "requirements": [
-      "input: paired-end reads as {sample}_R1.fastq.gz / {sample}_R2.fastq.gz in config.input_dir (default test/fixtures/raw); uniform single-end libraries runnable via config.sample_pattern override; interleaved and mixed-library samplesheets not ported",
+      "input: paired-end reads as {sample}_R1.fastq.gz / {sample}_R2.fastq.gz in config.input_dir (default test/fixtures/raw); mixed-layout cohorts (single-end, interleaved) and multi-lane samples via config.reads_sheet — a samplesheet TSV with sample, reads_1, reads_2, reads_layout",
       "compute: up to 12 CPUs / 140 GB RAM per rule (SPAdes 10 CPUs/72 GB/24 h; GTDB-Tk classifywf 2 CPUs/140 GB/12 h; defaults 1 thread/6 GB)",
       "reference: GTDB-Tk database — download gtdbtk_data.tar.gz (~100 GB) or unpacked directory and set config.gtdb_db (oxo-flow cannot download it mid-run)",
       "reference: phiX genome FASTA bundled in the repo (assets/data/GCA_002596845.1_ASM259684v1_genomic.fna.gz) — no download needed",

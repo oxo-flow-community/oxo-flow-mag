@@ -44,10 +44,11 @@ author = "oxo-flow-community"
 
 [config]
 # Input directory containing {sample}_R1.fastq.gz / {sample}_R2.fastq.gz
-# paired-end read files (upstream --input samplesheet; single-end and
-# multi-library lanes are not ported). The repo default ships tiny test
-# fixtures; point this at your data.
+# paired-end read files (upstream --input samplesheet). For single-end,
+# interleaved or mixed-layout cohorts set reads_sheet below; the repo
+# default ships tiny test fixtures — point this at your data.
 input_dir = "test/fixtures/raw"
+# Output directory for published results (upstream --outdir).
 out_dir = "results"
 # Sheet-mode input (off by default): when reads_sheet is set to a TSV path,
 # it is loaded as [workflow].metadata_file (per-sample read paths + layout)
