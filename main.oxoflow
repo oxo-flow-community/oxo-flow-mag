@@ -237,7 +237,11 @@ cohort_samples = "S1 S2"
 
 [[sample_groups]]
 name = "cohort"
-samples = ["S1", "S2", "SE1", "IL1"]
+# Default mode runs exactly the paired-end fixtures shipped in
+# test/fixtures/raw/ (S1, S2). Single-end/interleaved/lane layouts belong
+# to sheet mode (set reads_sheet) and their own fixtures — listing samples
+# here that default mode cannot resolve makes every cohort rule fail.
+samples = ["S1", "S2"]
 
 [defaults]
 threads = 1
