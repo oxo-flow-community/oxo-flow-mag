@@ -16,6 +16,10 @@ description = "nf-core/mag 5.5.0 02_assembly fragment"
 [[rules]]
 name = "spades"
 when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_1} == ''"
+# remove_phix and bbnorm reads are alternatives (bbnorm supersedes when
+# on). optional = "any" keeps the full-run planner from pruning the rule
+# when the inactive producer is when-gated false.
+optional = "any"
 input = [
     # Both read variants are optional globs: the shell prefers bbnorm when
     # --bbnorm is on, else the phiX-removed reads — the inactive variant
@@ -143,6 +147,9 @@ conda = "envs/spades.yaml"
 [[rules]]
 name = "megahit"
 when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_1} == ''"
+# Alternative read inputs (see spades): optional = "any" is the declared
+# alternative-input pattern.
+optional = "any"
 input = [
     # Both read variants are optional globs (see spades).
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz*",

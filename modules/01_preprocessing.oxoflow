@@ -513,6 +513,12 @@ conda = "envs/bowtie2.yaml"
 [[rules]]
 name = "host_removal_align"
 when = "config.host_fasta != ''"
+# Alternative clip-tool inputs (see phix_align): exactly one variant
+# materializes, the rest are when-gated false. optional = "any" is the
+# declared alternative-input pattern; without it the full-run planner
+# prunes this rule (and its dependents) when the inactive producers are
+# pruned.
+optional = "any"
 input = [
     # Optional globs for the clip-tool variants (see phix_align) — exactly
     # one materializes per clip_tool; host_index stays literal.
@@ -587,6 +593,12 @@ conda = "envs/bowtie2.yaml"
 [[rules]]
 name = "phix_align"
 when = "config.reads_sheet == '' || {meta.reads_2} != ''"
+# The clipped-read candidates below are alternatives: exactly one clip
+# variant is produced (clip_tool), the others are when-gated false.
+# optional = "any" is the declared alternative-input pattern; without it
+# the full-run planner prunes this rule (and every assembly rule behind
+# it) because the inactive producers are pruned first.
+optional = "any"
 input = [
     # All clipped-read candidates are optional globs: exactly one clip
     # variant materializes per clip_tool value, and the resume manifest must
