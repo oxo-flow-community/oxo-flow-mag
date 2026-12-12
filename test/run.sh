@@ -43,11 +43,13 @@ sed -e 's/^generate_bigmag_file = false$/generate_bigmag_file = true/' \
     -e 's/^run_gunc = false$/run_gunc = true/' \
     -e 's/^run_checkm = false$/run_checkm = true/' \
     -e 's/^run_checkm2 = false$/run_checkm2 = true/' \
+    -e 's/^cat_db = ""$/cat_db = "resources\/CAT"/' \
     main.oxoflow > .bigmag-test-tmp.oxoflow
 grep -q '^generate_bigmag_file = true$' .bigmag-test-tmp.oxoflow
 grep -q '^run_gunc = true$' .bigmag-test-tmp.oxoflow
 grep -q '^run_checkm = true$' .bigmag-test-tmp.oxoflow
 grep -q '^run_checkm2 = true$' .bigmag-test-tmp.oxoflow
+grep -q '^cat_db = "resources/CAT"$' .bigmag-test-tmp.oxoflow
 trap 'rm -f .bigmag-test-tmp.oxoflow' EXIT
 "$OXO" dry-run .bigmag-test-tmp.oxoflow --samples first:1 > /tmp/oxo-dryrun-bigmag-$$.txt 2>&1
 # Plan lines are plain rule names (no module prefix in this port)
