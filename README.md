@@ -213,7 +213,7 @@ Override any config value on the command line with `KEY=VALUE` arguments (`oxo-f
 
 Each gate activates exactly its own branch: with the default config the executed plan (134 rules of 370 total) is identical to the pre-branch port, and toggling one key adds only that branch's rules (verified by `dry-run` per key).
 
-### Not ported (with reasons)
+### Branch notes (ported and non-goals)
 
 - **Long-read preprocessing QC** (chopper / nanoq / nanolyse / porechop(+abi) / filtlong / nanoplot; upstream `preprocessing_longread`, QC on by default — `skip_longread_qc=false`): ported as `modules/13_longread_qc.oxoflow`, gated by `long_reads_qc = true` — the port keeps the pre-existing default (QC-passed FASTQ) and opts into the chain; the upstream defaults for the trimming/filtering tools are mirrored (`porechop_abi`, `chopper`) and the lambda reference is bundled (`assets/data/GCA_000840245.1_...fna.gz`, upstream projectDir asset).
 - **Long-read host removal** (upstream `hostremoval_longread`, minimap2 + samtools chain): ported in the same module — activates with `long_reads_qc = true` when `host_fasta` is supplied (`MINIMAP2_HOST_INDEX` → `MINIMAP2_HOST_ALIGN` → `SAMTOOLS_HOSTREMOVED_UNMAPPED`; minimap2 presets from the platform like upstream MINIMAP2_HOST_ALIGN).
