@@ -50,7 +50,7 @@ trap 'rm -f .bigmag-test-tmp.oxoflow' EXIT
 "$OXO" dry-run .bigmag-test-tmp.oxoflow --samples first:1 > /tmp/oxo-dryrun-bigmag-$$.txt 2>&1
 # Plan lines are plain rule names (no module prefix in this port)
 grep -qE "^[[:space:]]*[0-9]+\. bigmag_summary[^ ]*[[:space:]]+\[(run|RUN)\]" /tmp/oxo-dryrun-bigmag-$$.txt \
-    || { echo "BigMAG branch: bigmag_summary not scheduled"; exit 1; }
+    || { echo "BigMAG branch: bigmag_summary not scheduled"; cat /tmp/oxo-dryrun-bigmag-$$.txt; exit 1; }
 if grep -qE "^[[:space:]]*[0-9]+\. bigmag_summary[^ ]*[[:space:]]+\[(run|RUN)\]" /tmp/oxo-dryrun-$$.txt; then
     echo "BigMAG branch: bigmag_summary scheduled with default config"; exit 1
 fi
