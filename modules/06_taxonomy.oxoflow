@@ -1203,6 +1203,12 @@ conda = "envs/gtdbtk_summary.yaml"
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "bin_summary"
+# CAT/CheckM/CheckM2/GTDB-Tk tables are conditional contributions — the
+# shell guards each with [ -s ] — so this is the alternative-input pattern:
+# optional = "any" keeps the summary (and its consumers) in the plan when
+# those branches are off instead of pruning it in full-run dead-node
+# propagation.
+optional = "any"
 input = [
     "{config.out_dir}/GenomeBinning/depths/bins/bin_depths_summary.tsv",
     "{config.out_dir}/GenomeBinning/QC/quast_bin_summary.tsv",
@@ -1772,6 +1778,11 @@ conda = "envs/prokka.yaml"
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "multiqc"
+# The result dirs are contributed by optional branches; the shell passes
+# only the dirs that exist, so MultiQC is the alternative-input pattern:
+# optional = "any" keeps it in the plan (e.g. with run_gtdbtk=false, when
+# no results/Taxonomy producer survives).
+optional = "any"
 input = [
     "{config.out_dir}/QC_shortreads",
     "{config.out_dir}/Assembly",
