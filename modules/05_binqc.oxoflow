@@ -2107,7 +2107,6 @@ conda = "envs/quast.yaml"
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "concat_busco"
-input = ["{config.out_dir}/GenomeBinning/QC/BUSCO"]
 output = ["{config.out_dir}/GenomeBinning/QC/busco_summary.tsv"]
 depends_on = [
     "busco_spades_metabat2",
@@ -2196,7 +2195,6 @@ conda = "envs/mag_depths_summary.yaml"
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "concat_quast"
-input = ["{config.out_dir}/GenomeBinning/QC"]
 output = ["{config.out_dir}/GenomeBinning/QC/quast_bin_summary.tsv"]
 depends_on = [
     "quast_bins_spades_metabat2",
