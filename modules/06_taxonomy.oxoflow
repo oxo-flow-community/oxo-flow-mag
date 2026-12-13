@@ -1148,10 +1148,6 @@ conda = "envs/gtdbtk.yaml"
 [[rules]]
 name = "gtdbtk_summary"
 when = "config.run_gtdbtk"
-input = [
-    "intermediates/binning/gtdbtk/discarded",
-    "intermediates/binning/gtdbtk/summaries",
-]
 output = ["{config.out_dir}/Taxonomy/GTDB-Tk/gtdbtk_summary.tsv"]
 depends_on = [
     "gtdbtk_spades_metabat2",
