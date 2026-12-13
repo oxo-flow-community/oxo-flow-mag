@@ -2150,7 +2150,6 @@ conda = "envs/qsv.yaml"
 [[rules]]
 name = "mag_depths_summary"
 input = [
-    "intermediates/binning/depths/bins",
     # the helper ships in the repo, not on the env PATH (live: bare
     # `get_mag_depths_summary.py` -> command not found; upstream had
     # it in the container's bin/)
