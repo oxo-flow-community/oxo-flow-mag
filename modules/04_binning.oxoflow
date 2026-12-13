@@ -1196,6 +1196,7 @@ input = [
 ]
 output = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
+    "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
     "{config.out_dir}/GenomeBinning/SemiBin2/log",
 ]
 depends_on = ["bowtie2_align_spades"]
@@ -1226,7 +1227,11 @@ SemiBin2 \\
     $env_args
 mv ./$prefix/output_bins/ bins/
 mv ./$prefix/SemiBinRun.log $prefix.SemiBinRun.log
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log"
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log"
+# Unbinned contigs feed the BUSCO/QUAST "unclassified" QC inputs.
+if ls bins/*unbinned*.fa.gz >/dev/null 2>&1; then
+    mv bins/*unbinned*.fa.gz "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/"
+fi
 if ls bins/*.fa.gz >/dev/null 2>&1; then
     mv bins/*.fa.gz "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/"
 fi
@@ -1251,6 +1256,7 @@ input = [
 ]
 output = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
+    "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
     "{config.out_dir}/GenomeBinning/SemiBin2/log",
 ]
 depends_on = ["bowtie2_align_megahit"]
@@ -1281,7 +1287,11 @@ SemiBin2 \\
     $env_args
 mv ./$prefix/output_bins/ bins/
 mv ./$prefix/SemiBinRun.log $prefix.SemiBinRun.log
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log"
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log"
+# Unbinned contigs feed the BUSCO/QUAST "unclassified" QC inputs.
+if ls bins/*unbinned*.fa.gz >/dev/null 2>&1; then
+    mv bins/*unbinned*.fa.gz "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/"
+fi
 if ls bins/*.fa.gz >/dev/null 2>&1; then
     mv bins/*.fa.gz "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/"
 fi
