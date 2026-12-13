@@ -193,6 +193,7 @@ input = [
 output = [
     "intermediates/binning/metabat2/{sample}/SPAdes-MetaBAT2-{sample}.unbinned.fa.gz",
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
+    "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
     "{config.out_dir}/GenomeBinning/MetaBAT2/discarded",
 ]
 depends_on = ["depths_spades"]
@@ -240,6 +241,7 @@ mv $prefix.tsv.gz "$wd/intermediates/binning/metabat2/{sample}/"
 for f in $prefix.*.fa.gz; do
     [ -e "$f" ] && mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/"
 done
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned"
 cd "$wd"
 rm -rf .tmp/metabat2_spades_{sample}
 """
@@ -267,6 +269,7 @@ input = [
 output = [
     "intermediates/binning/metabat2/{sample}/MEGAHIT-MetaBAT2-{sample}.unbinned.fa.gz",
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
+    "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
     "{config.out_dir}/GenomeBinning/MetaBAT2/discarded",
 ]
 depends_on = ["depths_megahit"]
@@ -314,6 +317,7 @@ mv $prefix.tsv.gz "$wd/intermediates/binning/metabat2/{sample}/"
 for f in $prefix.*.fa.gz; do
     [ -e "$f" ] && mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/"
 done
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned"
 cd "$wd"
 rm -rf .tmp/metabat2_megahit_{sample}
 """
@@ -345,6 +349,7 @@ input = [
 output = [
     "intermediates/binning/maxbin2/{sample}/SPAdes-MaxBin2-{sample}.noclass.gz",
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
+    "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
     "{config.out_dir}/GenomeBinning/MaxBin2/discarded",
 ]
 depends_on = ["convert_depths_spades"]
@@ -398,6 +403,7 @@ mv $prefix.summary "$wd/{config.out_dir}/GenomeBinning/MaxBin2/"
 for f in $prefix.*.fa.gz; do
     [ -e "$f" ] && mv "$f" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/"
 done
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned"
 cd "$wd"
 rm -rf .tmp/maxbin2_spades_{sample}
 """
@@ -419,6 +425,7 @@ input = [
 output = [
     "intermediates/binning/maxbin2/{sample}/MEGAHIT-MaxBin2-{sample}.noclass.gz",
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
+    "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
     "{config.out_dir}/GenomeBinning/MaxBin2/discarded",
 ]
 depends_on = ["convert_depths_megahit"]
@@ -470,6 +477,7 @@ mv $prefix.summary "$wd/{config.out_dir}/GenomeBinning/MaxBin2/"
 for f in $prefix.*.fa.gz; do
     [ -e "$f" ] && mv "$f" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/"
 done
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned"
 cd "$wd"
 rm -rf .tmp/maxbin2_megahit_{sample}
 """
@@ -716,7 +724,7 @@ input = [
     "intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa",
     "intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}.csv",
 ]
-output = ["{config.out_dir}/GenomeBinning/CONCOCT/bins"]
+output = ["{config.out_dir}/GenomeBinning/CONCOCT/bins", "{config.out_dir}/GenomeBinning/CONCOCT/unbinned"]
 depends_on = ["concoct_merge_spades"]
 description = "Extract the SPAdes CONCOCT bins (upstream CONCOCT_EXTRACTFASTABINS)"
 shell = """
@@ -734,6 +742,7 @@ for i in $prefix/*.fa; do
 done
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins"
 mv ${prefix}_*.fa.gz "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned"
 cd "$wd"
 rm -rf .tmp/concoct_spades_{sample}
 """
@@ -752,7 +761,7 @@ input = [
     "intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa",
     "intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}.csv",
 ]
-output = ["{config.out_dir}/GenomeBinning/CONCOCT/bins"]
+output = ["{config.out_dir}/GenomeBinning/CONCOCT/bins", "{config.out_dir}/GenomeBinning/CONCOCT/unbinned"]
 depends_on = ["concoct_merge_megahit"]
 description = "Extract the MEGAHIT CONCOCT bins (upstream CONCOCT_EXTRACTFASTABINS)"
 shell = """
@@ -770,6 +779,7 @@ for i in $prefix/*.fa; do
 done
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins"
 mv ${prefix}_*.fa.gz "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned"
 cd "$wd"
 rm -rf .tmp/concoct_megahit_{sample}
 """
