@@ -2458,7 +2458,6 @@ conda = "envs/catpack.yaml"
 [[rules]]
 name = "catpack_bat_summary"
 when = "config.cat_db"
-input = ["{config.out_dir}/Taxonomy/CAT"]
 output = ["{config.out_dir}/Taxonomy/CAT/bat_summary.tsv"]
 depends_on = [
     "catpack_addnames_spades_metabat2",

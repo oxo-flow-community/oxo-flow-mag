@@ -452,6 +452,7 @@ conda = "envs/trimmomatic.yaml"
 name = "phix_build"
 input = ["{config.phix_reference}"]
 output = [
+    "intermediates/binning/phix_index",
     "intermediates/binning/phix_index/GCA_002596845.1_ASM259684v1_genomic.fna.1.bt2",
     "intermediates/binning/phix_index/GCA_002596845.1_ASM259684v1_genomic.fna.rev.1.bt2",
 ]

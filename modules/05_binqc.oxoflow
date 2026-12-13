@@ -3720,7 +3720,6 @@ conda = "envs/checkm.yaml"
 [[rules]]
 name = "concat_checkm_tsv"
 when = "config.run_checkm"
-input = ["{config.out_dir}/GenomeBinning/QC/CheckM"]
 output = ["{config.out_dir}/GenomeBinning/QC/checkm_summary.tsv"]
 depends_on = [
     "checkm_qa_spades_metabat2",
@@ -4520,7 +4519,6 @@ conda = "envs/checkm2.yaml"
 [[rules]]
 name = "concat_checkm2_tsv"
 when = "config.run_checkm2"
-input = ["{config.out_dir}/GenomeBinning/QC/CheckM2"]
 output = ["{config.out_dir}/GenomeBinning/QC/checkm2_summary.tsv"]
 depends_on = [
     "checkm2_spades_metabat2",
@@ -5490,7 +5488,6 @@ conda = "envs/gunc.yaml"
 [[rules]]
 name = "concat_gunc_tsv"
 when = "config.run_gunc"
-input = ["{config.out_dir}/GenomeBinning/QC/GUNC/raw"]
 output = ["{config.out_dir}/GenomeBinning/QC/gunc_summary.tsv"]
 depends_on = [
     "gunc_spades_metabat2",
@@ -6058,7 +6055,6 @@ conda = "envs/gunc.yaml"
 [[rules]]
 name = "concat_gunc_checkm_tsv"
 when = "config.run_gunc && config.run_checkm"
-input = ["{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged"]
 output = ["{config.out_dir}/GenomeBinning/QC/gunc_checkm_summary.tsv"]
 depends_on = [
     "gunc_mergecheckm_spades_metabat2",

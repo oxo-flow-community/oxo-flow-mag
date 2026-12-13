@@ -1648,7 +1648,6 @@ conda = "envs/tiara_classify.yaml"
 [[rules]]
 name = "concat_tiara_tsv"
 when = "config.bin_domain_classification"
-input = ["{config.out_dir}/GenomeBinning/Tiara"]
 output = ["{config.out_dir}/GenomeBinning/Tiara/tiara_summary.tsv"]
 depends_on = [
     "tiara_classify_spades_metabat2_bins",
