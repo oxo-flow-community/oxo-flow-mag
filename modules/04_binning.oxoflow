@@ -804,6 +804,7 @@ input = [
 ]
 output = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
+    "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
     "{config.out_dir}/GenomeBinning/COMEBin/stats",
 ]
 depends_on = ["bowtie2_align_spades"]
@@ -828,7 +829,7 @@ for filename in $prefix/comebin_res_bins/*.fa.gz; do
     mv "$filename" "$prefix/comebin_res_bins/$prefix.$(basename "$filename")"
 done
 rm local_assembly.fasta
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins" "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats"
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins" "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned" "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats"
 mv $prefix/comebin_res_bins/*.fa.gz "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/"
 mv $prefix/comebin_res.tsv $prefix/comebin.log "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats/"
 cd "$wd"
@@ -851,6 +852,7 @@ input = [
 ]
 output = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
+    "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
     "{config.out_dir}/GenomeBinning/COMEBin/stats",
 ]
 depends_on = ["bowtie2_align_megahit"]
@@ -875,7 +877,7 @@ for filename in $prefix/comebin_res_bins/*.fa.gz; do
     mv "$filename" "$prefix/comebin_res_bins/$prefix.$(basename "$filename")"
 done
 rm local_assembly.fasta
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins" "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats"
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins" "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned" "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats"
 mv $prefix/comebin_res_bins/*.fa.gz "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/"
 mv $prefix/comebin_res.tsv $prefix/comebin.log "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats/"
 cd "$wd"
