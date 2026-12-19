@@ -326,6 +326,16 @@ if mode == "forbid":
 if mode == "fail_no_output":
     sys.exit(1)
 out = args[args.index("--out") + 1]
+count_file = os.environ.get("BUSCO_COUNT_FILE")
+n = 1
+if count_file:
+    try:
+        n = int(open(count_file).read()) + 1
+    except Exception:
+        n = 1
+    open(count_file, "w").write(str(n))
+if mode == "fail_on_second" and n >= int(os.environ.get("BUSCO_FAIL_ON", "2")):
+    mode = "fail_after_output"
 os.makedirs(out, exist_ok=True)
 if mode == "missing_summary":
     sys.exit(0)
@@ -466,6 +476,16 @@ if mode == "forbid":
 if mode == "fail_no_output":
     sys.exit(1)
 if args[0] == "lineage_wf":
+    count_file = os.environ.get("CHECKM_COUNT_FILE")
+    n = 1
+    if count_file:
+        try:
+            n = int(open(count_file).read()) + 1
+        except Exception:
+            n = 1
+        open(count_file, "w").write(str(n))
+    if mode == "fail_on_second" and n >= int(os.environ.get("CHECKM_FAIL_ON", "2")):
+        mode = "fail_after_output"
     outdir = args[-1]
     tsv = args[args.index("-f") + 1]
     os.makedirs(outdir, exist_ok=True)
@@ -477,7 +497,20 @@ if args[0] == "lineage_wf":
     if mode == "fail_after_output":
         sys.exit(1)
 elif args[0] == "qa":
+    count_file = os.environ.get("CHECKM_QA_COUNT_FILE")
+    n = 1
+    if count_file:
+        try:
+            n = int(open(count_file).read()) + 1
+        except Exception:
+            n = 1
+        open(count_file, "w").write(str(n))
+    if mode == "fail_on_second_qa" and n >= int(os.environ.get("CHECKM_QA_FAIL_ON", "2")):
+        mode = "fail_after_output"
     qfile = args[args.index("--file") + 1]
+    if mode == "empty_qa":
+        open(qfile, "w").close()
+        sys.exit(0)
     with open(qfile, "w") as fh:
         fh.write("Bin Id\tCompleteness\tContamination\n")
         fh.write("bin1\t95.0\t1.0\n")
@@ -497,6 +530,16 @@ if mode == "forbid":
     sys.exit(77)
 if mode == "fail_no_output":
     sys.exit(1)
+count_file = os.environ.get("CHECKM2_COUNT_FILE")
+n = 1
+if count_file:
+    try:
+        n = int(open(count_file).read()) + 1
+    except Exception:
+        n = 1
+    open(count_file, "w").write(str(n))
+if mode == "fail_on_second" and n >= int(os.environ.get("CHECKM2_FAIL_ON", "2")):
+    mode = "fail_after_output"
 out = args[args.index("--output-directory") + 1]
 os.makedirs(out, exist_ok=True)
 with open(os.path.join(out, "quality_report.tsv"), "w") as fh:
@@ -519,6 +562,28 @@ if mode == "forbid":
 if mode == "fail_no_output":
     sys.exit(1)
 if args[0] == "run":
+    count_file = os.environ.get("GUNC_COUNT_FILE")
+    n = 1
+    if count_file:
+        try:
+            n = int(open(count_file).read()) + 1
+        except Exception:
+            n = 1
+        open(count_file, "w").write(str(n))
+    if mode == "fail_on_second" and n >= int(os.environ.get("GUNC_FAIL_ON", "2")):
+        mode = "fail_after_output"
+    if mode == "no_tables":
+        sys.exit(0)
+    if mode == "empty_maxcss":
+        open("gunc_db_maxCSS_level.tsv", "w").close()
+        if os.environ.get("GUNC_ALL_LEVELS_MODE") != "absent":
+            with open("gunc_db_all_levels.tsv", "w") as fh:
+                fh.write("genome\tlevel\nbin1\t0.1\n")
+        sys.exit(0)
+    if mode == "all_only":
+        with open("gunc_db_all_levels.tsv", "w") as fh:
+            fh.write("genome\tlevel\nbin1\t0.1\n")
+        sys.exit(0)
     with open("gunc_db_maxCSS_level.tsv", "w") as fh:
         fh.write("genome\tmaxCSS\nbin1\t0.1\n")
     if mode != "no_all_levels":
@@ -527,6 +592,16 @@ if args[0] == "run":
     if mode == "fail_after_output":
         sys.exit(1)
 elif args[0] == "merge_checkm":
+    merge_count = os.environ.get("GUNC_MERGE_COUNT_FILE")
+    mn = 1
+    if merge_count:
+        try:
+            mn = int(open(merge_count).read()) + 1
+        except Exception:
+            mn = 1
+        open(merge_count, "w").write(str(mn))
+    if mode == "fail_on_second_merge" and mn >= int(os.environ.get("GUNC_MERGE_FAIL_ON", "2")):
+        mode = "fail_after_output"
     with open("gunc_merge_checkm.tsv", "w") as fh:
         fh.write("genome\tcheckm\tgunc\nbin1\t95.0\t0.1\n")
     if mode == "fail_after_output":
@@ -591,10 +666,144 @@ if mode == "forbid":
 if mode == "fail_no_output":
     sys.exit(1)
 out = args[args.index("--output_path") + 1]
-os.makedirs(out, exist_ok=True)
-if mode != "no_bins":
-    with open(os.path.join(out, out + "_bin1.fa"), "w") as fh:
-        fh.write(">c1\nACGTACGT\n")
+# Real CONCOCT 1.1.0 extract_fasta_bins.py does NOT mkdir output_path,
+# requires contig_id/cluster_id CSV columns, and writes <cluster_id>.fa.
+if not os.path.isdir(out):
+    sys.stderr.write("extract_fasta_bins: output_path directory does not exist: " + out + "\n")
+    sys.exit(1)
+csv_path = args[1]
+with open(csv_path) as fh:
+    rows = [line.rstrip("\n").split(",") for line in fh if line.strip()]
+if not rows or rows[0] not in (["contig_id", "cluster_id"], ["contig_id", "cluster_id", ""]):
+    if not rows or rows[0][:2] != ["contig_id", "cluster_id"]:
+        sys.stderr.write("extract_fasta_bins: CSV header must be contig_id,cluster_id; got " + repr(rows[:1]) + "\n")
+        sys.exit(1)
+clusters = []
+for row in rows[1:]:
+    if len(row) >= 2 and row[1] not in clusters:
+        clusters.append(row[1])
+if mode == "no_bins":
+    clusters = []
+if mode == "partial_cluster":
+    clusters = clusters[:1]
+for cid in clusters:
+    with open(os.path.join(out, cid + ".fa"), "w") as fh:
+        fh.write(">cluster_" + cid + "\nACGTACGT\n")
 if mode == "fail_after_output":
     sys.exit(1)
+""")
+
+
+def install_concat_ale_summary_stubs(bindir):
+    write_stub(bindir, "qsv", r"""
+import os, sys
+args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("qsv " + " ".join(args) + "\n")
+mode = os.environ.get("QSV_STUB_MODE", "success")
+if mode == "forbid":
+    sys.exit(77)
+if mode == "fail_no_output":
+    sys.exit(1)
+if "cat" not in args or "--delimiter" not in args:
+    sys.exit(2)
+out = args[args.index("-o") + 1]
+files = []
+skip_next = False
+for i, a in enumerate(args):
+    if skip_next:
+        skip_next = False
+        continue
+    if a in ("-o", "--delimiter"):
+        skip_next = True
+        continue
+    if a == "cat" or a == "rowskey" or a.startswith("--"):
+        continue
+    if os.path.isfile(a):
+        files.append(a)
+lines = []
+for path in files:
+    data = open(path).read().splitlines()
+    if not data:
+        continue
+    if not lines:
+        lines.extend(data)
+    else:
+        lines.extend(data[1:] if len(data) > 1 else [])
+if mode == "empty_output":
+    open(out, "w").close()
+    sys.exit(0)
+with open(out, "w") as fh:
+    fh.write("\n".join(lines) + ("\n" if lines else ""))
+if mode == "fail_after_output":
+    sys.exit(1)
+""")
+    write_stub(bindir, "ALE", r"""
+import os, sys
+args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("ALE " + " ".join(args) + "\n")
+mode = os.environ.get("ALE_STUB_MODE", "success")
+if mode == "forbid":
+    sys.exit(77)
+if mode == "fail_no_output":
+    sys.exit(1)
+out = args[-1]
+if mode == "empty_output":
+    open(out, "w").close()
+    sys.exit(0)
+with open(out, "w") as fh:
+    fh.write("ALE score -123.45\n")
+if mode == "fail_after_output":
+    sys.exit(1)
+""")
+    write_stub(bindir, "python", r"""
+import os, sys
+script = os.path.basename(sys.argv[1])
+args = sys.argv[2:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("python " + script + " " + " ".join(args) + "\n")
+def opt(name):
+    return args[args.index(name) + 1]
+if script == "summary_gtdbtk.py":
+    mode = os.environ.get("SUMMARY_PY_MODE", "success")
+    if mode == "forbid":
+        sys.exit(77)
+    if mode == "fail_no_output":
+        sys.exit(1)
+    out = opt("--out")
+    if mode == "empty_output":
+        open(out, "w").close()
+        sys.exit(0)
+    with open(out, "w") as fh:
+        fh.write("user_genome\tclassification\tclosest_genome_ani\n")
+        fh.write("bin1.fa\td__Bacteria\t95.5\n")
+    if mode == "fail_after_output":
+        sys.exit(1)
+elif script == "get_mag_depths_summary.py":
+    mode = os.environ.get("DEPTHS_SUMMARY_PY_MODE", "success")
+    if mode == "forbid":
+        sys.exit(77)
+    if mode == "fail_no_output":
+        sys.exit(1)
+    out = opt("--out")
+    if mode == "empty_output":
+        open(out, "w").close()
+        sys.exit(0)
+    depths = args[args.index("--depths") + 1:args.index("--out")]
+    rows = ["bin\tS1"]
+    for path in depths:
+        try:
+            data = open(path).read().splitlines()
+        except OSError:
+            continue
+        for line in data[1:]:
+            if line.strip():
+                rows.append(line)
+    with open(out, "w") as fh:
+        fh.write("\n".join(rows) + "\n")
+    if mode == "fail_after_output":
+        sys.exit(1)
+else:
+    sys.exit(3)
 """)

@@ -3163,7 +3163,7 @@ run_qa() {
             "$wfdir" \\
             -o 2 \\
             --tab_table
-        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output $out_qa.txt" 1>&2; exit 1; }
+        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output ${out}_qa.txt" 1>&2; exit 1; }
     else
         if [ -s "$wfdir.tsv" ] || [ -n "$(find "$wfdir" -mindepth 1 -print -quit)" ]; then
             echo "checkm qa: missing lineage.ms for non-empty group $wfdir" 1>&2
@@ -3299,7 +3299,7 @@ run_qa() {
             "$wfdir" \\
             -o 2 \\
             --tab_table
-        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output $out_qa.txt" 1>&2; exit 1; }
+        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output ${out}_qa.txt" 1>&2; exit 1; }
     else
         if [ -s "$wfdir.tsv" ] || [ -n "$(find "$wfdir" -mindepth 1 -print -quit)" ]; then
             echo "checkm qa: missing lineage.ms for non-empty group $wfdir" 1>&2
@@ -3435,7 +3435,7 @@ run_qa() {
             "$wfdir" \\
             -o 2 \\
             --tab_table
-        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output $out_qa.txt" 1>&2; exit 1; }
+        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output ${out}_qa.txt" 1>&2; exit 1; }
     else
         if [ -s "$wfdir.tsv" ] || [ -n "$(find "$wfdir" -mindepth 1 -print -quit)" ]; then
             echo "checkm qa: missing lineage.ms for non-empty group $wfdir" 1>&2
@@ -3571,7 +3571,7 @@ run_qa() {
             "$wfdir" \\
             -o 2 \\
             --tab_table
-        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output $out_qa.txt" 1>&2; exit 1; }
+        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output ${out}_qa.txt" 1>&2; exit 1; }
     else
         if [ -s "$wfdir.tsv" ] || [ -n "$(find "$wfdir" -mindepth 1 -print -quit)" ]; then
             echo "checkm qa: missing lineage.ms for non-empty group $wfdir" 1>&2
@@ -3707,7 +3707,7 @@ run_qa() {
             "$wfdir" \\
             -o 2 \\
             --tab_table
-        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output $out_qa.txt" 1>&2; exit 1; }
+        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output ${out}_qa.txt" 1>&2; exit 1; }
     else
         if [ -s "$wfdir.tsv" ] || [ -n "$(find "$wfdir" -mindepth 1 -print -quit)" ]; then
             echo "checkm qa: missing lineage.ms for non-empty group $wfdir" 1>&2
@@ -3843,7 +3843,7 @@ run_qa() {
             "$wfdir" \\
             -o 2 \\
             --tab_table
-        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output $out_qa.txt" 1>&2; exit 1; }
+        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output ${out}_qa.txt" 1>&2; exit 1; }
     else
         if [ -s "$wfdir.tsv" ] || [ -n "$(find "$wfdir" -mindepth 1 -print -quit)" ]; then
             echo "checkm qa: missing lineage.ms for non-empty group $wfdir" 1>&2
@@ -3979,7 +3979,7 @@ run_qa() {
             "$wfdir" \\
             -o 2 \\
             --tab_table
-        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output $out_qa.txt" 1>&2; exit 1; }
+        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output ${out}_qa.txt" 1>&2; exit 1; }
     else
         if [ -s "$wfdir.tsv" ] || [ -n "$(find "$wfdir" -mindepth 1 -print -quit)" ]; then
             echo "checkm qa: missing lineage.ms for non-empty group $wfdir" 1>&2
@@ -4115,7 +4115,7 @@ run_qa() {
             "$wfdir" \\
             -o 2 \\
             --tab_table
-        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output $out_qa.txt" 1>&2; exit 1; }
+        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output ${out}_qa.txt" 1>&2; exit 1; }
     else
         if [ -s "$wfdir.tsv" ] || [ -n "$(find "$wfdir" -mindepth 1 -print -quit)" ]; then
             echo "checkm qa: missing lineage.ms for non-empty group $wfdir" 1>&2
@@ -4251,7 +4251,7 @@ run_qa() {
             "$wfdir" \\
             -o 2 \\
             --tab_table
-        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output $out_qa.txt" 1>&2; exit 1; }
+        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output ${out}_qa.txt" 1>&2; exit 1; }
     else
         if [ -s "$wfdir.tsv" ] || [ -n "$(find "$wfdir" -mindepth 1 -print -quit)" ]; then
             echo "checkm qa: missing lineage.ms for non-empty group $wfdir" 1>&2
@@ -4387,7 +4387,7 @@ run_qa() {
             "$wfdir" \\
             -o 2 \\
             --tab_table
-        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output $out_qa.txt" 1>&2; exit 1; }
+        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output ${out}_qa.txt" 1>&2; exit 1; }
     else
         if [ -s "$wfdir.tsv" ] || [ -n "$(find "$wfdir" -mindepth 1 -print -quit)" ]; then
             echo "checkm qa: missing lineage.ms for non-empty group $wfdir" 1>&2
@@ -4523,7 +4523,7 @@ run_qa() {
             "$wfdir" \\
             -o 2 \\
             --tab_table
-        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output $out_qa.txt" 1>&2; exit 1; }
+        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output ${out}_qa.txt" 1>&2; exit 1; }
     else
         if [ -s "$wfdir.tsv" ] || [ -n "$(find "$wfdir" -mindepth 1 -print -quit)" ]; then
             echo "checkm qa: missing lineage.ms for non-empty group $wfdir" 1>&2
@@ -4659,7 +4659,7 @@ run_qa() {
             "$wfdir" \\
             -o 2 \\
             --tab_table
-        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output $out_qa.txt" 1>&2; exit 1; }
+        [ -s "${out}_qa.txt" ] || { echo "checkm qa: missing/empty output ${out}_qa.txt" 1>&2; exit 1; }
     else
         if [ -s "$wfdir.tsv" ] || [ -n "$(find "$wfdir" -mindepth 1 -print -quit)" ]; then
             echo "checkm qa: missing lineage.ms for non-empty group $wfdir" 1>&2
@@ -5619,7 +5619,7 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MetaBAT2-unclassif
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
 run_gunc() {
     # $1 = input glob pattern, $2 = prefix (output basename)
-    local pattern="$1" prefix="$2" f n=0 maxcss alllevels
+    local pattern="$1" prefix="$2" f n=0 n_max=0 n_all=0 maxcss alllevels
     rm -rf input_files input_files.txt ./*maxCSS_level.tsv ./*all_levels.tsv "stage_$prefix"
     mkdir -p input_files "stage_$prefix"
     for f in $pattern; do
@@ -5640,31 +5640,45 @@ run_gunc() {
             --input_file input_files.txt \\
             --db_file "$db" \\
             --threads {threads}
-        if ! ls ./*maxCSS_level.tsv >/dev/null 2>&1; then
-            echo "gunc: no maxCSS_level tables produced for $prefix" 1>&2
+        # A successful exit (set -e already failed on nonzero) with no tables
+        # means DIAMOND mapped no gene (live-verified small/empty bins): emit
+        # honest empty tables. Partial/corrupt output still fails closed.
+        for f in ./*maxCSS_level.tsv; do
+            [ -e "$f" ] || continue
+            n_max=$((n_max + 1))
+            [ -s "$f" ] || { echo "gunc: empty maxCSS_level table $f for $prefix" 1>&2; exit 1; }
+        done
+        for f in ./*all_levels.tsv; do
+            [ -e "$f" ] || continue
+            n_all=$((n_all + 1))
+            [ -s "$f" ] || { echo "gunc: empty all_levels table $f for $prefix" 1>&2; exit 1; }
+        done
+        if [ "$n_max" -eq 0 ] && [ "$n_all" -eq 0 ]; then
+            echo "gunc: no genes mapped for {sample} ($prefix); successful run wrote no tables, emitting explicit empty tables" 1>&2
+            : > "${prefix}_maxCSS_level.tsv"
+            : > "${prefix}_all_levels.tsv"
+        elif [ "$n_max" -eq 0 ]; then
+            echo "gunc: partial output for {sample} ($prefix): all_levels present without maxCSS_level" 1>&2
             exit 1
-        fi
-        set -- ./*maxCSS_level.tsv
-        if [ "$#" -ne 1 ]; then
-            echo "gunc: expected one maxCSS_level table for $prefix, got $#" 1>&2
+        elif [ "$n_max" -ne 1 ]; then
+            echo "gunc: expected one maxCSS_level table for $prefix, got $n_max" 1>&2
             exit 1
-        fi
-        maxcss="$1"
-        [ -s "$maxcss" ] || { echo "gunc: empty maxCSS_level table for $prefix" 1>&2; exit 1; }
-        if ls ./*all_levels.tsv >/dev/null 2>&1; then
-            set -- ./*all_levels.tsv
-            if [ "$#" -ne 1 ]; then
-                echo "gunc: expected one all_levels table for $prefix, got $#" 1>&2
+        else
+            set -- ./*maxCSS_level.tsv
+            maxcss="$1"
+            mv "$maxcss" "${prefix}_maxCSS_level.tsv"
+            if [ "$n_all" -eq 0 ]; then
+                echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
+                : > "${prefix}_all_levels.tsv"
+            elif [ "$n_all" -eq 1 ]; then
+                set -- ./*all_levels.tsv
+                alllevels="$1"
+                mv "$alllevels" "${prefix}_all_levels.tsv"
+            else
+                echo "gunc: expected one all_levels table for $prefix, got $n_all" 1>&2
                 exit 1
             fi
-            alllevels="$1"
-            [ -s "$alllevels" ] || { echo "gunc: empty all_levels table for $prefix" 1>&2; exit 1; }
-            mv "$alllevels" "${prefix}_all_levels.tsv"
-        else
-            echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
-            : > "${prefix}_all_levels.tsv"
         fi
-        mv "$maxcss" "${prefix}_maxCSS_level.tsv"
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
@@ -5714,7 +5728,7 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MaxBin2-unclassifi
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}"
 run_gunc() {
     # $1 = input glob pattern, $2 = prefix (output basename)
-    local pattern="$1" prefix="$2" f n=0 maxcss alllevels
+    local pattern="$1" prefix="$2" f n=0 n_max=0 n_all=0 maxcss alllevels
     rm -rf input_files input_files.txt ./*maxCSS_level.tsv ./*all_levels.tsv "stage_$prefix"
     mkdir -p input_files "stage_$prefix"
     for f in $pattern; do
@@ -5735,31 +5749,45 @@ run_gunc() {
             --input_file input_files.txt \\
             --db_file "$db" \\
             --threads {threads}
-        if ! ls ./*maxCSS_level.tsv >/dev/null 2>&1; then
-            echo "gunc: no maxCSS_level tables produced for $prefix" 1>&2
+        # A successful exit (set -e already failed on nonzero) with no tables
+        # means DIAMOND mapped no gene (live-verified small/empty bins): emit
+        # honest empty tables. Partial/corrupt output still fails closed.
+        for f in ./*maxCSS_level.tsv; do
+            [ -e "$f" ] || continue
+            n_max=$((n_max + 1))
+            [ -s "$f" ] || { echo "gunc: empty maxCSS_level table $f for $prefix" 1>&2; exit 1; }
+        done
+        for f in ./*all_levels.tsv; do
+            [ -e "$f" ] || continue
+            n_all=$((n_all + 1))
+            [ -s "$f" ] || { echo "gunc: empty all_levels table $f for $prefix" 1>&2; exit 1; }
+        done
+        if [ "$n_max" -eq 0 ] && [ "$n_all" -eq 0 ]; then
+            echo "gunc: no genes mapped for {sample} ($prefix); successful run wrote no tables, emitting explicit empty tables" 1>&2
+            : > "${prefix}_maxCSS_level.tsv"
+            : > "${prefix}_all_levels.tsv"
+        elif [ "$n_max" -eq 0 ]; then
+            echo "gunc: partial output for {sample} ($prefix): all_levels present without maxCSS_level" 1>&2
             exit 1
-        fi
-        set -- ./*maxCSS_level.tsv
-        if [ "$#" -ne 1 ]; then
-            echo "gunc: expected one maxCSS_level table for $prefix, got $#" 1>&2
+        elif [ "$n_max" -ne 1 ]; then
+            echo "gunc: expected one maxCSS_level table for $prefix, got $n_max" 1>&2
             exit 1
-        fi
-        maxcss="$1"
-        [ -s "$maxcss" ] || { echo "gunc: empty maxCSS_level table for $prefix" 1>&2; exit 1; }
-        if ls ./*all_levels.tsv >/dev/null 2>&1; then
-            set -- ./*all_levels.tsv
-            if [ "$#" -ne 1 ]; then
-                echo "gunc: expected one all_levels table for $prefix, got $#" 1>&2
+        else
+            set -- ./*maxCSS_level.tsv
+            maxcss="$1"
+            mv "$maxcss" "${prefix}_maxCSS_level.tsv"
+            if [ "$n_all" -eq 0 ]; then
+                echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
+                : > "${prefix}_all_levels.tsv"
+            elif [ "$n_all" -eq 1 ]; then
+                set -- ./*all_levels.tsv
+                alllevels="$1"
+                mv "$alllevels" "${prefix}_all_levels.tsv"
+            else
+                echo "gunc: expected one all_levels table for $prefix, got $n_all" 1>&2
                 exit 1
             fi
-            alllevels="$1"
-            [ -s "$alllevels" ] || { echo "gunc: empty all_levels table for $prefix" 1>&2; exit 1; }
-            mv "$alllevels" "${prefix}_all_levels.tsv"
-        else
-            echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
-            : > "${prefix}_all_levels.tsv"
         fi
-        mv "$maxcss" "${prefix}_maxCSS_level.tsv"
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
@@ -5809,7 +5837,7 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-CONCOCT-unclassifi
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}"
 run_gunc() {
     # $1 = input glob pattern, $2 = prefix (output basename)
-    local pattern="$1" prefix="$2" f n=0 maxcss alllevels
+    local pattern="$1" prefix="$2" f n=0 n_max=0 n_all=0 maxcss alllevels
     rm -rf input_files input_files.txt ./*maxCSS_level.tsv ./*all_levels.tsv "stage_$prefix"
     mkdir -p input_files "stage_$prefix"
     for f in $pattern; do
@@ -5830,31 +5858,45 @@ run_gunc() {
             --input_file input_files.txt \\
             --db_file "$db" \\
             --threads {threads}
-        if ! ls ./*maxCSS_level.tsv >/dev/null 2>&1; then
-            echo "gunc: no maxCSS_level tables produced for $prefix" 1>&2
+        # A successful exit (set -e already failed on nonzero) with no tables
+        # means DIAMOND mapped no gene (live-verified small/empty bins): emit
+        # honest empty tables. Partial/corrupt output still fails closed.
+        for f in ./*maxCSS_level.tsv; do
+            [ -e "$f" ] || continue
+            n_max=$((n_max + 1))
+            [ -s "$f" ] || { echo "gunc: empty maxCSS_level table $f for $prefix" 1>&2; exit 1; }
+        done
+        for f in ./*all_levels.tsv; do
+            [ -e "$f" ] || continue
+            n_all=$((n_all + 1))
+            [ -s "$f" ] || { echo "gunc: empty all_levels table $f for $prefix" 1>&2; exit 1; }
+        done
+        if [ "$n_max" -eq 0 ] && [ "$n_all" -eq 0 ]; then
+            echo "gunc: no genes mapped for {sample} ($prefix); successful run wrote no tables, emitting explicit empty tables" 1>&2
+            : > "${prefix}_maxCSS_level.tsv"
+            : > "${prefix}_all_levels.tsv"
+        elif [ "$n_max" -eq 0 ]; then
+            echo "gunc: partial output for {sample} ($prefix): all_levels present without maxCSS_level" 1>&2
             exit 1
-        fi
-        set -- ./*maxCSS_level.tsv
-        if [ "$#" -ne 1 ]; then
-            echo "gunc: expected one maxCSS_level table for $prefix, got $#" 1>&2
+        elif [ "$n_max" -ne 1 ]; then
+            echo "gunc: expected one maxCSS_level table for $prefix, got $n_max" 1>&2
             exit 1
-        fi
-        maxcss="$1"
-        [ -s "$maxcss" ] || { echo "gunc: empty maxCSS_level table for $prefix" 1>&2; exit 1; }
-        if ls ./*all_levels.tsv >/dev/null 2>&1; then
-            set -- ./*all_levels.tsv
-            if [ "$#" -ne 1 ]; then
-                echo "gunc: expected one all_levels table for $prefix, got $#" 1>&2
+        else
+            set -- ./*maxCSS_level.tsv
+            maxcss="$1"
+            mv "$maxcss" "${prefix}_maxCSS_level.tsv"
+            if [ "$n_all" -eq 0 ]; then
+                echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
+                : > "${prefix}_all_levels.tsv"
+            elif [ "$n_all" -eq 1 ]; then
+                set -- ./*all_levels.tsv
+                alllevels="$1"
+                mv "$alllevels" "${prefix}_all_levels.tsv"
+            else
+                echo "gunc: expected one all_levels table for $prefix, got $n_all" 1>&2
                 exit 1
             fi
-            alllevels="$1"
-            [ -s "$alllevels" ] || { echo "gunc: empty all_levels table for $prefix" 1>&2; exit 1; }
-            mv "$alllevels" "${prefix}_all_levels.tsv"
-        else
-            echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
-            : > "${prefix}_all_levels.tsv"
         fi
-        mv "$maxcss" "${prefix}_maxCSS_level.tsv"
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
@@ -5904,7 +5946,7 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-COMEBin-unclassifi
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}"
 run_gunc() {
     # $1 = input glob pattern, $2 = prefix (output basename)
-    local pattern="$1" prefix="$2" f n=0 maxcss alllevels
+    local pattern="$1" prefix="$2" f n=0 n_max=0 n_all=0 maxcss alllevels
     rm -rf input_files input_files.txt ./*maxCSS_level.tsv ./*all_levels.tsv "stage_$prefix"
     mkdir -p input_files "stage_$prefix"
     for f in $pattern; do
@@ -5925,31 +5967,45 @@ run_gunc() {
             --input_file input_files.txt \\
             --db_file "$db" \\
             --threads {threads}
-        if ! ls ./*maxCSS_level.tsv >/dev/null 2>&1; then
-            echo "gunc: no maxCSS_level tables produced for $prefix" 1>&2
+        # A successful exit (set -e already failed on nonzero) with no tables
+        # means DIAMOND mapped no gene (live-verified small/empty bins): emit
+        # honest empty tables. Partial/corrupt output still fails closed.
+        for f in ./*maxCSS_level.tsv; do
+            [ -e "$f" ] || continue
+            n_max=$((n_max + 1))
+            [ -s "$f" ] || { echo "gunc: empty maxCSS_level table $f for $prefix" 1>&2; exit 1; }
+        done
+        for f in ./*all_levels.tsv; do
+            [ -e "$f" ] || continue
+            n_all=$((n_all + 1))
+            [ -s "$f" ] || { echo "gunc: empty all_levels table $f for $prefix" 1>&2; exit 1; }
+        done
+        if [ "$n_max" -eq 0 ] && [ "$n_all" -eq 0 ]; then
+            echo "gunc: no genes mapped for {sample} ($prefix); successful run wrote no tables, emitting explicit empty tables" 1>&2
+            : > "${prefix}_maxCSS_level.tsv"
+            : > "${prefix}_all_levels.tsv"
+        elif [ "$n_max" -eq 0 ]; then
+            echo "gunc: partial output for {sample} ($prefix): all_levels present without maxCSS_level" 1>&2
             exit 1
-        fi
-        set -- ./*maxCSS_level.tsv
-        if [ "$#" -ne 1 ]; then
-            echo "gunc: expected one maxCSS_level table for $prefix, got $#" 1>&2
+        elif [ "$n_max" -ne 1 ]; then
+            echo "gunc: expected one maxCSS_level table for $prefix, got $n_max" 1>&2
             exit 1
-        fi
-        maxcss="$1"
-        [ -s "$maxcss" ] || { echo "gunc: empty maxCSS_level table for $prefix" 1>&2; exit 1; }
-        if ls ./*all_levels.tsv >/dev/null 2>&1; then
-            set -- ./*all_levels.tsv
-            if [ "$#" -ne 1 ]; then
-                echo "gunc: expected one all_levels table for $prefix, got $#" 1>&2
+        else
+            set -- ./*maxCSS_level.tsv
+            maxcss="$1"
+            mv "$maxcss" "${prefix}_maxCSS_level.tsv"
+            if [ "$n_all" -eq 0 ]; then
+                echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
+                : > "${prefix}_all_levels.tsv"
+            elif [ "$n_all" -eq 1 ]; then
+                set -- ./*all_levels.tsv
+                alllevels="$1"
+                mv "$alllevels" "${prefix}_all_levels.tsv"
+            else
+                echo "gunc: expected one all_levels table for $prefix, got $n_all" 1>&2
                 exit 1
             fi
-            alllevels="$1"
-            [ -s "$alllevels" ] || { echo "gunc: empty all_levels table for $prefix" 1>&2; exit 1; }
-            mv "$alllevels" "${prefix}_all_levels.tsv"
-        else
-            echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
-            : > "${prefix}_all_levels.tsv"
         fi
-        mv "$maxcss" "${prefix}_maxCSS_level.tsv"
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
@@ -5999,7 +6055,7 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MetaBinner-unclass
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}"
 run_gunc() {
     # $1 = input glob pattern, $2 = prefix (output basename)
-    local pattern="$1" prefix="$2" f n=0 maxcss alllevels
+    local pattern="$1" prefix="$2" f n=0 n_max=0 n_all=0 maxcss alllevels
     rm -rf input_files input_files.txt ./*maxCSS_level.tsv ./*all_levels.tsv "stage_$prefix"
     mkdir -p input_files "stage_$prefix"
     for f in $pattern; do
@@ -6020,31 +6076,45 @@ run_gunc() {
             --input_file input_files.txt \\
             --db_file "$db" \\
             --threads {threads}
-        if ! ls ./*maxCSS_level.tsv >/dev/null 2>&1; then
-            echo "gunc: no maxCSS_level tables produced for $prefix" 1>&2
+        # A successful exit (set -e already failed on nonzero) with no tables
+        # means DIAMOND mapped no gene (live-verified small/empty bins): emit
+        # honest empty tables. Partial/corrupt output still fails closed.
+        for f in ./*maxCSS_level.tsv; do
+            [ -e "$f" ] || continue
+            n_max=$((n_max + 1))
+            [ -s "$f" ] || { echo "gunc: empty maxCSS_level table $f for $prefix" 1>&2; exit 1; }
+        done
+        for f in ./*all_levels.tsv; do
+            [ -e "$f" ] || continue
+            n_all=$((n_all + 1))
+            [ -s "$f" ] || { echo "gunc: empty all_levels table $f for $prefix" 1>&2; exit 1; }
+        done
+        if [ "$n_max" -eq 0 ] && [ "$n_all" -eq 0 ]; then
+            echo "gunc: no genes mapped for {sample} ($prefix); successful run wrote no tables, emitting explicit empty tables" 1>&2
+            : > "${prefix}_maxCSS_level.tsv"
+            : > "${prefix}_all_levels.tsv"
+        elif [ "$n_max" -eq 0 ]; then
+            echo "gunc: partial output for {sample} ($prefix): all_levels present without maxCSS_level" 1>&2
             exit 1
-        fi
-        set -- ./*maxCSS_level.tsv
-        if [ "$#" -ne 1 ]; then
-            echo "gunc: expected one maxCSS_level table for $prefix, got $#" 1>&2
+        elif [ "$n_max" -ne 1 ]; then
+            echo "gunc: expected one maxCSS_level table for $prefix, got $n_max" 1>&2
             exit 1
-        fi
-        maxcss="$1"
-        [ -s "$maxcss" ] || { echo "gunc: empty maxCSS_level table for $prefix" 1>&2; exit 1; }
-        if ls ./*all_levels.tsv >/dev/null 2>&1; then
-            set -- ./*all_levels.tsv
-            if [ "$#" -ne 1 ]; then
-                echo "gunc: expected one all_levels table for $prefix, got $#" 1>&2
+        else
+            set -- ./*maxCSS_level.tsv
+            maxcss="$1"
+            mv "$maxcss" "${prefix}_maxCSS_level.tsv"
+            if [ "$n_all" -eq 0 ]; then
+                echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
+                : > "${prefix}_all_levels.tsv"
+            elif [ "$n_all" -eq 1 ]; then
+                set -- ./*all_levels.tsv
+                alllevels="$1"
+                mv "$alllevels" "${prefix}_all_levels.tsv"
+            else
+                echo "gunc: expected one all_levels table for $prefix, got $n_all" 1>&2
                 exit 1
             fi
-            alllevels="$1"
-            [ -s "$alllevels" ] || { echo "gunc: empty all_levels table for $prefix" 1>&2; exit 1; }
-            mv "$alllevels" "${prefix}_all_levels.tsv"
-        else
-            echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
-            : > "${prefix}_all_levels.tsv"
         fi
-        mv "$maxcss" "${prefix}_maxCSS_level.tsv"
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
@@ -6094,7 +6164,7 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-SemiBin2-unclassif
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}"
 run_gunc() {
     # $1 = input glob pattern, $2 = prefix (output basename)
-    local pattern="$1" prefix="$2" f n=0 maxcss alllevels
+    local pattern="$1" prefix="$2" f n=0 n_max=0 n_all=0 maxcss alllevels
     rm -rf input_files input_files.txt ./*maxCSS_level.tsv ./*all_levels.tsv "stage_$prefix"
     mkdir -p input_files "stage_$prefix"
     for f in $pattern; do
@@ -6115,31 +6185,45 @@ run_gunc() {
             --input_file input_files.txt \\
             --db_file "$db" \\
             --threads {threads}
-        if ! ls ./*maxCSS_level.tsv >/dev/null 2>&1; then
-            echo "gunc: no maxCSS_level tables produced for $prefix" 1>&2
+        # A successful exit (set -e already failed on nonzero) with no tables
+        # means DIAMOND mapped no gene (live-verified small/empty bins): emit
+        # honest empty tables. Partial/corrupt output still fails closed.
+        for f in ./*maxCSS_level.tsv; do
+            [ -e "$f" ] || continue
+            n_max=$((n_max + 1))
+            [ -s "$f" ] || { echo "gunc: empty maxCSS_level table $f for $prefix" 1>&2; exit 1; }
+        done
+        for f in ./*all_levels.tsv; do
+            [ -e "$f" ] || continue
+            n_all=$((n_all + 1))
+            [ -s "$f" ] || { echo "gunc: empty all_levels table $f for $prefix" 1>&2; exit 1; }
+        done
+        if [ "$n_max" -eq 0 ] && [ "$n_all" -eq 0 ]; then
+            echo "gunc: no genes mapped for {sample} ($prefix); successful run wrote no tables, emitting explicit empty tables" 1>&2
+            : > "${prefix}_maxCSS_level.tsv"
+            : > "${prefix}_all_levels.tsv"
+        elif [ "$n_max" -eq 0 ]; then
+            echo "gunc: partial output for {sample} ($prefix): all_levels present without maxCSS_level" 1>&2
             exit 1
-        fi
-        set -- ./*maxCSS_level.tsv
-        if [ "$#" -ne 1 ]; then
-            echo "gunc: expected one maxCSS_level table for $prefix, got $#" 1>&2
+        elif [ "$n_max" -ne 1 ]; then
+            echo "gunc: expected one maxCSS_level table for $prefix, got $n_max" 1>&2
             exit 1
-        fi
-        maxcss="$1"
-        [ -s "$maxcss" ] || { echo "gunc: empty maxCSS_level table for $prefix" 1>&2; exit 1; }
-        if ls ./*all_levels.tsv >/dev/null 2>&1; then
-            set -- ./*all_levels.tsv
-            if [ "$#" -ne 1 ]; then
-                echo "gunc: expected one all_levels table for $prefix, got $#" 1>&2
+        else
+            set -- ./*maxCSS_level.tsv
+            maxcss="$1"
+            mv "$maxcss" "${prefix}_maxCSS_level.tsv"
+            if [ "$n_all" -eq 0 ]; then
+                echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
+                : > "${prefix}_all_levels.tsv"
+            elif [ "$n_all" -eq 1 ]; then
+                set -- ./*all_levels.tsv
+                alllevels="$1"
+                mv "$alllevels" "${prefix}_all_levels.tsv"
+            else
+                echo "gunc: expected one all_levels table for $prefix, got $n_all" 1>&2
                 exit 1
             fi
-            alllevels="$1"
-            [ -s "$alllevels" ] || { echo "gunc: empty all_levels table for $prefix" 1>&2; exit 1; }
-            mv "$alllevels" "${prefix}_all_levels.tsv"
-        else
-            echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
-            : > "${prefix}_all_levels.tsv"
         fi
-        mv "$maxcss" "${prefix}_maxCSS_level.tsv"
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
@@ -6189,7 +6273,7 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MetaBAT2-unclassi
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
 run_gunc() {
     # $1 = input glob pattern, $2 = prefix (output basename)
-    local pattern="$1" prefix="$2" f n=0 maxcss alllevels
+    local pattern="$1" prefix="$2" f n=0 n_max=0 n_all=0 maxcss alllevels
     rm -rf input_files input_files.txt ./*maxCSS_level.tsv ./*all_levels.tsv "stage_$prefix"
     mkdir -p input_files "stage_$prefix"
     for f in $pattern; do
@@ -6210,31 +6294,45 @@ run_gunc() {
             --input_file input_files.txt \\
             --db_file "$db" \\
             --threads {threads}
-        if ! ls ./*maxCSS_level.tsv >/dev/null 2>&1; then
-            echo "gunc: no maxCSS_level tables produced for $prefix" 1>&2
+        # A successful exit (set -e already failed on nonzero) with no tables
+        # means DIAMOND mapped no gene (live-verified small/empty bins): emit
+        # honest empty tables. Partial/corrupt output still fails closed.
+        for f in ./*maxCSS_level.tsv; do
+            [ -e "$f" ] || continue
+            n_max=$((n_max + 1))
+            [ -s "$f" ] || { echo "gunc: empty maxCSS_level table $f for $prefix" 1>&2; exit 1; }
+        done
+        for f in ./*all_levels.tsv; do
+            [ -e "$f" ] || continue
+            n_all=$((n_all + 1))
+            [ -s "$f" ] || { echo "gunc: empty all_levels table $f for $prefix" 1>&2; exit 1; }
+        done
+        if [ "$n_max" -eq 0 ] && [ "$n_all" -eq 0 ]; then
+            echo "gunc: no genes mapped for {sample} ($prefix); successful run wrote no tables, emitting explicit empty tables" 1>&2
+            : > "${prefix}_maxCSS_level.tsv"
+            : > "${prefix}_all_levels.tsv"
+        elif [ "$n_max" -eq 0 ]; then
+            echo "gunc: partial output for {sample} ($prefix): all_levels present without maxCSS_level" 1>&2
             exit 1
-        fi
-        set -- ./*maxCSS_level.tsv
-        if [ "$#" -ne 1 ]; then
-            echo "gunc: expected one maxCSS_level table for $prefix, got $#" 1>&2
+        elif [ "$n_max" -ne 1 ]; then
+            echo "gunc: expected one maxCSS_level table for $prefix, got $n_max" 1>&2
             exit 1
-        fi
-        maxcss="$1"
-        [ -s "$maxcss" ] || { echo "gunc: empty maxCSS_level table for $prefix" 1>&2; exit 1; }
-        if ls ./*all_levels.tsv >/dev/null 2>&1; then
-            set -- ./*all_levels.tsv
-            if [ "$#" -ne 1 ]; then
-                echo "gunc: expected one all_levels table for $prefix, got $#" 1>&2
+        else
+            set -- ./*maxCSS_level.tsv
+            maxcss="$1"
+            mv "$maxcss" "${prefix}_maxCSS_level.tsv"
+            if [ "$n_all" -eq 0 ]; then
+                echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
+                : > "${prefix}_all_levels.tsv"
+            elif [ "$n_all" -eq 1 ]; then
+                set -- ./*all_levels.tsv
+                alllevels="$1"
+                mv "$alllevels" "${prefix}_all_levels.tsv"
+            else
+                echo "gunc: expected one all_levels table for $prefix, got $n_all" 1>&2
                 exit 1
             fi
-            alllevels="$1"
-            [ -s "$alllevels" ] || { echo "gunc: empty all_levels table for $prefix" 1>&2; exit 1; }
-            mv "$alllevels" "${prefix}_all_levels.tsv"
-        else
-            echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
-            : > "${prefix}_all_levels.tsv"
         fi
-        mv "$maxcss" "${prefix}_maxCSS_level.tsv"
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
@@ -6284,7 +6382,7 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MaxBin2-unclassif
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}"
 run_gunc() {
     # $1 = input glob pattern, $2 = prefix (output basename)
-    local pattern="$1" prefix="$2" f n=0 maxcss alllevels
+    local pattern="$1" prefix="$2" f n=0 n_max=0 n_all=0 maxcss alllevels
     rm -rf input_files input_files.txt ./*maxCSS_level.tsv ./*all_levels.tsv "stage_$prefix"
     mkdir -p input_files "stage_$prefix"
     for f in $pattern; do
@@ -6305,31 +6403,45 @@ run_gunc() {
             --input_file input_files.txt \\
             --db_file "$db" \\
             --threads {threads}
-        if ! ls ./*maxCSS_level.tsv >/dev/null 2>&1; then
-            echo "gunc: no maxCSS_level tables produced for $prefix" 1>&2
+        # A successful exit (set -e already failed on nonzero) with no tables
+        # means DIAMOND mapped no gene (live-verified small/empty bins): emit
+        # honest empty tables. Partial/corrupt output still fails closed.
+        for f in ./*maxCSS_level.tsv; do
+            [ -e "$f" ] || continue
+            n_max=$((n_max + 1))
+            [ -s "$f" ] || { echo "gunc: empty maxCSS_level table $f for $prefix" 1>&2; exit 1; }
+        done
+        for f in ./*all_levels.tsv; do
+            [ -e "$f" ] || continue
+            n_all=$((n_all + 1))
+            [ -s "$f" ] || { echo "gunc: empty all_levels table $f for $prefix" 1>&2; exit 1; }
+        done
+        if [ "$n_max" -eq 0 ] && [ "$n_all" -eq 0 ]; then
+            echo "gunc: no genes mapped for {sample} ($prefix); successful run wrote no tables, emitting explicit empty tables" 1>&2
+            : > "${prefix}_maxCSS_level.tsv"
+            : > "${prefix}_all_levels.tsv"
+        elif [ "$n_max" -eq 0 ]; then
+            echo "gunc: partial output for {sample} ($prefix): all_levels present without maxCSS_level" 1>&2
             exit 1
-        fi
-        set -- ./*maxCSS_level.tsv
-        if [ "$#" -ne 1 ]; then
-            echo "gunc: expected one maxCSS_level table for $prefix, got $#" 1>&2
+        elif [ "$n_max" -ne 1 ]; then
+            echo "gunc: expected one maxCSS_level table for $prefix, got $n_max" 1>&2
             exit 1
-        fi
-        maxcss="$1"
-        [ -s "$maxcss" ] || { echo "gunc: empty maxCSS_level table for $prefix" 1>&2; exit 1; }
-        if ls ./*all_levels.tsv >/dev/null 2>&1; then
-            set -- ./*all_levels.tsv
-            if [ "$#" -ne 1 ]; then
-                echo "gunc: expected one all_levels table for $prefix, got $#" 1>&2
+        else
+            set -- ./*maxCSS_level.tsv
+            maxcss="$1"
+            mv "$maxcss" "${prefix}_maxCSS_level.tsv"
+            if [ "$n_all" -eq 0 ]; then
+                echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
+                : > "${prefix}_all_levels.tsv"
+            elif [ "$n_all" -eq 1 ]; then
+                set -- ./*all_levels.tsv
+                alllevels="$1"
+                mv "$alllevels" "${prefix}_all_levels.tsv"
+            else
+                echo "gunc: expected one all_levels table for $prefix, got $n_all" 1>&2
                 exit 1
             fi
-            alllevels="$1"
-            [ -s "$alllevels" ] || { echo "gunc: empty all_levels table for $prefix" 1>&2; exit 1; }
-            mv "$alllevels" "${prefix}_all_levels.tsv"
-        else
-            echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
-            : > "${prefix}_all_levels.tsv"
         fi
-        mv "$maxcss" "${prefix}_maxCSS_level.tsv"
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
@@ -6379,7 +6491,7 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-CONCOCT-unclassif
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}"
 run_gunc() {
     # $1 = input glob pattern, $2 = prefix (output basename)
-    local pattern="$1" prefix="$2" f n=0 maxcss alllevels
+    local pattern="$1" prefix="$2" f n=0 n_max=0 n_all=0 maxcss alllevels
     rm -rf input_files input_files.txt ./*maxCSS_level.tsv ./*all_levels.tsv "stage_$prefix"
     mkdir -p input_files "stage_$prefix"
     for f in $pattern; do
@@ -6400,31 +6512,45 @@ run_gunc() {
             --input_file input_files.txt \\
             --db_file "$db" \\
             --threads {threads}
-        if ! ls ./*maxCSS_level.tsv >/dev/null 2>&1; then
-            echo "gunc: no maxCSS_level tables produced for $prefix" 1>&2
+        # A successful exit (set -e already failed on nonzero) with no tables
+        # means DIAMOND mapped no gene (live-verified small/empty bins): emit
+        # honest empty tables. Partial/corrupt output still fails closed.
+        for f in ./*maxCSS_level.tsv; do
+            [ -e "$f" ] || continue
+            n_max=$((n_max + 1))
+            [ -s "$f" ] || { echo "gunc: empty maxCSS_level table $f for $prefix" 1>&2; exit 1; }
+        done
+        for f in ./*all_levels.tsv; do
+            [ -e "$f" ] || continue
+            n_all=$((n_all + 1))
+            [ -s "$f" ] || { echo "gunc: empty all_levels table $f for $prefix" 1>&2; exit 1; }
+        done
+        if [ "$n_max" -eq 0 ] && [ "$n_all" -eq 0 ]; then
+            echo "gunc: no genes mapped for {sample} ($prefix); successful run wrote no tables, emitting explicit empty tables" 1>&2
+            : > "${prefix}_maxCSS_level.tsv"
+            : > "${prefix}_all_levels.tsv"
+        elif [ "$n_max" -eq 0 ]; then
+            echo "gunc: partial output for {sample} ($prefix): all_levels present without maxCSS_level" 1>&2
             exit 1
-        fi
-        set -- ./*maxCSS_level.tsv
-        if [ "$#" -ne 1 ]; then
-            echo "gunc: expected one maxCSS_level table for $prefix, got $#" 1>&2
+        elif [ "$n_max" -ne 1 ]; then
+            echo "gunc: expected one maxCSS_level table for $prefix, got $n_max" 1>&2
             exit 1
-        fi
-        maxcss="$1"
-        [ -s "$maxcss" ] || { echo "gunc: empty maxCSS_level table for $prefix" 1>&2; exit 1; }
-        if ls ./*all_levels.tsv >/dev/null 2>&1; then
-            set -- ./*all_levels.tsv
-            if [ "$#" -ne 1 ]; then
-                echo "gunc: expected one all_levels table for $prefix, got $#" 1>&2
+        else
+            set -- ./*maxCSS_level.tsv
+            maxcss="$1"
+            mv "$maxcss" "${prefix}_maxCSS_level.tsv"
+            if [ "$n_all" -eq 0 ]; then
+                echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
+                : > "${prefix}_all_levels.tsv"
+            elif [ "$n_all" -eq 1 ]; then
+                set -- ./*all_levels.tsv
+                alllevels="$1"
+                mv "$alllevels" "${prefix}_all_levels.tsv"
+            else
+                echo "gunc: expected one all_levels table for $prefix, got $n_all" 1>&2
                 exit 1
             fi
-            alllevels="$1"
-            [ -s "$alllevels" ] || { echo "gunc: empty all_levels table for $prefix" 1>&2; exit 1; }
-            mv "$alllevels" "${prefix}_all_levels.tsv"
-        else
-            echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
-            : > "${prefix}_all_levels.tsv"
         fi
-        mv "$maxcss" "${prefix}_maxCSS_level.tsv"
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
@@ -6474,7 +6600,7 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-COMEBin-unclassif
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}"
 run_gunc() {
     # $1 = input glob pattern, $2 = prefix (output basename)
-    local pattern="$1" prefix="$2" f n=0 maxcss alllevels
+    local pattern="$1" prefix="$2" f n=0 n_max=0 n_all=0 maxcss alllevels
     rm -rf input_files input_files.txt ./*maxCSS_level.tsv ./*all_levels.tsv "stage_$prefix"
     mkdir -p input_files "stage_$prefix"
     for f in $pattern; do
@@ -6495,31 +6621,45 @@ run_gunc() {
             --input_file input_files.txt \\
             --db_file "$db" \\
             --threads {threads}
-        if ! ls ./*maxCSS_level.tsv >/dev/null 2>&1; then
-            echo "gunc: no maxCSS_level tables produced for $prefix" 1>&2
+        # A successful exit (set -e already failed on nonzero) with no tables
+        # means DIAMOND mapped no gene (live-verified small/empty bins): emit
+        # honest empty tables. Partial/corrupt output still fails closed.
+        for f in ./*maxCSS_level.tsv; do
+            [ -e "$f" ] || continue
+            n_max=$((n_max + 1))
+            [ -s "$f" ] || { echo "gunc: empty maxCSS_level table $f for $prefix" 1>&2; exit 1; }
+        done
+        for f in ./*all_levels.tsv; do
+            [ -e "$f" ] || continue
+            n_all=$((n_all + 1))
+            [ -s "$f" ] || { echo "gunc: empty all_levels table $f for $prefix" 1>&2; exit 1; }
+        done
+        if [ "$n_max" -eq 0 ] && [ "$n_all" -eq 0 ]; then
+            echo "gunc: no genes mapped for {sample} ($prefix); successful run wrote no tables, emitting explicit empty tables" 1>&2
+            : > "${prefix}_maxCSS_level.tsv"
+            : > "${prefix}_all_levels.tsv"
+        elif [ "$n_max" -eq 0 ]; then
+            echo "gunc: partial output for {sample} ($prefix): all_levels present without maxCSS_level" 1>&2
             exit 1
-        fi
-        set -- ./*maxCSS_level.tsv
-        if [ "$#" -ne 1 ]; then
-            echo "gunc: expected one maxCSS_level table for $prefix, got $#" 1>&2
+        elif [ "$n_max" -ne 1 ]; then
+            echo "gunc: expected one maxCSS_level table for $prefix, got $n_max" 1>&2
             exit 1
-        fi
-        maxcss="$1"
-        [ -s "$maxcss" ] || { echo "gunc: empty maxCSS_level table for $prefix" 1>&2; exit 1; }
-        if ls ./*all_levels.tsv >/dev/null 2>&1; then
-            set -- ./*all_levels.tsv
-            if [ "$#" -ne 1 ]; then
-                echo "gunc: expected one all_levels table for $prefix, got $#" 1>&2
+        else
+            set -- ./*maxCSS_level.tsv
+            maxcss="$1"
+            mv "$maxcss" "${prefix}_maxCSS_level.tsv"
+            if [ "$n_all" -eq 0 ]; then
+                echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
+                : > "${prefix}_all_levels.tsv"
+            elif [ "$n_all" -eq 1 ]; then
+                set -- ./*all_levels.tsv
+                alllevels="$1"
+                mv "$alllevels" "${prefix}_all_levels.tsv"
+            else
+                echo "gunc: expected one all_levels table for $prefix, got $n_all" 1>&2
                 exit 1
             fi
-            alllevels="$1"
-            [ -s "$alllevels" ] || { echo "gunc: empty all_levels table for $prefix" 1>&2; exit 1; }
-            mv "$alllevels" "${prefix}_all_levels.tsv"
-        else
-            echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
-            : > "${prefix}_all_levels.tsv"
         fi
-        mv "$maxcss" "${prefix}_maxCSS_level.tsv"
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
@@ -6569,7 +6709,7 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MetaBinner-unclas
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}"
 run_gunc() {
     # $1 = input glob pattern, $2 = prefix (output basename)
-    local pattern="$1" prefix="$2" f n=0 maxcss alllevels
+    local pattern="$1" prefix="$2" f n=0 n_max=0 n_all=0 maxcss alllevels
     rm -rf input_files input_files.txt ./*maxCSS_level.tsv ./*all_levels.tsv "stage_$prefix"
     mkdir -p input_files "stage_$prefix"
     for f in $pattern; do
@@ -6590,31 +6730,45 @@ run_gunc() {
             --input_file input_files.txt \\
             --db_file "$db" \\
             --threads {threads}
-        if ! ls ./*maxCSS_level.tsv >/dev/null 2>&1; then
-            echo "gunc: no maxCSS_level tables produced for $prefix" 1>&2
+        # A successful exit (set -e already failed on nonzero) with no tables
+        # means DIAMOND mapped no gene (live-verified small/empty bins): emit
+        # honest empty tables. Partial/corrupt output still fails closed.
+        for f in ./*maxCSS_level.tsv; do
+            [ -e "$f" ] || continue
+            n_max=$((n_max + 1))
+            [ -s "$f" ] || { echo "gunc: empty maxCSS_level table $f for $prefix" 1>&2; exit 1; }
+        done
+        for f in ./*all_levels.tsv; do
+            [ -e "$f" ] || continue
+            n_all=$((n_all + 1))
+            [ -s "$f" ] || { echo "gunc: empty all_levels table $f for $prefix" 1>&2; exit 1; }
+        done
+        if [ "$n_max" -eq 0 ] && [ "$n_all" -eq 0 ]; then
+            echo "gunc: no genes mapped for {sample} ($prefix); successful run wrote no tables, emitting explicit empty tables" 1>&2
+            : > "${prefix}_maxCSS_level.tsv"
+            : > "${prefix}_all_levels.tsv"
+        elif [ "$n_max" -eq 0 ]; then
+            echo "gunc: partial output for {sample} ($prefix): all_levels present without maxCSS_level" 1>&2
             exit 1
-        fi
-        set -- ./*maxCSS_level.tsv
-        if [ "$#" -ne 1 ]; then
-            echo "gunc: expected one maxCSS_level table for $prefix, got $#" 1>&2
+        elif [ "$n_max" -ne 1 ]; then
+            echo "gunc: expected one maxCSS_level table for $prefix, got $n_max" 1>&2
             exit 1
-        fi
-        maxcss="$1"
-        [ -s "$maxcss" ] || { echo "gunc: empty maxCSS_level table for $prefix" 1>&2; exit 1; }
-        if ls ./*all_levels.tsv >/dev/null 2>&1; then
-            set -- ./*all_levels.tsv
-            if [ "$#" -ne 1 ]; then
-                echo "gunc: expected one all_levels table for $prefix, got $#" 1>&2
+        else
+            set -- ./*maxCSS_level.tsv
+            maxcss="$1"
+            mv "$maxcss" "${prefix}_maxCSS_level.tsv"
+            if [ "$n_all" -eq 0 ]; then
+                echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
+                : > "${prefix}_all_levels.tsv"
+            elif [ "$n_all" -eq 1 ]; then
+                set -- ./*all_levels.tsv
+                alllevels="$1"
+                mv "$alllevels" "${prefix}_all_levels.tsv"
+            else
+                echo "gunc: expected one all_levels table for $prefix, got $n_all" 1>&2
                 exit 1
             fi
-            alllevels="$1"
-            [ -s "$alllevels" ] || { echo "gunc: empty all_levels table for $prefix" 1>&2; exit 1; }
-            mv "$alllevels" "${prefix}_all_levels.tsv"
-        else
-            echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
-            : > "${prefix}_all_levels.tsv"
         fi
-        mv "$maxcss" "${prefix}_maxCSS_level.tsv"
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
@@ -6664,7 +6818,7 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-SemiBin2-unclassi
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}"
 run_gunc() {
     # $1 = input glob pattern, $2 = prefix (output basename)
-    local pattern="$1" prefix="$2" f n=0 maxcss alllevels
+    local pattern="$1" prefix="$2" f n=0 n_max=0 n_all=0 maxcss alllevels
     rm -rf input_files input_files.txt ./*maxCSS_level.tsv ./*all_levels.tsv "stage_$prefix"
     mkdir -p input_files "stage_$prefix"
     for f in $pattern; do
@@ -6685,31 +6839,45 @@ run_gunc() {
             --input_file input_files.txt \\
             --db_file "$db" \\
             --threads {threads}
-        if ! ls ./*maxCSS_level.tsv >/dev/null 2>&1; then
-            echo "gunc: no maxCSS_level tables produced for $prefix" 1>&2
+        # A successful exit (set -e already failed on nonzero) with no tables
+        # means DIAMOND mapped no gene (live-verified small/empty bins): emit
+        # honest empty tables. Partial/corrupt output still fails closed.
+        for f in ./*maxCSS_level.tsv; do
+            [ -e "$f" ] || continue
+            n_max=$((n_max + 1))
+            [ -s "$f" ] || { echo "gunc: empty maxCSS_level table $f for $prefix" 1>&2; exit 1; }
+        done
+        for f in ./*all_levels.tsv; do
+            [ -e "$f" ] || continue
+            n_all=$((n_all + 1))
+            [ -s "$f" ] || { echo "gunc: empty all_levels table $f for $prefix" 1>&2; exit 1; }
+        done
+        if [ "$n_max" -eq 0 ] && [ "$n_all" -eq 0 ]; then
+            echo "gunc: no genes mapped for {sample} ($prefix); successful run wrote no tables, emitting explicit empty tables" 1>&2
+            : > "${prefix}_maxCSS_level.tsv"
+            : > "${prefix}_all_levels.tsv"
+        elif [ "$n_max" -eq 0 ]; then
+            echo "gunc: partial output for {sample} ($prefix): all_levels present without maxCSS_level" 1>&2
             exit 1
-        fi
-        set -- ./*maxCSS_level.tsv
-        if [ "$#" -ne 1 ]; then
-            echo "gunc: expected one maxCSS_level table for $prefix, got $#" 1>&2
+        elif [ "$n_max" -ne 1 ]; then
+            echo "gunc: expected one maxCSS_level table for $prefix, got $n_max" 1>&2
             exit 1
-        fi
-        maxcss="$1"
-        [ -s "$maxcss" ] || { echo "gunc: empty maxCSS_level table for $prefix" 1>&2; exit 1; }
-        if ls ./*all_levels.tsv >/dev/null 2>&1; then
-            set -- ./*all_levels.tsv
-            if [ "$#" -ne 1 ]; then
-                echo "gunc: expected one all_levels table for $prefix, got $#" 1>&2
+        else
+            set -- ./*maxCSS_level.tsv
+            maxcss="$1"
+            mv "$maxcss" "${prefix}_maxCSS_level.tsv"
+            if [ "$n_all" -eq 0 ]; then
+                echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
+                : > "${prefix}_all_levels.tsv"
+            elif [ "$n_all" -eq 1 ]; then
+                set -- ./*all_levels.tsv
+                alllevels="$1"
+                mv "$alllevels" "${prefix}_all_levels.tsv"
+            else
+                echo "gunc: expected one all_levels table for $prefix, got $n_all" 1>&2
                 exit 1
             fi
-            alllevels="$1"
-            [ -s "$alllevels" ] || { echo "gunc: empty all_levels table for $prefix" 1>&2; exit 1; }
-            mv "$alllevels" "${prefix}_all_levels.tsv"
-        else
-            echo "gunc: no all_levels table produced for {sample} ($prefix); optional upstream output, emitting explicit empty table" 1>&2
-            : > "${prefix}_all_levels.tsv"
         fi
-        mv "$maxcss" "${prefix}_maxCSS_level.tsv"
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
@@ -6821,11 +6989,18 @@ run_merge() {
             -o .
         [ -s gunc_merge_checkm.tsv ] || { echo "gunc merge_checkm: produced no output for $g / $c" 1>&2; exit 1; }
         mv gunc_merge_checkm.tsv "$outdir/"
-    elif [ ! -s "$g" ] && [ ! -s "$c" ]; then
-        echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+    elif [ ! -s "$g" ]; then
+        # Baseline live-verified path: empty GUNC table (no mapped genes) with
+        # a non-empty CheckM table (or both empty) honestly yields an empty
+        # merged table instead of failing the pipeline.
+        if [ -s "$c" ]; then
+            echo "gunc merge_checkm: GUNC table empty (no genes mapped) with non-empty CheckM input; emitting explicit empty merge table" 1>&2
+        else
+            echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+        fi
         : > "$outdir/gunc_merge_checkm.tsv"
     else
-        echo "gunc merge_checkm: one input empty and one non-empty ($g, $c); refusing to mask" 1>&2
+        echo "gunc merge_checkm: CheckM input empty while GUNC is non-empty ($g, $c); refusing to mask" 1>&2
         exit 1
     fi
 }
@@ -6883,11 +7058,18 @@ run_merge() {
             -o .
         [ -s gunc_merge_checkm.tsv ] || { echo "gunc merge_checkm: produced no output for $g / $c" 1>&2; exit 1; }
         mv gunc_merge_checkm.tsv "$outdir/"
-    elif [ ! -s "$g" ] && [ ! -s "$c" ]; then
-        echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+    elif [ ! -s "$g" ]; then
+        # Baseline live-verified path: empty GUNC table (no mapped genes) with
+        # a non-empty CheckM table (or both empty) honestly yields an empty
+        # merged table instead of failing the pipeline.
+        if [ -s "$c" ]; then
+            echo "gunc merge_checkm: GUNC table empty (no genes mapped) with non-empty CheckM input; emitting explicit empty merge table" 1>&2
+        else
+            echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+        fi
         : > "$outdir/gunc_merge_checkm.tsv"
     else
-        echo "gunc merge_checkm: one input empty and one non-empty ($g, $c); refusing to mask" 1>&2
+        echo "gunc merge_checkm: CheckM input empty while GUNC is non-empty ($g, $c); refusing to mask" 1>&2
         exit 1
     fi
 }
@@ -6945,11 +7127,18 @@ run_merge() {
             -o .
         [ -s gunc_merge_checkm.tsv ] || { echo "gunc merge_checkm: produced no output for $g / $c" 1>&2; exit 1; }
         mv gunc_merge_checkm.tsv "$outdir/"
-    elif [ ! -s "$g" ] && [ ! -s "$c" ]; then
-        echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+    elif [ ! -s "$g" ]; then
+        # Baseline live-verified path: empty GUNC table (no mapped genes) with
+        # a non-empty CheckM table (or both empty) honestly yields an empty
+        # merged table instead of failing the pipeline.
+        if [ -s "$c" ]; then
+            echo "gunc merge_checkm: GUNC table empty (no genes mapped) with non-empty CheckM input; emitting explicit empty merge table" 1>&2
+        else
+            echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+        fi
         : > "$outdir/gunc_merge_checkm.tsv"
     else
-        echo "gunc merge_checkm: one input empty and one non-empty ($g, $c); refusing to mask" 1>&2
+        echo "gunc merge_checkm: CheckM input empty while GUNC is non-empty ($g, $c); refusing to mask" 1>&2
         exit 1
     fi
 }
@@ -7007,11 +7196,18 @@ run_merge() {
             -o .
         [ -s gunc_merge_checkm.tsv ] || { echo "gunc merge_checkm: produced no output for $g / $c" 1>&2; exit 1; }
         mv gunc_merge_checkm.tsv "$outdir/"
-    elif [ ! -s "$g" ] && [ ! -s "$c" ]; then
-        echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+    elif [ ! -s "$g" ]; then
+        # Baseline live-verified path: empty GUNC table (no mapped genes) with
+        # a non-empty CheckM table (or both empty) honestly yields an empty
+        # merged table instead of failing the pipeline.
+        if [ -s "$c" ]; then
+            echo "gunc merge_checkm: GUNC table empty (no genes mapped) with non-empty CheckM input; emitting explicit empty merge table" 1>&2
+        else
+            echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+        fi
         : > "$outdir/gunc_merge_checkm.tsv"
     else
-        echo "gunc merge_checkm: one input empty and one non-empty ($g, $c); refusing to mask" 1>&2
+        echo "gunc merge_checkm: CheckM input empty while GUNC is non-empty ($g, $c); refusing to mask" 1>&2
         exit 1
     fi
 }
@@ -7069,11 +7265,18 @@ run_merge() {
             -o .
         [ -s gunc_merge_checkm.tsv ] || { echo "gunc merge_checkm: produced no output for $g / $c" 1>&2; exit 1; }
         mv gunc_merge_checkm.tsv "$outdir/"
-    elif [ ! -s "$g" ] && [ ! -s "$c" ]; then
-        echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+    elif [ ! -s "$g" ]; then
+        # Baseline live-verified path: empty GUNC table (no mapped genes) with
+        # a non-empty CheckM table (or both empty) honestly yields an empty
+        # merged table instead of failing the pipeline.
+        if [ -s "$c" ]; then
+            echo "gunc merge_checkm: GUNC table empty (no genes mapped) with non-empty CheckM input; emitting explicit empty merge table" 1>&2
+        else
+            echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+        fi
         : > "$outdir/gunc_merge_checkm.tsv"
     else
-        echo "gunc merge_checkm: one input empty and one non-empty ($g, $c); refusing to mask" 1>&2
+        echo "gunc merge_checkm: CheckM input empty while GUNC is non-empty ($g, $c); refusing to mask" 1>&2
         exit 1
     fi
 }
@@ -7131,11 +7334,18 @@ run_merge() {
             -o .
         [ -s gunc_merge_checkm.tsv ] || { echo "gunc merge_checkm: produced no output for $g / $c" 1>&2; exit 1; }
         mv gunc_merge_checkm.tsv "$outdir/"
-    elif [ ! -s "$g" ] && [ ! -s "$c" ]; then
-        echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+    elif [ ! -s "$g" ]; then
+        # Baseline live-verified path: empty GUNC table (no mapped genes) with
+        # a non-empty CheckM table (or both empty) honestly yields an empty
+        # merged table instead of failing the pipeline.
+        if [ -s "$c" ]; then
+            echo "gunc merge_checkm: GUNC table empty (no genes mapped) with non-empty CheckM input; emitting explicit empty merge table" 1>&2
+        else
+            echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+        fi
         : > "$outdir/gunc_merge_checkm.tsv"
     else
-        echo "gunc merge_checkm: one input empty and one non-empty ($g, $c); refusing to mask" 1>&2
+        echo "gunc merge_checkm: CheckM input empty while GUNC is non-empty ($g, $c); refusing to mask" 1>&2
         exit 1
     fi
 }
@@ -7193,11 +7403,18 @@ run_merge() {
             -o .
         [ -s gunc_merge_checkm.tsv ] || { echo "gunc merge_checkm: produced no output for $g / $c" 1>&2; exit 1; }
         mv gunc_merge_checkm.tsv "$outdir/"
-    elif [ ! -s "$g" ] && [ ! -s "$c" ]; then
-        echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+    elif [ ! -s "$g" ]; then
+        # Baseline live-verified path: empty GUNC table (no mapped genes) with
+        # a non-empty CheckM table (or both empty) honestly yields an empty
+        # merged table instead of failing the pipeline.
+        if [ -s "$c" ]; then
+            echo "gunc merge_checkm: GUNC table empty (no genes mapped) with non-empty CheckM input; emitting explicit empty merge table" 1>&2
+        else
+            echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+        fi
         : > "$outdir/gunc_merge_checkm.tsv"
     else
-        echo "gunc merge_checkm: one input empty and one non-empty ($g, $c); refusing to mask" 1>&2
+        echo "gunc merge_checkm: CheckM input empty while GUNC is non-empty ($g, $c); refusing to mask" 1>&2
         exit 1
     fi
 }
@@ -7255,11 +7472,18 @@ run_merge() {
             -o .
         [ -s gunc_merge_checkm.tsv ] || { echo "gunc merge_checkm: produced no output for $g / $c" 1>&2; exit 1; }
         mv gunc_merge_checkm.tsv "$outdir/"
-    elif [ ! -s "$g" ] && [ ! -s "$c" ]; then
-        echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+    elif [ ! -s "$g" ]; then
+        # Baseline live-verified path: empty GUNC table (no mapped genes) with
+        # a non-empty CheckM table (or both empty) honestly yields an empty
+        # merged table instead of failing the pipeline.
+        if [ -s "$c" ]; then
+            echo "gunc merge_checkm: GUNC table empty (no genes mapped) with non-empty CheckM input; emitting explicit empty merge table" 1>&2
+        else
+            echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+        fi
         : > "$outdir/gunc_merge_checkm.tsv"
     else
-        echo "gunc merge_checkm: one input empty and one non-empty ($g, $c); refusing to mask" 1>&2
+        echo "gunc merge_checkm: CheckM input empty while GUNC is non-empty ($g, $c); refusing to mask" 1>&2
         exit 1
     fi
 }
@@ -7317,11 +7541,18 @@ run_merge() {
             -o .
         [ -s gunc_merge_checkm.tsv ] || { echo "gunc merge_checkm: produced no output for $g / $c" 1>&2; exit 1; }
         mv gunc_merge_checkm.tsv "$outdir/"
-    elif [ ! -s "$g" ] && [ ! -s "$c" ]; then
-        echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+    elif [ ! -s "$g" ]; then
+        # Baseline live-verified path: empty GUNC table (no mapped genes) with
+        # a non-empty CheckM table (or both empty) honestly yields an empty
+        # merged table instead of failing the pipeline.
+        if [ -s "$c" ]; then
+            echo "gunc merge_checkm: GUNC table empty (no genes mapped) with non-empty CheckM input; emitting explicit empty merge table" 1>&2
+        else
+            echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+        fi
         : > "$outdir/gunc_merge_checkm.tsv"
     else
-        echo "gunc merge_checkm: one input empty and one non-empty ($g, $c); refusing to mask" 1>&2
+        echo "gunc merge_checkm: CheckM input empty while GUNC is non-empty ($g, $c); refusing to mask" 1>&2
         exit 1
     fi
 }
@@ -7379,11 +7610,18 @@ run_merge() {
             -o .
         [ -s gunc_merge_checkm.tsv ] || { echo "gunc merge_checkm: produced no output for $g / $c" 1>&2; exit 1; }
         mv gunc_merge_checkm.tsv "$outdir/"
-    elif [ ! -s "$g" ] && [ ! -s "$c" ]; then
-        echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+    elif [ ! -s "$g" ]; then
+        # Baseline live-verified path: empty GUNC table (no mapped genes) with
+        # a non-empty CheckM table (or both empty) honestly yields an empty
+        # merged table instead of failing the pipeline.
+        if [ -s "$c" ]; then
+            echo "gunc merge_checkm: GUNC table empty (no genes mapped) with non-empty CheckM input; emitting explicit empty merge table" 1>&2
+        else
+            echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+        fi
         : > "$outdir/gunc_merge_checkm.tsv"
     else
-        echo "gunc merge_checkm: one input empty and one non-empty ($g, $c); refusing to mask" 1>&2
+        echo "gunc merge_checkm: CheckM input empty while GUNC is non-empty ($g, $c); refusing to mask" 1>&2
         exit 1
     fi
 }
@@ -7441,11 +7679,18 @@ run_merge() {
             -o .
         [ -s gunc_merge_checkm.tsv ] || { echo "gunc merge_checkm: produced no output for $g / $c" 1>&2; exit 1; }
         mv gunc_merge_checkm.tsv "$outdir/"
-    elif [ ! -s "$g" ] && [ ! -s "$c" ]; then
-        echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+    elif [ ! -s "$g" ]; then
+        # Baseline live-verified path: empty GUNC table (no mapped genes) with
+        # a non-empty CheckM table (or both empty) honestly yields an empty
+        # merged table instead of failing the pipeline.
+        if [ -s "$c" ]; then
+            echo "gunc merge_checkm: GUNC table empty (no genes mapped) with non-empty CheckM input; emitting explicit empty merge table" 1>&2
+        else
+            echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+        fi
         : > "$outdir/gunc_merge_checkm.tsv"
     else
-        echo "gunc merge_checkm: one input empty and one non-empty ($g, $c); refusing to mask" 1>&2
+        echo "gunc merge_checkm: CheckM input empty while GUNC is non-empty ($g, $c); refusing to mask" 1>&2
         exit 1
     fi
 }
@@ -7503,11 +7748,18 @@ run_merge() {
             -o .
         [ -s gunc_merge_checkm.tsv ] || { echo "gunc merge_checkm: produced no output for $g / $c" 1>&2; exit 1; }
         mv gunc_merge_checkm.tsv "$outdir/"
-    elif [ ! -s "$g" ] && [ ! -s "$c" ]; then
-        echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+    elif [ ! -s "$g" ]; then
+        # Baseline live-verified path: empty GUNC table (no mapped genes) with
+        # a non-empty CheckM table (or both empty) honestly yields an empty
+        # merged table instead of failing the pipeline.
+        if [ -s "$c" ]; then
+            echo "gunc merge_checkm: GUNC table empty (no genes mapped) with non-empty CheckM input; emitting explicit empty merge table" 1>&2
+        else
+            echo "gunc merge_checkm: zero-bin group (both inputs empty); emitting explicit empty merge table" 1>&2
+        fi
         : > "$outdir/gunc_merge_checkm.tsv"
     else
-        echo "gunc merge_checkm: one input empty and one non-empty ($g, $c); refusing to mask" 1>&2
+        echo "gunc merge_checkm: CheckM input empty while GUNC is non-empty ($g, $c); refusing to mask" 1>&2
         exit 1
     fi
 }

@@ -585,6 +585,22 @@ def test_busco():
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    # Second-group failure must not publish the first group (all-or-nothing staging).
+    tmp = tempfile.mkdtemp(prefix="oxo-busco-failsecond-")
+    try:
+        root = setup(tmp)
+        write_file(root, g1 + "/stale_old.txt", "old")
+        (root / "count.txt").write_text("0")
+        p = run_shell(shell, root, {**env(root), "BUSCO_STUB_MODE": "fail_on_second",
+                                    "BUSCO_COUNT_FILE": root / "count.txt"})
+        check(p.returncode != 0, "busco second-group failure was masked")
+        check(not (root / g1).exists(), "busco second-group failure published first-group output")
+        check(not (root / g2).exists(), "busco second-group failure published second-group output")
+        check(int((root / "count.txt").read_text()) == 2, "busco stub did not reach second group")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
     # BUSCO's own explicit 'Run failed' marker is preserved honestly.
     tmp = tempfile.mkdtemp(prefix="oxo-busco-runfailed-")
     try:
@@ -669,6 +685,27 @@ def test_quast():
             assert_clean_tmp(root)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    # Second-group (chunk) failure after a successful bins group must leave no public output.
+    tmp = tempfile.mkdtemp(prefix="oxo-quast-failsecond-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_quast(root / "stubs")
+        write_file_gz(root, "results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-S1.1.fa.gz", ">c1\nACGT\n")
+        write_file_gz(root, "results/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-S1.unbinned.1.fa.gz", ">c2\nTTTT\n")
+        write_file(root, s1, "old\n")
+        (root / "count.txt").write_text("0")
+        p = run_shell(shell, root, {"QUAST_STUB_MODE": "fail_on_second",
+                                    "QUAST_COUNT_FILE": root / "count.txt"})
+        check(p.returncode != 0, "quast second-group failure was masked")
+        check(not (root / s1).exists() and not (root / s2).exists(),
+              "quast second-group failure left public summary")
+        check(not list((root / qdir).glob("*.fa.gz")) if (root / qdir).exists() else True,
+              "quast second-group failure left public QUAST dir from first group")
+        check(int((root / "count.txt").read_text()) == 2, "quast stub did not reach second group")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
     # Zero-input honest path
     tmp = tempfile.mkdtemp(prefix="oxo-quast-zero-")
@@ -760,27 +797,36 @@ def test_extra_04_rules():
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    # concoct extract
+    # concoct extract (real CONCOCT behavior: no mkdir in script, numeric
+    # cluster files, contig_id/cluster_id CSV, upstream prefixed names)
     shell = shell_for(shells, "concoct_extract_spades")
     check("set -euo pipefail" in shell, "concoct_extract shell not strict")
-    for mode, expect_ok, label in [("success", True, "normal"),
-                                   ("fail_after_output", False, "failure"),
-                                   ("no_bins", False, "no-bins")]:
+    for mode, expect_ok, expect_bins, label in [
+        ("success", True, 2, "normal"),
+        ("partial_cluster", True, 1, "single-cluster"),
+        ("fail_after_output", False, 0, "failure"),
+        ("no_bins", False, 0, "no-bins"),
+    ]:
         tmp = tempfile.mkdtemp(prefix="oxo-concoct-extract-")
         try:
             root = make_workdir(tmp)
             stubs.install_seqkit_split_concoct_stubs(root / "stubs")
-            write_file_gz(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n")
-            write_file(root, "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.csv", "contig,bin\nc1,1\n")
+            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n>c2\nTTTT\n")
+            write_file(root, "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.csv",
+                       "contig_id,cluster_id\nc1,1\nc2,2\n")
+            write_file_gz(root, "results/GenomeBinning/CONCOCT/bins/1.fa.gz", b">stale\nA\n")
             p = run_shell(shell, root, {"CONCOCT_EXTRACT_STUB_MODE": mode})
+            outdir = root / "results/GenomeBinning/CONCOCT/bins"
             if expect_ok:
                 check(p.returncode == 0, f"concoct_extract {label} failed: {p.stderr}")
-                bins = list((root / "results/GenomeBinning/CONCOCT/bins").glob("SPAdes-CONCOCT-S1_*.fa.gz"))
-                check(len(bins) == 1 and gz_nonempty(bins[0]), "concoct_extract bin missing")
+                bins = sorted(outdir.glob("SPAdes-CONCOCT-S1_*.fa.gz"))
+                check(len(bins) == expect_bins, f"concoct_extract {label} prefixed bins wrong: {bins}")
+                check(all(gz_nonempty(b) for b in bins), f"concoct_extract {label} empty bin")
+                check(not (outdir / "1.fa.gz").exists(), "concoct_extract left unprefixed public residue")
+                check(not list(outdir.glob("[0-9]*.fa.gz")), "concoct_extract left unprefixed numeric files")
             else:
                 check(p.returncode != 0, f"concoct_extract {label} masked as success")
-                check(not list((root / "results/GenomeBinning/CONCOCT/bins").glob("*"))
-                      if (root / "results/GenomeBinning/CONCOCT/bins").exists() else True,
+                check(not list(outdir.glob("*")) if outdir.exists() else True,
                       f"concoct_extract {label} published bins")
             assert_clean_tmp(root)
         finally:

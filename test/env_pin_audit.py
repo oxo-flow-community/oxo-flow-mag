@@ -68,6 +68,10 @@ def main():
                     r"(?m)^\s*singularity\s*[:=]", r"docker://", r"singularity:"):
             if re.search(pat, text):
                 errors.append(f"residual container directive {pat!r} in {f.relative_to(root)}")
+    total_deps = 0
+    exact_deps = 0
+    exceptions = []
+    fully_pinned_specs = 0
     for path in env_files:
         rel = str(path.relative_to(root))
         name, channels, deps, text = parse_env(path)
@@ -81,12 +85,20 @@ def main():
         for banned in ("pip:", "git+", "http://", "https://"):
             if banned in lowered:
                 errors.append(f"{rel}: banned dependency source {banned!r}")
+        spec_exact = True
         for dep in deps:
+            total_deps += 1
             if PIN_RE.match(dep):
+                exact_deps += 1
                 continue
             if (rel, dep) in UNPINNED_ALLOWLIST:
+                exceptions.append(f"{rel}:{dep}")
+                spec_exact = False
                 continue
             errors.append(f"{rel}: dependency is not an exact pin: {dep!r}")
+            spec_exact = False
+        if spec_exact:
+            fully_pinned_specs += 1
         if ("conda = " in text) or ("container:" in text):
             errors.append(f"{rel}: unexpected conda/container directive")
     env_set = {f"envs/{p.name}" for p in env_files}
@@ -96,7 +108,14 @@ def main():
         for e in errors:
             print("FAIL:", e)
         return 1
-    print(f"PASS env-pin audit ({len(env_files)} specs, {len(referenced)} rule references, no container directives)")
+    exc = ", ".join(sorted(exceptions)) if exceptions else "none"
+    print(
+        f"PASS env-pin audit: {len(env_files)} specs, {total_deps} direct deps "
+        f"({exact_deps} exact pins, {len(exceptions)} documented exceptions: {exc}); "
+        f"{fully_pinned_specs}/{len(env_files)} specs fully exact-pinned; "
+        f"{len(referenced)} rule references; 0 container directives; "
+        "NOT full exact closure (see documented exceptions)"
+    )
     return 0
 
 

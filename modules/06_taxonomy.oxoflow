@@ -26,20 +26,31 @@ input = ["{config.gtdb_db}"]
 output = ["intermediates/gtdbtk_db/database"]
 description = "Prepare the GTDB-Tk reference database (upstream GTDBTK_DB_PREPARATION)"
 shell = """
-mkdir -p intermediates/gtdbtk_db/database
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/gtdbtk_db/database"
+rm -rf "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-db-prep-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
 if [ -z "{input[0]}" ]; then
-    # fail fast instead of tar's opaque "Cannot connect to https"
-    # (live: the old config default was the upstream URL, which tar
-    # cannot fetch)
     echo "gtdb_db is empty: set config.gtdb_db to the local GTDB-Tk release tarball (or unpacked directory), or run with run_gtdbtk=false" 1>&2
     exit 1
 fi
-if [ -d "{input[0]}" ]; then
-    # user passed a directory instead of a tar.gz
-    cp -r "{input[0]}"/. intermediates/gtdbtk_db/database/
+case "{input[0]}" in
+    /*) input_src="{input[0]}" ;;
+    *) input_src="$wd/{input[0]}" ;;
+esac
+[ -e "$input_src" ] || { echo "gtdb_db path does not exist: {input[0]}" 1>&2; exit 1; }
+if [ -d "$input_src" ]; then
+    cp -r "$input_src"/. "$scratch/"
 else
-    tar -xzf "{input[0]}" -C intermediates/gtdbtk_db/database --strip 1
+    tar -xzf "$input_src" -C "$scratch" --strip 1
 fi
+[ -d "$scratch/metadata" ] || { echo "gtdbtk_db_preparation: metadata directory not found in {input[0]}" 1>&2; exit 1; }
+[ -n "$(find "$scratch/metadata" -mindepth 1 -print -quit)" ] || { echo "gtdbtk_db_preparation: metadata directory is empty in {input[0]}" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/gtdbtk_db"
+mv "$scratch" "$out"
+trap - EXIT
 """
 
 [rules.resources]
@@ -1645,24 +1656,43 @@ depends_on = [
 ]
 description = "Combine GTDB-Tk classification and QC-discarded bins into one table (upstream GTDBTK_SUMMARY)"
 shell = """
-mkdir -p {config.out_dir}/Taxonomy/GTDB-Tk
+set -euo pipefail
+wd=$(pwd)
+out="$wd/{config.out_dir}/Taxonomy/GTDB-Tk/gtdbtk_summary.tsv"
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-summary-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 args_d=""
-if ls intermediates/binning/gtdbtk/discarded/*.txt >/dev/null 2>&1; then
-    cat intermediates/binning/gtdbtk/discarded/*.txt > discarded_all.txt
+discarded_files=""
+for f in "$wd/intermediates/binning/gtdbtk/discarded/"*.txt; do
+    if [ -s "$f" ]; then discarded_files="$discarded_files $f"; fi
+done
+if [ -n "$discarded_files" ]; then
+    cat $discarded_files > discarded_all.txt
     if [ -s discarded_all.txt ]; then
-        args_d="-d $(tr '\n' ' ' < discarded_all.txt)"
+        args_d="-d $(tr '\\n' ' ' < discarded_all.txt)"
     fi
 fi
 args_s=""
-if ls intermediates/binning/gtdbtk/summaries/*/*.summary.tsv >/dev/null 2>&1; then
-    args_s="-s $(ls intermediates/binning/gtdbtk/summaries/*/*.summary.tsv | tr '\n' ' ')"
+summary_files=""
+for f in "$wd/intermediates/binning/gtdbtk/summaries/"*/*.summary.tsv; do
+    [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "gtdbtk_summary: empty summary $f" 1>&2; exit 1; }
+    summary_files="$summary_files $f"
+done
+if [ -n "$summary_files" ]; then
+    args_s="-s $summary_files"
 fi
 if [ -n "$args_d" ] || [ -n "$args_s" ]; then
-    python scripts/summary_gtdbtk.py -x gz $args_d $args_s --out gtdbtk_summary.tsv
+    python "$wd/scripts/summary_gtdbtk.py" -x gz $args_d $args_s --out gtdbtk_summary.tsv
+    [ -s gtdbtk_summary.tsv ] || { echo "gtdbtk_summary: summary script produced missing/empty output" 1>&2; exit 1; }
 else
-    touch gtdbtk_summary.tsv
+    echo "gtdbtk_summary: no GTDB-Tk summaries or discarded bins; emitting explicit empty summary" 1>&2
+    : > gtdbtk_summary.tsv
 fi
-mv gtdbtk_summary.tsv {config.out_dir}/Taxonomy/GTDB-Tk/
+mkdir -p "$wd/{config.out_dir}/Taxonomy/GTDB-Tk"
+mv gtdbtk_summary.tsv "$out"
 """
 
 [rules.resources]
@@ -1792,7 +1822,7 @@ input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
 ]
 output = ["{config.out_dir}/Annotation/Prokka/SPAdes"]
-depends_on = ["metabat2_spades", "split_fasta_metabat2_spades"]
+depends_on = ["prokka_compliance_guard", "metabat2_spades", "split_fasta_metabat2_spades"]
 description = "PROKKA annotation of the SPAdes MetaBAT2 bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
 set -euo pipefail
@@ -1818,6 +1848,10 @@ mkdir -p "$out_root"
 for f in "$out_root"/SPAdes-MetaBAT2-{sample}*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
+if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
+    echo '[nf-core/mag] ERROR: Invalid parameter combination: running PROKKA with compliance mode requires a centre name specified with --prokka_compliance_centre <XYZ>!' 1>&2
+    exit 1
+fi
 n_bins=0
 for f in "$bin_root"/bins/SPAdes-MetaBAT2-{sample}*.fa.gz \\
          "$bin_root"/unbinned/SPAdes-MetaBAT2-{sample}*[0-9].fa.gz; do
@@ -1861,7 +1895,7 @@ input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
 ]
 output = ["{config.out_dir}/Annotation/Prokka/SPAdes"]
-depends_on = ["maxbin2_spades", "split_fasta_maxbin2_spades"]
+depends_on = ["prokka_compliance_guard", "maxbin2_spades", "split_fasta_maxbin2_spades"]
 description = "PROKKA annotation of the SPAdes MaxBin2 bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
 set -euo pipefail
@@ -1887,6 +1921,10 @@ mkdir -p "$out_root"
 for f in "$out_root"/SPAdes-MaxBin2-{sample}*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
+if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
+    echo '[nf-core/mag] ERROR: Invalid parameter combination: running PROKKA with compliance mode requires a centre name specified with --prokka_compliance_centre <XYZ>!' 1>&2
+    exit 1
+fi
 n_bins=0
 for f in "$bin_root"/bins/SPAdes-MaxBin2-{sample}*.fa.gz \\
          "$bin_root"/unbinned/SPAdes-MaxBin2-{sample}*[0-9].fa.gz; do
@@ -1930,7 +1968,7 @@ input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
 ]
 output = ["{config.out_dir}/Annotation/Prokka/SPAdes"]
-depends_on = ["concoct_extract_spades"]
+depends_on = ["prokka_compliance_guard", "concoct_extract_spades"]
 description = "PROKKA annotation of the SPAdes CONCOCT bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
 set -euo pipefail
@@ -1956,6 +1994,10 @@ mkdir -p "$out_root"
 for f in "$out_root"/SPAdes-CONCOCT-{sample}*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
+if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
+    echo '[nf-core/mag] ERROR: Invalid parameter combination: running PROKKA with compliance mode requires a centre name specified with --prokka_compliance_centre <XYZ>!' 1>&2
+    exit 1
+fi
 n_bins=0
 for f in "$bin_root"/bins/SPAdes-CONCOCT-{sample}*.fa.gz \\
          "$bin_root"/unbinned/SPAdes-CONCOCT-{sample}*[0-9].fa.gz; do
@@ -1999,7 +2041,7 @@ input = [
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
 ]
 output = ["{config.out_dir}/Annotation/Prokka/SPAdes"]
-depends_on = ["comebin_spades"]
+depends_on = ["prokka_compliance_guard", "comebin_spades"]
 description = "PROKKA annotation of the SPAdes COMEBin bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
 set -euo pipefail
@@ -2025,6 +2067,10 @@ mkdir -p "$out_root"
 for f in "$out_root"/SPAdes-COMEBin-{sample}*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
+if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
+    echo '[nf-core/mag] ERROR: Invalid parameter combination: running PROKKA with compliance mode requires a centre name specified with --prokka_compliance_centre <XYZ>!' 1>&2
+    exit 1
+fi
 n_bins=0
 for f in "$bin_root"/bins/SPAdes-COMEBin-{sample}*.fa.gz \\
          "$bin_root"/unbinned/SPAdes-COMEBin-{sample}*[0-9].fa.gz; do
@@ -2068,7 +2114,7 @@ input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
 ]
 output = ["{config.out_dir}/Annotation/Prokka/SPAdes"]
-depends_on = ["metabinner_bins_spades", "split_fasta_metabinner_spades"]
+depends_on = ["prokka_compliance_guard", "metabinner_bins_spades", "split_fasta_metabinner_spades"]
 description = "PROKKA annotation of the SPAdes MetaBinner bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
 set -euo pipefail
@@ -2094,6 +2140,10 @@ mkdir -p "$out_root"
 for f in "$out_root"/SPAdes-MetaBinner-{sample}*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
+if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
+    echo '[nf-core/mag] ERROR: Invalid parameter combination: running PROKKA with compliance mode requires a centre name specified with --prokka_compliance_centre <XYZ>!' 1>&2
+    exit 1
+fi
 n_bins=0
 for f in "$bin_root"/bins/SPAdes-MetaBinner-{sample}*.fa.gz \\
          "$bin_root"/unbinned/SPAdes-MetaBinner-{sample}*[0-9].fa.gz; do
@@ -2137,7 +2187,7 @@ input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
 ]
 output = ["{config.out_dir}/Annotation/Prokka/SPAdes"]
-depends_on = ["semibin_spades"]
+depends_on = ["prokka_compliance_guard", "semibin_spades"]
 description = "PROKKA annotation of the SPAdes SemiBin2 bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
 set -euo pipefail
@@ -2163,6 +2213,10 @@ mkdir -p "$out_root"
 for f in "$out_root"/SPAdes-SemiBin2-{sample}*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
+if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
+    echo '[nf-core/mag] ERROR: Invalid parameter combination: running PROKKA with compliance mode requires a centre name specified with --prokka_compliance_centre <XYZ>!' 1>&2
+    exit 1
+fi
 n_bins=0
 for f in "$bin_root"/bins/SPAdes-SemiBin2-{sample}*.fa.gz \\
          "$bin_root"/unbinned/SPAdes-SemiBin2-{sample}*[0-9].fa.gz; do
@@ -2205,7 +2259,7 @@ input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
 ]
 output = ["{config.out_dir}/Annotation/Prokka/MEGAHIT"]
-depends_on = ["metabat2_megahit", "split_fasta_metabat2_megahit"]
+depends_on = ["prokka_compliance_guard", "metabat2_megahit", "split_fasta_metabat2_megahit"]
 description = "PROKKA annotation of the MEGAHIT MetaBAT2 bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
 set -euo pipefail
@@ -2231,6 +2285,10 @@ mkdir -p "$out_root"
 for f in "$out_root"/MEGAHIT-MetaBAT2-{sample}*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
+if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
+    echo '[nf-core/mag] ERROR: Invalid parameter combination: running PROKKA with compliance mode requires a centre name specified with --prokka_compliance_centre <XYZ>!' 1>&2
+    exit 1
+fi
 n_bins=0
 for f in "$bin_root"/bins/MEGAHIT-MetaBAT2-{sample}*.fa.gz \\
          "$bin_root"/unbinned/MEGAHIT-MetaBAT2-{sample}*[0-9].fa.gz; do
@@ -2273,7 +2331,7 @@ input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
 ]
 output = ["{config.out_dir}/Annotation/Prokka/MEGAHIT"]
-depends_on = ["maxbin2_megahit", "split_fasta_maxbin2_megahit"]
+depends_on = ["prokka_compliance_guard", "maxbin2_megahit", "split_fasta_maxbin2_megahit"]
 description = "PROKKA annotation of the MEGAHIT MaxBin2 bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
 set -euo pipefail
@@ -2299,6 +2357,10 @@ mkdir -p "$out_root"
 for f in "$out_root"/MEGAHIT-MaxBin2-{sample}*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
+if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
+    echo '[nf-core/mag] ERROR: Invalid parameter combination: running PROKKA with compliance mode requires a centre name specified with --prokka_compliance_centre <XYZ>!' 1>&2
+    exit 1
+fi
 n_bins=0
 for f in "$bin_root"/bins/MEGAHIT-MaxBin2-{sample}*.fa.gz \\
          "$bin_root"/unbinned/MEGAHIT-MaxBin2-{sample}*[0-9].fa.gz; do
@@ -2341,7 +2403,7 @@ input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
 ]
 output = ["{config.out_dir}/Annotation/Prokka/MEGAHIT"]
-depends_on = ["concoct_extract_megahit"]
+depends_on = ["prokka_compliance_guard", "concoct_extract_megahit"]
 description = "PROKKA annotation of the MEGAHIT CONCOCT bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
 set -euo pipefail
@@ -2367,6 +2429,10 @@ mkdir -p "$out_root"
 for f in "$out_root"/MEGAHIT-CONCOCT-{sample}*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
+if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
+    echo '[nf-core/mag] ERROR: Invalid parameter combination: running PROKKA with compliance mode requires a centre name specified with --prokka_compliance_centre <XYZ>!' 1>&2
+    exit 1
+fi
 n_bins=0
 for f in "$bin_root"/bins/MEGAHIT-CONCOCT-{sample}*.fa.gz \\
          "$bin_root"/unbinned/MEGAHIT-CONCOCT-{sample}*[0-9].fa.gz; do
@@ -2409,7 +2475,7 @@ input = [
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
 ]
 output = ["{config.out_dir}/Annotation/Prokka/MEGAHIT"]
-depends_on = ["comebin_megahit"]
+depends_on = ["prokka_compliance_guard", "comebin_megahit"]
 description = "PROKKA annotation of the MEGAHIT COMEBin bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
 set -euo pipefail
@@ -2435,6 +2501,10 @@ mkdir -p "$out_root"
 for f in "$out_root"/MEGAHIT-COMEBin-{sample}*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
+if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
+    echo '[nf-core/mag] ERROR: Invalid parameter combination: running PROKKA with compliance mode requires a centre name specified with --prokka_compliance_centre <XYZ>!' 1>&2
+    exit 1
+fi
 n_bins=0
 for f in "$bin_root"/bins/MEGAHIT-COMEBin-{sample}*.fa.gz \\
          "$bin_root"/unbinned/MEGAHIT-COMEBin-{sample}*[0-9].fa.gz; do
@@ -2477,7 +2547,7 @@ input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
 ]
 output = ["{config.out_dir}/Annotation/Prokka/MEGAHIT"]
-depends_on = ["metabinner_bins_megahit", "split_fasta_metabinner_megahit"]
+depends_on = ["prokka_compliance_guard", "metabinner_bins_megahit", "split_fasta_metabinner_megahit"]
 description = "PROKKA annotation of the MEGAHIT MetaBinner bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
 set -euo pipefail
@@ -2503,6 +2573,10 @@ mkdir -p "$out_root"
 for f in "$out_root"/MEGAHIT-MetaBinner-{sample}*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
+if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
+    echo '[nf-core/mag] ERROR: Invalid parameter combination: running PROKKA with compliance mode requires a centre name specified with --prokka_compliance_centre <XYZ>!' 1>&2
+    exit 1
+fi
 n_bins=0
 for f in "$bin_root"/bins/MEGAHIT-MetaBinner-{sample}*.fa.gz \\
          "$bin_root"/unbinned/MEGAHIT-MetaBinner-{sample}*[0-9].fa.gz; do
@@ -2545,7 +2619,7 @@ input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
 ]
 output = ["{config.out_dir}/Annotation/Prokka/MEGAHIT"]
-depends_on = ["semibin_megahit"]
+depends_on = ["prokka_compliance_guard", "semibin_megahit"]
 description = "PROKKA annotation of the MEGAHIT SemiBin2 bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
 set -euo pipefail
@@ -2571,6 +2645,10 @@ mkdir -p "$out_root"
 for f in "$out_root"/MEGAHIT-SemiBin2-{sample}*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
+if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
+    echo '[nf-core/mag] ERROR: Invalid parameter combination: running PROKKA with compliance mode requires a centre name specified with --prokka_compliance_centre <XYZ>!' 1>&2
+    exit 1
+fi
 n_bins=0
 for f in "$bin_root"/bins/MEGAHIT-SemiBin2-{sample}*.fa.gz \\
          "$bin_root"/unbinned/MEGAHIT-SemiBin2-{sample}*[0-9].fa.gz; do
@@ -2788,3 +2866,23 @@ time_limit = "8h"
 
 [rules.environment]
 conda = "envs/multiqc.yaml"
+
+# Upstream utils_nfcore_mag_pipeline: error when compliance mode has no centre.
+[[rules]]
+name = "prokka_compliance_guard"
+when = "config.prokka_with_compliance && config.prokka_compliance_centre == ''"
+output = ["intermediates/prokka_compliance_guard.ok"]
+description = "Fail fast when prokka_with_compliance=true without prokka_compliance_centre"
+shell = """
+set -euo pipefail
+echo '[nf-core/mag] ERROR: Invalid parameter combination: running PROKKA with compliance mode requires a centre name specified with --prokka_compliance_centre <XYZ>!' 1>&2
+exit 1
+"""
+
+[rules.resources]
+threads = 1
+memory = "1G"
+time_limit = "10m"
+
+[rules.environment]
+conda = "envs/core.yaml"

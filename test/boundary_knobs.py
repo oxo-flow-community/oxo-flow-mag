@@ -70,7 +70,8 @@ def gz_nonempty(path):
 
 
 def test_render_syntax_and_contracts():
-    all_shells = [("default", default_shells()), ("all-on", all_on_shells()[0])]
+    all_shells = [("default", default_shells()), ("all-on", all_on_shells()[0]),
+                  ("gated", gated_shells())]
     for label, shells in all_shells:
         for name, shell in shells.items():
             p = subprocess.run(["bash", "-n"], input=shell, text=True, capture_output=True)
@@ -97,7 +98,7 @@ def test_render_syntax_and_contracts():
             check(r["shell"].startswith("set -euo pipefail\n"), f"{r['name']} not strict")
     d6 = tomllib.loads((REPO / "modules/06_taxonomy.oxoflow").read_text())
     for r in d6["rules"]:
-        if r["name"].startswith(("prokka_", "gtdbtk_")) and r["name"] not in ("gtdbtk_db_preparation", "gtdbtk_summary"):
+        if r["name"].startswith(("prokka_", "gtdbtk_")):
             check(r["shell"].startswith("set -euo pipefail\n"), f"{r['name']} not strict")
     # Previously-unused config knobs are referenced in module shells/conditions.
     module_text = "\n".join(p.read_text() for p in (REPO / "modules").glob("*.oxoflow"))
@@ -105,6 +106,28 @@ def test_render_syntax_and_contracts():
                 "gtdbtk_use_full_tree", "gtdbtk_place_species",
                 "prokka_with_compliance", "prokka_compliance_centre", "prokka_fast_mode"):
         check(f"config.{key}" in module_text, f"config knob {key} is unreferenced")
+    # Anchor wired knobs to actual non-comment command lines in rendered shells.
+    def code_lines(shell):
+        return "\n".join(ln for ln in shell.splitlines() if not ln.lstrip().startswith("#"))
+    all_on = all_on_shells()[0]
+    checks = [
+        ("concoct_cutup_spades", default_shells(), ["cut_up_fasta.py", "$merge_last_args"], '[ "false" != "true" ]'),
+        ("concoct_cutup_spades", all_on, ["cut_up_fasta.py", "$merge_last_args"], '[ "true" != "true" ]'),
+        ("depths_spades", default_shells(), ["jgi_summarize_bam_contig_depths", "$pi_args"], '[ -n "" ]'),
+        ("depths_spades", all_on, ["jgi_summarize_bam_contig_depths", "$pi_args"], '[ -n "0.95" ]'),
+        ("gtdbtk_spades_metabat2", default_shells(), ["gtdbtk classify_wf", "$full_tree_flag", "$place_species_flag"], '[ "false" = "true" ]'),
+        ("gtdbtk_spades_metabat2", all_on, ["gtdbtk classify_wf", "$full_tree_flag", "$place_species_flag"], '[ "true" = "true" ]'),
+        ("prokka_spades_metabat2", default_shells(), ["prokka --metagenome $prokka_args"], 'prokka_args=""'),
+        ("prokka_spades_metabat2", all_on, ["prokka --metagenome $prokka_args"], 'prokka_args="--compliant"'),
+        ("cohort_samples_guard", default_shells(), ["not supported in default paired-end mode", "exit 1"], None),
+        ("prokka_compliance_guard", default_shells(), ["Invalid parameter combination", "exit 1"], None),
+    ]
+    for rule, shells, needles, cond in checks:
+        code = code_lines(shell_for(shells, rule))
+        for needle in needles:
+            check(needle in code, f"{rule} rendered command line lacks {needle!r}")
+        if cond is not None:
+            check(cond in code, f"{rule} rendered command line lacks knob condition {cond!r}")
     # No residual container directives.
     for p in list((REPO / "modules").glob("*.oxoflow")) + list((REPO / "envs").glob("*.yaml")):
         text = p.read_text()
@@ -237,6 +260,171 @@ def test_prokka_knobs():
             assert_clean_tmp(root)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+
+def test_prokka_compliance_requires_centre():
+    # Upstream errors when compliance mode is on without a centre.
+    tmp = tempfile.mkdtemp(prefix="oxo-prokka-nocentre-")
+    TEMP_ROOTS.append(tmp)
+    root = make_variant(tmp, [
+        ("prokka_with_compliance = false", "prokka_with_compliance = true"),
+    ])
+    shells = render_shells("main.oxoflow", cwd=root)
+    shell = shell_for(shells, "prokka_spades_metabat2")
+    code = "\n".join(ln for ln in shell.splitlines() if not ln.lstrip().startswith("#"))
+    check("prokka_compliance_centre" in code and "Invalid parameter combination" in code,
+          "prokka shell lacks inline compliance-centre fail-fast")
+    # Dry-run gating: guard scheduled in invalid config, skipped in default.
+    def dryrun(cwd):
+        p = subprocess.run([OXO, "dry-run", "main.oxoflow", "--samples", "first:1"],
+                           cwd=str(cwd), text=True, capture_output=True, timeout=120)
+        check(p.returncode == 0, f"dry-run failed in {cwd}: {p.stderr[-2000:]}")
+        return p.stdout + p.stderr
+    out_bad = dryrun(root)
+    bad_lines = [ln for ln in out_bad.splitlines()
+                 if "prokka_compliance_guard" in ln and "[run" in ln]
+    check(bad_lines, "invalid prokka compliance config did not schedule prokka_compliance_guard")
+    out_default = dryrun(REPO)
+    def_lines = [ln for ln in out_default.splitlines()
+                 if "prokka_compliance_guard" in ln and "[skip" in ln]
+    check(def_lines, f"default plan did not skip prokka_compliance_guard: {out_default[-2000:]}")
+    # Executed shell must fail before invoking prokka and publish nothing.
+    work = tempfile.mkdtemp(prefix="oxo-prokka-nocentre-run-")
+    try:
+        wroot = make_workdir(work)
+        stubs.install_knob_stubs(wroot / "stubs")
+        write_file_gz(wroot, "results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-S1.1.fa.gz", ">c1\nACGT\n")
+        write_file(wroot, "results/Annotation/Prokka/SPAdes/SPAdes-MetaBAT2-S1.old.gff", "old")
+        p = run_shell(shell, wroot)
+        check(p.returncode != 0, "prokka compliance without centre did not fail")
+        check("Invalid parameter combination" in p.stderr and "prokka_compliance_centre" in p.stderr,
+              f"prokka compliance-centre error message wrong: {p.stderr}")
+        check(not (wroot / "stub_args.txt").exists(), "prokka tool invoked despite compliance-centre error")
+        check(not (wroot / "results/Annotation/Prokka/SPAdes/SPAdes-MetaBAT2-S1.old.gff").exists(),
+              "prokka compliance-centre failure did not clear stale output")
+        assert_clean_tmp(wroot)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def test_gtdbtk_summary_and_dbprep():
+    # ---------------- gtdbtk_summary (N3) ----------------
+    shells = default_shells()
+    summary = shell_for(shells, "gtdbtk_summary")
+    check(summary.startswith("set -euo pipefail\n"), "gtdbtk_summary not strict")
+    out_rel = "results/Taxonomy/GTDB-Tk/gtdbtk_summary.tsv"
+
+    def setup_summary(tmp, with_inputs=True):
+        root = make_workdir(tmp)
+        stubs.install_concat_ale_summary_stubs(root / "stubs")
+        write_file(root, out_rel, "old-summary\n")
+        if with_inputs:
+            write_file(root,
+                       "intermediates/binning/gtdbtk/summaries/SPAdes-MetaBAT2-S1/SPAdes-MetaBAT2-unclassified-unrefined-S1.summary.tsv",
+                       "user_genome\tclassification\tclosest_genome_ani\nbin1\td__Bacteria\t95.5\n")
+            write_file(root, "intermediates/binning/gtdbtk/discarded/SPAdes-MetaBAT2-S1.txt",
+                       "discarded_bin.fa\n")
+        return root
+
+    for mode, expect_ok, label in [("success", True, "normal"),
+                                   ("fail_after_output", False, "partial tool failure"),
+                                   ("empty_output", False, "empty output"),
+                                   ("fail_no_output", False, "no output")]:
+        tmp = tempfile.mkdtemp(prefix="oxo-gtdbtk-summary-")
+        try:
+            root = setup_summary(tmp)
+            p = run_shell(summary, root, {"SUMMARY_PY_MODE": mode})
+            out = root / out_rel
+            if expect_ok:
+                check(p.returncode == 0, f"gtdbtk_summary {label} failed: {p.stderr}")
+                text = out.read_text()
+                check(out.stat().st_size > 0 and "95.5" in text and "bin1.fa" in text,
+                      "gtdbtk_summary numeric/row assertion failed")
+                check("old-summary" not in text, "gtdbtk_summary stale output not cleared")
+                argsline = next(ln for ln in (root / "stub_args.txt").read_text().splitlines()
+                                if ln.startswith("python summary_gtdbtk.py"))
+                check("-x gz" in argsline and "-s " in argsline and "-d " in argsline,
+                      f"gtdbtk_summary args missing: {argsline}")
+                check("--out gtdbtk_summary.tsv" in argsline, "summary script did not target scratch temp")
+            else:
+                check(p.returncode != 0, f"gtdbtk_summary {label} was masked")
+                check(not out.exists(), f"gtdbtk_summary {label} left public output")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    tmp = tempfile.mkdtemp(prefix="oxo-gtdbtk-summary-zero-")
+    try:
+        root = setup_summary(tmp, with_inputs=False)
+        p = run_shell(summary, root, {"SUMMARY_PY_MODE": "forbid"})
+        check(p.returncode == 0, f"gtdbtk_summary zero-input failed: {p.stderr}")
+        out = root / out_rel
+        check(out.exists() and out.stat().st_size == 0, "gtdbtk_summary zero-input should be empty")
+        check(not (root / "stub_args.txt").exists(), "summary script invoked with no inputs")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # ---------------- gtdbtk_db_preparation (N3) ----------------
+    for label, cfg_value, make_input, expect_ok, mode in [
+        ("directory", "resources/gtdbtk_db_src", "dir", True, None),
+        ("tarball", "resources/gtdbtk_db_src.tar.gz", "tar", True, None),
+        ("corrupt tarball", "resources/gtdbtk_db_src.tar.gz", "corrupt", False, None),
+        ("missing metadata", "resources/gtdbtk_db_src", "no_metadata", False, None),
+        ("missing path", "resources/gtdbtk_db_src", "missing", False, None),
+    ]:
+        vtmp = tempfile.mkdtemp(prefix="oxo-gtdbtk-dbprep-var-")
+        TEMP_ROOTS.append(vtmp)
+        root_var = make_variant(vtmp, [('gtdb_db = ""', f'gtdb_db = "{cfg_value}"')])
+        shells_v = render_shells("main.oxoflow", cwd=root_var, rule="gtdbtk_db_preparation")
+        shell_v = shell_for(shells_v, "gtdbtk_db_preparation")
+        work = tempfile.mkdtemp(prefix="oxo-gtdbtk-dbprep-run-")
+        try:
+            wroot = make_workdir(work)
+            write_file(wroot, "intermediates/gtdbtk_db/database/stale/old.txt", "old")
+            if make_input == "dir":
+                write_file(wroot, f"{cfg_value}/metadata/metadata.txt", "VERSION_DATA=test\n")
+                write_file(wroot, f"{cfg_value}/markers/a.txt", "marker\n")
+            elif make_input == "tar":
+                src = Path(wroot) / "tar_src" / "gtdb_root" / "metadata"
+                src.mkdir(parents=True, exist_ok=True)
+                (src / "metadata.txt").write_text("VERSION_DATA=test\n")
+                tar_path = Path(wroot) / cfg_value
+                tar_path.parent.mkdir(parents=True, exist_ok=True)
+                subprocess.run(["tar", "-czf", str(tar_path), "-C", str(Path(wroot) / "tar_src"),
+                                "gtdb_root"], check=True)
+                shutil.rmtree(Path(wroot) / "tar_src")
+            elif make_input == "corrupt":
+                write_file(wroot, cfg_value, "not a gzip tar\n")
+            elif make_input == "no_metadata":
+                write_file(wroot, f"{cfg_value}/foo.txt", "no metadata\n")
+            p = run_shell(shell_v, wroot)
+            outdir = wroot / "intermediates/gtdbtk_db/database"
+            if expect_ok:
+                check(p.returncode == 0, f"gtdbtk_db_preparation {label} failed: {p.stderr}")
+                check((outdir / "metadata/metadata.txt").stat().st_size > 0,
+                      f"gtdbtk_db_preparation {label} metadata missing")
+                check(not (outdir / "stale").exists(), "db_preparation stale output not cleared")
+            else:
+                check(p.returncode != 0, f"gtdbtk_db_preparation {label} was masked")
+                check(not outdir.exists(), f"gtdbtk_db_preparation {label} published output")
+            assert_clean_tmp(wroot)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    # Empty config default shell fails fast before touching output.
+    work = tempfile.mkdtemp(prefix="oxo-gtdbtk-dbprep-empty-")
+    try:
+        wroot = make_workdir(work)
+        write_file(wroot, "intermediates/gtdbtk_db/database/stale/old.txt", "old")
+        p = run_shell(shell_for(shells, "gtdbtk_db_preparation"), wroot)
+        check(p.returncode != 0, "gtdbtk_db_preparation empty config did not fail")
+        check("gtdb_db is empty" in p.stderr or "does not exist" in p.stderr,
+              f"db_preparation empty-config message wrong: {p.stderr}")
+        assert_clean_tmp(wroot)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 
@@ -373,10 +561,18 @@ def test_sheet_align_pe_single():
 # --------------------------------------------------------------------------
 # Mutation / revert-sensitivity checks
 # --------------------------------------------------------------------------
-def _mutated(module, rule, old, new, render_rule, sample="S1"):
+def _mutated(module, rule, old, new, render_rule, sample="S1", replacements=None):
     tmp = tempfile.mkdtemp(prefix="oxo-mut-")
     TEMP_ROOTS.append(tmp)
     root = clone_repo(Path(tmp) / "repo")
+    if replacements:
+        main = root / "main.oxoflow"
+        text = main.read_text()
+        for a, b in replacements:
+            assert a in text, f"mutation variant replacement not found: {a!r}"
+            text = text.replace(a, b, 1)
+        main.unlink()
+        main.write_text(text)
     mutate_rule_shell(root / module, rule, old, new)
     shells = render_shells("main.oxoflow", cwd=root, rule=render_rule)
     return shell_for(shells, render_rule, sample), root
@@ -513,6 +709,152 @@ def test_mutations():
           "guard exit mutation was not caught")
 
 
+    # --- B1: CONCOCT extract must create output dir and rename bins ---------
+    def concoct_extract_scenario(shell):
+        tmp = tempfile.mkdtemp(prefix="oxo-mut-cx-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_seqkit_split_concoct_stubs(root / "stubs")
+            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n>c2\nTTTT\n")
+            write_file(root, "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.csv",
+                       "contig_id,cluster_id\nc1,1\nc2,2\n")
+            write_file_gz(root, "results/GenomeBinning/CONCOCT/bins/1.fa.gz", b">stale\nA\n")
+            p = run_shell(shell, root)
+            outdir = root / "results/GenomeBinning/CONCOCT/bins"
+            prefixed = sorted(outdir.glob("SPAdes-CONCOCT-S1_*.fa.gz"))
+            unprefixed = list(outdir.glob("[0-9]*.fa.gz"))
+            return p.returncode, len(prefixed), len(unprefixed), p.stderr
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    fixed_cx = shell_for(default_shells(), "concoct_extract_spades")
+    rc, nb, nu, err = concoct_extract_scenario(fixed_cx)
+    check(rc == 0 and nb == 2 and nu == 0, f"fixed concoct_extract normal failed: rc={rc} nb={nb} nu={nu} {err}")
+    mut_cx_mkdir, _ = _mutated("modules/04_binning.oxoflow", "concoct_extract_spades",
+                               'mkdir -p "$prefix"', "# MUTATED no mkdir", "concoct_extract_spades")
+    rc, nb, nu, err = concoct_extract_scenario(mut_cx_mkdir)
+    check(rc != 0 or nb != 2, "concoct_extract mkdir mutation was not caught")
+    mut_cx_rename, _ = _mutated(
+        "modules/04_binning.oxoflow", "concoct_extract_spades",
+        '    mv "$f" "$prefix/${prefix}_${base}"\n    gzip -f "$prefix/${prefix}_${base}"',
+        '    mv "$f" "$prefix/${base}"\n    gzip -f "$prefix/${base}"',
+        "concoct_extract_spades")
+    rc, nb, nu, err = concoct_extract_scenario(mut_cx_rename)
+    check(rc != 0 or nb != 2 or nu != 0, "concoct_extract rename mutation was not caught")
+
+    # --- B2: GUNC zero-mapping fallback removal ---------------------------
+    gated = gated_shells()
+    fixed_g = shell_for(gated, "gunc_spades_metabat2")
+    mut_g, _ = _mutated("modules/05_binqc.oxoflow", "gunc_spades_metabat2",
+                        'if [ "$n_max" -eq 0 ] && [ "$n_all" -eq 0 ]; then',
+                        "if false; then", "gunc_spades_metabat2",
+                        replacements=GATED_REPLACEMENTS)
+
+    def gunc_notables_scenario(shell):
+        tmp = tempfile.mkdtemp(prefix="oxo-mut-gunc-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_gunc(root / "stubs")
+            _bin_inputs(root)
+            p = run_shell(shell, root, {"GUNC_STUB_MODE": "no_tables"})
+            out1 = root / f"results/GenomeBinning/QC/GUNC/raw/{P1}/{P1}_maxCSS_level.tsv"
+            out2 = root / f"results/GenomeBinning/QC/GUNC/raw/{P2}/{P2}_all_levels.tsv"
+            return p.returncode, out1.exists(), out2.exists(), p.stderr
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    rc, e1, e2, err = gunc_notables_scenario(fixed_g)
+    check(rc == 0 and e1 and e2, f"fixed gunc no-tables fallback failed: rc={rc} {err}")
+    rc, e1, e2, err = gunc_notables_scenario(mut_g)
+    check(rc != 0, "gunc zero-mapping fallback mutation was not caught")
+
+    # --- N3: gtdbtk_summary must not write declared output directly -------
+    fixed_sum = shell_for(default_shells(), "gtdbtk_summary")
+    mut_sum, _ = _mutated("modules/06_taxonomy.oxoflow", "gtdbtk_summary",
+                          "--out gtdbtk_summary.tsv", '--out "$out"', "gtdbtk_summary")
+
+    def summary_partial_scenario(shell):
+        tmp = tempfile.mkdtemp(prefix="oxo-mut-sum-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_concat_ale_summary_stubs(root / "stubs")
+            write_file(root,
+                       "intermediates/binning/gtdbtk/summaries/SPAdes-MetaBAT2-S1/SPAdes-MetaBAT2-unclassified-unrefined-S1.summary.tsv",
+                       "user_genome\tclassification\nbin1\td__Bacteria\n")
+            write_file(root, "results/Taxonomy/GTDB-Tk/gtdbtk_summary.tsv", "old-summary\n")
+            p = run_shell(shell, root, {"SUMMARY_PY_MODE": "fail_after_output"})
+            out = root / "results/Taxonomy/GTDB-Tk/gtdbtk_summary.tsv"
+            return p.returncode, out.exists(), p.stderr
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    rc, exists, err = summary_partial_scenario(fixed_sum)
+    check(rc != 0 and not exists, f"fixed gtdbtk_summary partial-output test failed: rc={rc} exists={exists}")
+    rc, exists, err = summary_partial_scenario(mut_sum)
+    check(exists, "gtdbtk_summary direct-output mutation was not caught (partial public file)")
+
+    # --- N1: cross-group staging mutation (BUSCO early publish) -----------
+    fixed_bus = shell_for(default_shells(), "busco_spades_metabat2")
+    old_bus = 'run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}*.fa.gz" out_bins'
+    new_bus = ('run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}*.fa.gz" out_bins; '
+               'mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"; '
+               'mv out_bins "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined-{sample}"')
+    mut_bus_early, _ = _mutated("modules/05_binqc.oxoflow", "busco_spades_metabat2",
+                                old_bus, new_bus, "busco_spades_metabat2")
+
+    def busco_second_fail_scenario(shell):
+        tmp = tempfile.mkdtemp(prefix="oxo-mut-busco2-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_busco(root / "stubs")
+            (root / "augustus").mkdir()
+            write_file_gz(root, "results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-S1.1.fa.gz", ">c1\nACGT\n")
+            write_file_gz(root, "results/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-S1.unbinned.1.fa.gz", ">c2\nTTTT\n")
+            (root / "count.txt").write_text("0")
+            p = run_shell(shell, root, {"AUGUSTUS_CONFIG_PATH": root / "augustus",
+                                        "BUSCO_STUB_MODE": "fail_on_second",
+                                        "BUSCO_COUNT_FILE": root / "count.txt"})
+            pub = root / "results/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined-S1"
+            return p.returncode, pub.exists(), p.stderr
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    rc, pub, err = busco_second_fail_scenario(fixed_bus)
+    check(rc != 0 and not pub, f"fixed busco second-group staging failed: rc={rc} pub={pub}")
+    rc, pub, err = busco_second_fail_scenario(mut_bus_early)
+    check(pub, "busco early-publish staging mutation was not caught")
+
+
+    # --- N3: gtdbtk_db_preparation must validate extracted metadata --------
+    vtmp = tempfile.mkdtemp(prefix="oxo-mut-dbprep-var-")
+    TEMP_ROOTS.append(vtmp)
+    vroot = make_variant(vtmp, [('gtdb_db = ""', 'gtdb_db = "resources/gtdbtk_db_src"')])
+    fixed_dbp = shell_for(render_shells("main.oxoflow", cwd=vroot, rule="gtdbtk_db_preparation"),
+                          "gtdbtk_db_preparation")
+    mut_dbp, _ = _mutated(
+        "modules/06_taxonomy.oxoflow", "gtdbtk_db_preparation",
+        '[ -d "$scratch/metadata" ] || { echo "gtdbtk_db_preparation: metadata directory not found in {input[0]}" 1>&2; exit 1; }\n'
+        '[ -n "$(find "$scratch/metadata" -mindepth 1 -print -quit)" ] || { echo "gtdbtk_db_preparation: metadata directory is empty in {input[0]}" 1>&2; exit 1; }',
+        ": # MUTATED metadata validation",
+        "gtdbtk_db_preparation", replacements=[('gtdb_db = ""', 'gtdb_db = "resources/gtdbtk_db_src"')])
+
+    def dbprep_nometa_scenario(shell):
+        tmp = tempfile.mkdtemp(prefix="oxo-mut-dbp-")
+        try:
+            root = make_workdir(tmp)
+            write_file(root, "resources/gtdbtk_db_src/foo.txt", "no metadata\n")
+            p = run_shell(shell, root)
+            outdir = root / "intermediates/gtdbtk_db/database"
+            return p.returncode, outdir.exists(), p.stderr
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    rc, exists, err = dbprep_nometa_scenario(fixed_dbp)
+    check(rc != 0 and not exists, f"fixed gtdbtk_db_preparation missing-metadata failed: rc={rc} exists={exists}")
+    rc, exists, err = dbprep_nometa_scenario(mut_dbp)
+    check(rc == 0 and exists, "gtdbtk_db_preparation metadata-validation mutation was not caught")
+
+
 GATED_REPLACEMENTS = [
     ("run_checkm = false", "run_checkm = true"),
     ("run_checkm2 = false", "run_checkm2 = true"),
@@ -601,6 +943,85 @@ def test_gated_binqc_branches():
     finally:
         shutil.rmtree(tmp2, ignore_errors=True)
 
+    # Second-group failure must not publish the first lineage_wf group.
+    tmp = tempfile.mkdtemp(prefix="oxo-checkm-failsecond-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_checkm(root / "stubs")
+        _bin_inputs(root)
+        write_file(root, f"results/GenomeBinning/QC/CheckM/{P1}_wf/stale.txt", "old")
+        (root / "count.txt").write_text("0")
+        p = run_shell(lw, root, {"CHECKM_STUB_MODE": "fail_on_second",
+                                 "CHECKM_COUNT_FILE": root / "count.txt"})
+        check(p.returncode != 0, "checkm second-group failure was masked")
+        for pref in (P1, P2):
+            check(not (root / f"results/GenomeBinning/QC/CheckM/{pref}_wf").exists(),
+                  "checkm second-group failure published wf dir")
+            check(not (root / f"results/GenomeBinning/QC/CheckM/{pref}_wf.tsv").exists(),
+                  "checkm second-group failure published wf tsv")
+        check(int((root / "count.txt").read_text()) == 2, "checkm stub did not reach second group")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # qa empty output and missing-lineage.ms error paths must be explicit,
+    # with the properly expanded output path (no unbound out_qa variable).
+    tmp2 = tempfile.mkdtemp(prefix="oxo-checkm-qamore-")
+    try:
+        root2 = make_workdir(tmp2)
+        stubs.install_checkm(root2 / "stubs")
+        _bin_inputs(root2)
+        p0 = run_shell(lw, root2)
+        check(p0.returncode == 0, "checkm qa-empty setup lineagewf failed")
+        p = run_shell(qa, root2, {"CHECKM_STUB_MODE": "empty_qa"})
+        check(p.returncode != 0, "checkm qa empty output was masked")
+        check("missing/empty output" in p.stderr and f"{P1}_qa.txt" in p.stderr,
+              f"checkm qa empty-output message wrong: {p.stderr}")
+        check("out_qa" not in p.stderr, f"checkm qa unbound out_qa in message: {p.stderr}")
+        for pref in (P1, P2):
+            check(not (root2 / f"results/GenomeBinning/QC/CheckM/{pref}_qa.txt").exists(),
+                  "checkm qa empty output left public file")
+        assert_clean_tmp(root2)
+    finally:
+        shutil.rmtree(tmp2, ignore_errors=True)
+
+    tmp2b = tempfile.mkdtemp(prefix="oxo-checkm-qafailsecond-")
+    try:
+        root2b = make_workdir(tmp2b)
+        stubs.install_checkm(root2b / "stubs")
+        _bin_inputs(root2b)
+        p0 = run_shell(lw, root2b)
+        check(p0.returncode == 0, "checkm qa-second setup lineagewf failed")
+        (root2b / "qcount.txt").write_text("0")
+        p = run_shell(qa, root2b, {"CHECKM_STUB_MODE": "fail_on_second_qa",
+                                   "CHECKM_QA_COUNT_FILE": root2b / "qcount.txt"})
+        check(p.returncode != 0, "checkm qa second-group failure was masked")
+        for pref in (P1, P2):
+            check(not (root2b / f"results/GenomeBinning/QC/CheckM/{pref}_qa.txt").exists(),
+                  "checkm qa second-group failure published qa output")
+        check(int((root2b / "qcount.txt").read_text()) == 2, "checkm qa stub did not reach second group")
+        assert_clean_tmp(root2b)
+    finally:
+        shutil.rmtree(tmp2b, ignore_errors=True)
+
+    tmp3 = tempfile.mkdtemp(prefix="oxo-checkm-qamissing-")
+    try:
+        root3 = make_workdir(tmp3)
+        stubs.install_checkm(root3 / "stubs")
+        for pref in (P1, P2):
+            d = root3 / f"results/GenomeBinning/QC/CheckM/{pref}_wf"
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "lineage.ms").parent.mkdir(parents=True, exist_ok=True)
+            (d / "partial.bin").write_text("partial")
+            (root3 / f"results/GenomeBinning/QC/CheckM/{pref}_wf.tsv").write_text("Bin Id\n")
+        p = run_shell(qa, root3)
+        check(p.returncode != 0, "checkm qa missing lineage.ms was masked")
+        check("missing lineage.ms for non-empty group" in p.stderr,
+              f"checkm qa missing-lineage message wrong: {p.stderr}")
+        assert_clean_tmp(root3)
+    finally:
+        shutil.rmtree(tmp3, ignore_errors=True)
+
     # CheckM verified zero-input path
     tmp = tempfile.mkdtemp(prefix="oxo-checkm-zero-")
     try:
@@ -646,6 +1067,22 @@ def test_gated_binqc_branches():
             assert_clean_tmp(root)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+    tmp = tempfile.mkdtemp(prefix="oxo-checkm2-failsecond-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_checkm2(root / "stubs")
+        _bin_inputs(root)
+        (root / "count.txt").write_text("0")
+        p = run_shell(c2, root, {"CHECKM2_STUB_MODE": "fail_on_second",
+                                 "CHECKM2_COUNT_FILE": root / "count.txt"})
+        check(p.returncode != 0, "checkm2 second-group failure was masked")
+        check(not (root / "results/GenomeBinning/QC/CheckM2").exists()
+              or not list((root / "results/GenomeBinning/QC/CheckM2").glob("*")),
+              "checkm2 second-group failure left public report")
+        check(int((root / "count.txt").read_text()) == 2, "checkm2 stub did not reach second group")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     tmp = tempfile.mkdtemp(prefix="oxo-checkm2-zero-")
     try:
         root = make_workdir(tmp)
@@ -663,9 +1100,14 @@ def test_gated_binqc_branches():
     # ---------------- GUNC run ----------------
     gr = shell_for(shells, "gunc_spades_metabat2")
     check("set -euo pipefail" in gr, "GUNC shell not strict")
-    for mode, expect_ok, label in [("success", True, "normal"),
-                                   ("no_all_levels", True, "optional all_levels"),
-                                   ("fail_after_output", False, "failure")]:
+    for mode, expect_ok, exp_max, exp_all, label in [
+        ("success", True, "nonempty", "nonempty", "normal"),
+        ("no_all_levels", True, "nonempty", "empty", "optional all_levels"),
+        ("no_tables", True, "empty", "empty", "zero-mapping honest fallback"),
+        ("empty_maxcss", False, None, None, "empty maxCSS"),
+        ("all_only", False, None, None, "partial all_levels only"),
+        ("fail_after_output", False, None, None, "failure"),
+    ]:
         tmp = tempfile.mkdtemp(prefix="oxo-gunc-")
         try:
             root = make_workdir(tmp)
@@ -678,20 +1120,41 @@ def test_gated_binqc_branches():
                     d = root / f"results/GenomeBinning/QC/GUNC/raw/{pref}"
                     mc = d / f"{pref}_maxCSS_level.tsv"
                     al = d / f"{pref}_all_levels.tsv"
-                    check(mc.stat().st_size > 0, f"gunc {label} maxCSS missing")
+                    check(mc.exists(), f"gunc {label} maxCSS missing")
                     check(al.exists(), f"gunc {label} all_levels missing")
-                    if mode == "no_all_levels":
-                        check(al.stat().st_size == 0, "gunc optional all_levels should be empty")
-                    else:
-                        check(al.stat().st_size > 0, "gunc all_levels missing")
+                    check((mc.stat().st_size > 0) == (exp_max == "nonempty"),
+                          f"gunc {label} maxCSS size mismatch ({mc.stat().st_size})")
+                    check((al.stat().st_size > 0) == (exp_all == "nonempty"),
+                          f"gunc {label} all_levels size mismatch ({al.stat().st_size})")
+                if mode == "no_tables":
+                    check("no genes mapped" in p.stderr,
+                          f"gunc zero-mapping fallback lacks explanatory summary: {p.stderr}")
             else:
-                check(p.returncode != 0, "gunc failure was masked")
+                check(p.returncode != 0, f"gunc {label} was masked")
                 check(not (root / "results/GenomeBinning/QC/GUNC/raw").exists()
                       or not list((root / "results/GenomeBinning/QC/GUNC/raw").glob("*")),
-                      "gunc failure left outputs")
+                      f"gunc {label} left outputs")
             assert_clean_tmp(root)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    # GUNC second-group failure after first group success: no public raw outputs.
+    tmp = tempfile.mkdtemp(prefix="oxo-gunc-failsecond-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_gunc(root / "stubs")
+        _bin_inputs(root)
+        (root / "count.txt").write_text("0")
+        p = run_shell(gr, root, {"GUNC_STUB_MODE": "fail_on_second",
+                                 "GUNC_COUNT_FILE": root / "count.txt"})
+        check(p.returncode != 0, "gunc second-group failure was masked")
+        check(not (root / "results/GenomeBinning/QC/GUNC/raw").exists()
+              or not list((root / "results/GenomeBinning/QC/GUNC/raw").glob("*")),
+              "gunc second-group failure published first group")
+        check(int((root / "count.txt").read_text()) == 2, "gunc stub did not reach second group")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     tmp = tempfile.mkdtemp(prefix="oxo-gunc-zero-")
     try:
         root = make_workdir(tmp)
@@ -735,7 +1198,9 @@ def test_gated_binqc_branches():
 
     for g1, g2, c1, c2, mode, expect_ok, label in [
         ("", "", "", "", "forbid", True, "zero-bin"),
-        ("g\n", "", "c\n", "", "forbid", False, "mismatched empty input"),
+        ("", "", "c\n", "c\n", "forbid", True, "gunc-empty checkm-nonempty"),
+        ("g\n", "g\n", "", "", "forbid", False, "gunc-nonempty checkm-empty"),
+        ("", "g\n", "c\n", "c\n", "success", True, "one-group-gunc-empty"),
         ("g\n", "g\n", "c\n", "c\n", "fail_after_output", False, "tool failure"),
     ]:
         tmp = tempfile.mkdtemp(prefix="oxo-gunc-merge-fail-")
@@ -748,8 +1213,22 @@ def test_gated_binqc_branches():
                 check(p.returncode == 0, f"gunc merge {label} failed: {p.stderr}")
                 for pref in (P1, P2):
                     f = root / f"results/GenomeBinning/QC/GUNC/checkmmerged/{pref}/gunc_merge_checkm.tsv"
-                    check(f.exists() and f.stat().st_size == 0,
-                          f"gunc merge {label} output should be empty")
+                    check(f.exists(), f"gunc merge {label} output missing")
+                if label == "gunc-empty checkm-nonempty":
+                    for pref in (P1, P2):
+                        f = root / f"results/GenomeBinning/QC/GUNC/checkmmerged/{pref}/gunc_merge_checkm.tsv"
+                        check(f.stat().st_size == 0, "gunc-empty/checkm-nonempty output should be empty")
+                    check("GUNC table empty (no genes mapped)" in p.stderr,
+                          f"gunc-empty/checkm-nonempty explanatory message missing: {p.stderr}")
+                elif label == "one-group-gunc-empty":
+                    f1 = root / f"results/GenomeBinning/QC/GUNC/checkmmerged/{P1}/gunc_merge_checkm.tsv"
+                    f2 = root / f"results/GenomeBinning/QC/GUNC/checkmmerged/{P2}/gunc_merge_checkm.tsv"
+                    check(f1.stat().st_size == 0, "empty GUNC first group should yield empty merge")
+                    check(f2.stat().st_size > 0, "non-empty second group merge should be non-empty")
+                else:
+                    for pref in (P1, P2):
+                        f = root / f"results/GenomeBinning/QC/GUNC/checkmmerged/{pref}/gunc_merge_checkm.tsv"
+                        check(f.stat().st_size == 0, f"gunc merge {label} output should be empty")
             else:
                 check(p.returncode != 0, f"gunc merge {label} was masked")
                 check(not (root / "results/GenomeBinning/QC/GUNC/checkmmerged").exists()
@@ -759,6 +1238,257 @@ def test_gated_binqc_branches():
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    # Merge second-group failure after first group success: no public outputs.
+    tmp = tempfile.mkdtemp(prefix="oxo-gunc-merge-second-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_gunc(root / "stubs")
+        setup_merge(root, "g\n", "g\n", "c\n", "c\n")
+        (root / "mcount.txt").write_text("0")
+        p = run_shell(gm, root, {"GUNC_STUB_MODE": "fail_on_second_merge",
+                                 "GUNC_MERGE_COUNT_FILE": root / "mcount.txt"})
+        check(p.returncode != 0, "gunc merge second-group failure was masked")
+        check(not (root / "results/GenomeBinning/QC/GUNC/checkmmerged").exists()
+              or not list((root / "results/GenomeBinning/QC/GUNC/checkmmerged").glob("*")),
+              "gunc merge second-group failure published first group")
+        check(int((root / "mcount.txt").read_text()) == 2, "gunc merge stub did not reach second group")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+
+
+def _all_shell_sets():
+    default = default_shells()
+    gated = gated_shells()
+    return default, gated
+
+
+def test_concat_ale_depths_summary():
+    default, gated = _all_shell_sets()
+    p1 = P1
+    p2 = P2
+    concat_cases = [
+        ("concat_busco",
+         [f"results/GenomeBinning/QC/BUSCO/{p1}/S1-auto-busco.batch_summary.txt",
+          f"results/GenomeBinning/QC/BUSCO/{p2}/S1-auto-busco.batch_summary.txt"],
+         "results/GenomeBinning/QC/busco_summary.tsv",
+         ["Input_file\tComplete\tDuplicated\nbin1.fa\t95.0\t1.0\n",
+          "Input_file\tComplete\tDuplicated\nbin2.fa\t88.5\t0.5\n"], ["95.0", "88.5"]),
+        ("concat_quast",
+         [f"results/GenomeBinning/QC/{p1}-quast_summary.tsv",
+          f"results/GenomeBinning/QC/{p2}-quast_summary.tsv"],
+         "results/GenomeBinning/QC/quast_bin_summary.tsv",
+         ["Assembly\tlength\nA\t1000\n", "Assembly\tlength\nB\t2000\n"], ["1000", "2000"]),
+        ("concat_checkm_tsv",
+         [f"results/GenomeBinning/QC/CheckM/{p1}_qa.txt",
+          f"results/GenomeBinning/QC/CheckM/{p2}_qa.txt"],
+         "results/GenomeBinning/QC/checkm_summary.tsv",
+         ["Bin Id\tCompleteness\tContamination\nbin1\t95.0\t1.0\n",
+          "Bin Id\tCompleteness\tContamination\nbin2\t88.5\t0.5\n"], ["95.0", "88.5"]),
+        ("concat_checkm2_tsv",
+         [f"results/GenomeBinning/QC/CheckM2/{p1}_checkm2_report.tsv",
+          f"results/GenomeBinning/QC/CheckM2/{p2}_checkm2_report.tsv"],
+         "results/GenomeBinning/QC/checkm2_summary.tsv",
+         ["Name\tCompleteness\tContamination\nbin1\t95.0\t1.0\n",
+          "Name\tCompleteness\tContamination\nbin2\t88.5\t0.5\n"], ["95.0", "88.5"]),
+        ("concat_gunc_tsv",
+         [f"results/GenomeBinning/QC/GUNC/raw/{p1}/{p1}_maxCSS_level.tsv",
+          f"results/GenomeBinning/QC/GUNC/raw/{p2}/{p2}_maxCSS_level.tsv"],
+         "results/GenomeBinning/QC/gunc_summary.tsv",
+         ["genome\tmaxCSS\nbin1\t0.1\n", "genome\tmaxCSS\nbin2\t0.7\n"], ["0.1", "0.7"]),
+        ("concat_gunc_checkm_tsv",
+         [f"results/GenomeBinning/QC/GUNC/checkmmerged/{p1}/gunc_merge_checkm.tsv",
+          f"results/GenomeBinning/QC/GUNC/checkmmerged/{p2}/gunc_merge_checkm.tsv"],
+         "results/GenomeBinning/QC/gunc_checkm_summary.tsv",
+         ["genome\tcheckm\tgunc\nbin1\t95.0\t0.1\n",
+          "genome\tcheckm\tgunc\nbin2\t88.5\t0.7\n"], ["95.0", "0.7"]),
+    ]
+    for rule, inputs, out_rel, contents, numeric in concat_cases:
+        shells = default if rule in default else gated
+        if rule not in shells and not any(k.startswith(rule) for k in shells):
+            shells = gated
+        shell = shell_for(shells, rule)
+        for mode, expect_ok, label in [("success", True, "normal"),
+                                       ("fail_after_output", False, "failure"),
+                                       ("empty_output", False, "empty output")]:
+            tmp = tempfile.mkdtemp(prefix=f"oxo-{rule}-")
+            try:
+                root = make_workdir(tmp)
+                stubs.install_concat_ale_summary_stubs(root / "stubs")
+                for rel, content in zip(inputs, contents):
+                    write_file(root, rel, content)
+                write_file(root, out_rel, "stale\n")
+                p = run_shell(shell, root, {"QSV_STUB_MODE": mode})
+                out = root / out_rel
+                if expect_ok:
+                    check(p.returncode == 0, f"{rule} {label} failed: {p.stderr}")
+                    text = out.read_text()
+                    check(out.stat().st_size > 0 and all(v in text for v in numeric),
+                          f"{rule} {label} output numeric assertion failed: {text}")
+                    check("stale" not in text, f"{rule} stale output not cleared")
+                    argsline = next(ln for ln in (root / "stub_args.txt").read_text().splitlines()
+                                    if ln.startswith("qsv "))
+                    check("--delimiter" in argsline and "\t" in argsline,
+                          f"{rule} qsv delimiter not tab: {argsline!r}")
+                else:
+                    check(p.returncode != 0, f"{rule} {label} was masked")
+                    check(not out.exists(), f"{rule} {label} left public output")
+                assert_clean_tmp(root)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+        # zero-input path: explicit empty output, no qsv call
+        tmp = tempfile.mkdtemp(prefix=f"oxo-{rule}-zero-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_concat_ale_summary_stubs(root / "stubs")
+            write_file(root, out_rel, "stale\n")
+            p = run_shell(shell, root, {"QSV_STUB_MODE": "forbid"})
+            check(p.returncode == 0, f"{rule} zero-input failed: {p.stderr}")
+            out = root / out_rel
+            check(out.exists() and out.stat().st_size == 0, f"{rule} zero-input should be empty")
+            check(not (root / "stub_args.txt").exists(), f"{rule} qsv invoked with no inputs")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    # ---------------- mag_depths_summary ----------------
+    mds = shell_for(default, "mag_depths_summary")
+    check(mds.startswith("set -euo pipefail\n"), "mag_depths_summary not strict")
+    mds_out = "results/GenomeBinning/depths/bins/bin_depths_summary.tsv"
+    for mode, expect_ok, label in [("success", True, "normal"),
+                                   ("fail_after_output", False, "failure"),
+                                   ("empty_output", False, "empty output")]:
+        tmp = tempfile.mkdtemp(prefix="oxo-depths-summary-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_concat_ale_summary_stubs(root / "stubs")
+            write_file(root, "intermediates/binning/depths/bins/SPAdes-MetaBAT2-S1-binDepths.tsv",
+                       "bin\tS1\nbin1\t10.5\n")
+            write_file(root, "intermediates/binning/depths/bins/MEGAHIT-Test-binDepths.tsv",
+                       "bin\tS1\nbin2\t20.5\n")
+            write_file(root, mds_out, "stale\n")
+            p = run_shell(mds, root, {"DEPTHS_SUMMARY_PY_MODE": mode})
+            out = root / mds_out
+            if expect_ok:
+                check(p.returncode == 0, f"mag_depths_summary {label} failed: {p.stderr}")
+                text = out.read_text()
+                check("10.5" in text and "20.5" in text, f"mag_depths_summary numeric output wrong: {text}")
+                check("stale" not in text, "mag_depths_summary stale not cleared")
+            else:
+                check(p.returncode != 0, f"mag_depths_summary {label} was masked")
+                check(not out.exists(), f"mag_depths_summary {label} left output")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    tmp = tempfile.mkdtemp(prefix="oxo-depths-summary-zero-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_concat_ale_summary_stubs(root / "stubs")
+        p = run_shell(mds, root, {"DEPTHS_SUMMARY_PY_MODE": "forbid"})
+        check(p.returncode == 0, f"mag_depths_summary zero-input failed: {p.stderr}")
+        out = root / mds_out
+        check(out.exists() and out.stat().st_size == 0, "mag_depths_summary zero-input should be empty")
+        check(not (root / "stub_args.txt").exists(), "depths summary script invoked with no inputs")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # ---------------- ALE (spades + megahit) ----------------
+    for asm, rule, assembly in [
+        ("SPAdes", "ale_spades", "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa.gz"),
+        ("MEGAHIT", "ale_megahit", "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa.gz"),
+    ]:
+        shell = shell_for(default, rule)
+        check(shell.startswith("set -euo pipefail\n"), f"{rule} not strict")
+        out_rel = f"results/Assembly/{asm}/QC/S1/ALE/S1-{asm}_ALEoutput.txt"
+        for mode, expect_ok, label in [("success", True, "normal"),
+                                       ("fail_after_output", False, "failure"),
+                                       ("empty_output", False, "empty output")]:
+            tmp = tempfile.mkdtemp(prefix=f"oxo-{rule}-")
+            try:
+                root = make_workdir(tmp)
+                stubs.install_concat_ale_summary_stubs(root / "stubs")
+                write_file(root, f"intermediates/binning/alignments/{asm}/{asm}-S1-S1.bam", "bam")
+                write_file_gz(root, assembly, ">c1\nACGTACGT\n")
+                write_file(root, out_rel, "stale\n")
+                p = run_shell(shell, root, {"ALE_STUB_MODE": mode})
+                out = root / out_rel
+                if expect_ok:
+                    check(p.returncode == 0, f"{rule} {label} failed: {p.stderr}")
+                    text = out.read_text()
+                    check("-123.45" in text, f"{rule} ALE numeric output wrong: {text}")
+                    check("stale" not in text, f"{rule} stale output not cleared")
+                    argsline = next(ln for ln in (root / "stub_args.txt").read_text().splitlines()
+                                    if ln.startswith("ALE "))
+                    check("--metagenome" in argsline and "--nout" in argsline,
+                          f"{rule} ALE args wrong: {argsline}")
+                else:
+                    check(p.returncode != 0, f"{rule} {label} was masked")
+                    check(not out.exists(), f"{rule} {label} left output")
+                assert_clean_tmp(root)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_bowtie2_sheet_megahit_and_missing_read():
+    tmp = tempfile.mkdtemp(prefix="oxo-sheet-mg-")
+    TEMP_ROOTS.append(tmp)
+    root = make_variant(tmp, [
+        ('reads_sheet = ""', 'reads_sheet = "test/fixtures/reads_sheet.tsv"'),
+        ('samples = ["S1", "S2"]', 'samples = ["S1", "S2", "SE1", "IL1", "S1_lane1", "S1_lane2"]'),
+    ])
+    mod = root / "modules/03_binning_prep.oxoflow"
+    text = mod.read_text()
+    old_when = """when = "config.reads_sheet != '' && ({meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single' || {meta.reads_1} == '')" """.strip()
+    new_when = """when = "config.reads_sheet != ''" """.strip()
+    assert old_when in text, "megahit sheet when condition not found"
+    text = text.replace(old_when, new_when, 1)
+    mod.unlink(); mod.write_text(text)
+    shells = render_shells("main.oxoflow", cwd=root, rule="bowtie2_align_megahit_sheet")
+    shell = shell_for(shells, "bowtie2_align_megahit_sheet", "S1")
+    work = tempfile.mkdtemp(prefix="oxo-sheet-mg-run-")
+    try:
+        wroot = make_workdir(work)
+        stubs.install_bowtie2_samtools(wroot / "stubs")
+        write_file(wroot, "intermediates/binning/assembly_index/MEGAHIT/MEGAHIT-S1.1.bt2", "idx")
+        write_file(wroot, "intermediates/binning/assembly_index/MEGAHIT/MEGAHIT-S1.rev.1.bt2", "idx")
+        for s in ("S1", "S2"):
+            write_file_gz(wroot, f"intermediates/QC_shortreads/remove_phix/{s}_run1_phix_removed_1.unmapped.fastq.gz", "@r\nACGT\n+\nIIII\n")
+            if s == "S1":
+                write_file_gz(wroot, f"intermediates/QC_shortreads/remove_phix/{s}_run1_phix_removed_2.unmapped.fastq.gz", "@r\nTGCA\n+\nIIII\n")
+        p = run_shell(shell, wroot)
+        check(p.returncode == 0, f"megahit sheet align failed: {p.stderr}")
+        for s in ("S1", "S2"):
+            bam = wroot / f"intermediates/binning/alignments/MEGAHIT/MEGAHIT-S1-{s}.bam"
+            check(bam.exists() and bam.stat().st_size > 0, f"megahit sheet bam {s} missing")
+        check((wroot / "results/Assembly/MEGAHIT/QC/S1/MEGAHIT-S1.bowtie2.log").stat().st_size > 0,
+              "megahit sheet own log missing")
+        assert_clean_tmp(wroot)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+    # Missing cohort read must fail the sheet alignment loop with no output residue.
+    work = tempfile.mkdtemp(prefix="oxo-sheet-mg-missing-")
+    try:
+        wroot = make_workdir(work)
+        stubs.install_bowtie2_samtools(wroot / "stubs")
+        write_file(wroot, "intermediates/binning/assembly_index/MEGAHIT/MEGAHIT-S1.1.bt2", "idx")
+        write_file(wroot, "intermediates/binning/assembly_index/MEGAHIT/MEGAHIT-S1.rev.1.bt2", "idx")
+        write_file_gz(wroot, "intermediates/QC_shortreads/remove_phix/S1_run1_phix_removed_1.unmapped.fastq.gz", "@r\nACGT\n+\nIIII\n")
+        write_file_gz(wroot, "intermediates/QC_shortreads/remove_phix/S1_run1_phix_removed_2.unmapped.fastq.gz", "@r\nTGCA\n+\nIIII\n")
+        # S2 R1 is missing, while cohort_samples is S1 S2
+        p = run_shell(shell, wroot)
+        check(p.returncode != 0, "sheet align missing cohort read was masked")
+        check("missing reads" in p.stderr, f"sheet align missing-read message wrong: {p.stderr}")
+        check(not list((wroot / "intermediates/binning/alignments/MEGAHIT").glob("*.bam"))
+              if (wroot / "intermediates/binning/alignments/MEGAHIT").exists() else True,
+              "sheet align missing read published partial bam")
+        assert_clean_tmp(wroot)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
 
 
 TESTS = [
@@ -767,9 +1497,13 @@ TESTS = [
     test_shortread_percentidentity,
     test_gtdbtk_knobs,
     test_prokka_knobs,
+    test_prokka_compliance_requires_centre,
     test_prokka_failclosed,
     test_gtdbtk_failclosed,
+    test_gtdbtk_summary_and_dbprep,
     test_gated_binqc_branches,
+    test_concat_ale_depths_summary,
+    test_bowtie2_sheet_megahit_and_missing_read,
     test_cohort_guard,
     test_sheet_align_pe_single,
     test_mutations,

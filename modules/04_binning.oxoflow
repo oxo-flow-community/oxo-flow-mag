@@ -961,7 +961,9 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 for old in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"* \\
-           "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}"*; do
+           "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}"* \\
+           "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"[0-9]*.fa.gz \\
+           "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"[0-9]*.fa; do
     if [ -e "$old" ]; then rm -f "$old"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-extract-concoct-extract-spades-{sample}-XXXXXX")
@@ -969,6 +971,7 @@ trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
 prefix=SPAdes-CONCOCT-{sample}
+mkdir -p "$prefix"
 extract_fasta_bins.py \\
     assembly.fa \\
     "$wd/{input[1]}" \\
@@ -978,19 +981,40 @@ n=0
 for f in "$prefix"/*.fa; do
     [ -e "$f" ] || continue
     [ -s "$f" ] || { echo "concoct extract: empty bin $f for SPAdes-{sample}" 1>&2; exit 1; }
-    gzip -f "$f"
+    base=$(basename "$f")
+    mv "$f" "$prefix/${prefix}_${base}"
+    gzip -f "$prefix/${prefix}_${base}"
     n=$((n + 1))
 done
 [ "$n" -gt 0 ] || { echo "concoct extract: no bins produced for SPAdes-{sample}" 1>&2; exit 1; }
+# Validate every staged bin is prefixed and no unprefixed residue remains.
+for f in "$prefix"/*.fa "$prefix"/*.fa.gz; do
+    [ -e "$f" ] || continue
+    base=$(basename "$f")
+    case "$base" in
+        "${prefix}_"*.fa|"${prefix}_"*.fa.gz) ;;
+        *) echo "concoct extract: unprefixed residue $f for SPAdes-{sample}" 1>&2; exit 1 ;;
+    esac
+done
+n_gz=0
+for f in "$prefix"/"${prefix}_"*.fa.gz; do
+    [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "concoct extract: empty compressed bin $f for SPAdes-{sample}" 1>&2; exit 1; }
+    n_gz=$((n_gz + 1))
+done
+[ "$n_gz" -eq "$n" ] || { echo "concoct extract: staged bin count mismatch for SPAdes-{sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins" \\
          "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned"
-for f in "$prefix"/*.fa.gz; do
+for f in "$prefix"/"${prefix}_"*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"; fi
 done
-for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"*; do
-    [ -e "$f" ] || { echo "concoct extract: published bins missing for SPAdes-{sample}" 1>&2; exit 1; }
-    break
+n_pub=0
+for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/${prefix}_"*.fa.gz; do
+    [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "concoct extract: empty published bin $f for SPAdes-{sample}" 1>&2; exit 1; }
+    n_pub=$((n_pub + 1))
 done
+[ "$n_pub" -ge 1 ] || { echo "concoct extract: published prefixed bins missing for SPAdes-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -1014,7 +1038,9 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 for old in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"* \\
-           "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}"*; do
+           "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}"* \\
+           "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"[0-9]*.fa.gz \\
+           "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"[0-9]*.fa; do
     if [ -e "$old" ]; then rm -f "$old"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-extract-concoct-extract-megahit-{sample}-XXXXXX")
@@ -1022,6 +1048,7 @@ trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
 prefix=MEGAHIT-CONCOCT-{sample}
+mkdir -p "$prefix"
 extract_fasta_bins.py \\
     assembly.fa \\
     "$wd/{input[1]}" \\
@@ -1031,19 +1058,40 @@ n=0
 for f in "$prefix"/*.fa; do
     [ -e "$f" ] || continue
     [ -s "$f" ] || { echo "concoct extract: empty bin $f for MEGAHIT-{sample}" 1>&2; exit 1; }
-    gzip -f "$f"
+    base=$(basename "$f")
+    mv "$f" "$prefix/${prefix}_${base}"
+    gzip -f "$prefix/${prefix}_${base}"
     n=$((n + 1))
 done
 [ "$n" -gt 0 ] || { echo "concoct extract: no bins produced for MEGAHIT-{sample}" 1>&2; exit 1; }
+# Validate every staged bin is prefixed and no unprefixed residue remains.
+for f in "$prefix"/*.fa "$prefix"/*.fa.gz; do
+    [ -e "$f" ] || continue
+    base=$(basename "$f")
+    case "$base" in
+        "${prefix}_"*.fa|"${prefix}_"*.fa.gz) ;;
+        *) echo "concoct extract: unprefixed residue $f for MEGAHIT-{sample}" 1>&2; exit 1 ;;
+    esac
+done
+n_gz=0
+for f in "$prefix"/"${prefix}_"*.fa.gz; do
+    [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "concoct extract: empty compressed bin $f for MEGAHIT-{sample}" 1>&2; exit 1; }
+    n_gz=$((n_gz + 1))
+done
+[ "$n_gz" -eq "$n" ] || { echo "concoct extract: staged bin count mismatch for MEGAHIT-{sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins" \\
          "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned"
-for f in "$prefix"/*.fa.gz; do
+for f in "$prefix"/"${prefix}_"*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"; fi
 done
-for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"*; do
-    [ -e "$f" ] || { echo "concoct extract: published bins missing for MEGAHIT-{sample}" 1>&2; exit 1; }
-    break
+n_pub=0
+for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/${prefix}_"*.fa.gz; do
+    [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "concoct extract: empty published bin $f for MEGAHIT-{sample}" 1>&2; exit 1; }
+    n_pub=$((n_pub + 1))
 done
+[ "$n_pub" -ge 1 ] || { echo "concoct extract: published prefixed bins missing for MEGAHIT-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]

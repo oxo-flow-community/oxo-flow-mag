@@ -79,9 +79,12 @@ reads_sheet = ""
 # Single-lane samples (ids without `_lane`) never match and are consumed
 # per-lane as before (upstream: single-lane samples skip the merge).
 # The merged base id (e.g. S1) is NOT a sheet sample id and needs no metadata
-# row ({meta.*} gates render '' for it), and is NOT added to cohort_samples:
-# upstream merges lanes before binning prep, and the align loop reads the
-# merged paths via the canonical names.
+# row ({meta.*} gates render '' for it). The sheet alignment loop iterates
+# cohort_samples and reads the canonical merged paths, so cohort_samples must
+# list the merged base id (the default S1 S2 already includes the fixture base
+# S1) and must NOT list the lane ids: upstream merges lanes before binning prep.
+# For non-default sheet cohorts, keep cohort_samples in sync with the read-set
+# ids present (ordinary sheet ids plus merged base ids).
 # phiX reference (upstream --phix_reference default =
 # projectDir/assets/data/GCA_002596845.1_ASM259684v1_genomic.fna.gz)
 phix_reference = "assets/data/GCA_002596845.1_ASM259684v1_genomic.fna.gz"
@@ -229,8 +232,9 @@ metaeuk_mmseqs_db = ""
 # Domain classification with Tiara (upstream --bin_domain_classification / --tiara_min_length)
 bin_domain_classification = false
 tiara_min_length = 3000
-# PROKKA (upstream params with the same defaults): --compliant with optional
-# --centre, and --fast
+# PROKKA (upstream params with the same defaults): --compliant requires a
+# non-empty prokka_compliance_centre (validated by prokka_compliance_guard and
+# the prokka rule shells, matching upstream utils_nfcore_mag_pipeline); --fast
 prokka_with_compliance = false
 prokka_compliance_centre = ""
 prokka_fast_mode = false
@@ -241,8 +245,10 @@ ale_per_base_output = false
 # aligned against every sample's reads). Default paired-end mode declares
 # the shipped cohort's per-assembly alignment outputs explicitly, so it is
 # constrained to the shipped "S1 S2" cohort via the cohort_samples_guard
-# fail-fast rule; use reads_sheet mode for any other cohort shape. Keep in
-# sync with the sample group below.
+# fail-fast rule; use reads_sheet mode for any other cohort shape. In sheet
+# mode cohort_samples is the read-set list looped by bowtie2_align_*_sheet
+# (ordinary sheet ids plus merged base ids, excluding lane ids); keep it in
+# sync with the sheet rows and the sample group below.
 cohort_samples = "S1 S2"
 
 [[sample_groups]]

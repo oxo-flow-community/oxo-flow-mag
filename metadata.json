@@ -389,7 +389,7 @@
     "diamond — taxonomic profiling with diamond; upstream 5.5.0 has no standalone diamond profiling process — the only diamond reference is an optional `diamond_table` input the CAT/BAT modules accept but the upstream workflow never supplies, so there is no user-facing diamond feature to port",
     "nf-core boilerplate files (pipeline_summary/methods_description) — not part of the analysis; the versions.yml half is covered by the engine-native `oxo-flow report --versions-yml` export"
   ],
-  "rule_count": 371,
+  "rule_count": 372,
   "tools": [
     "adapterremoval",
     "ale",
