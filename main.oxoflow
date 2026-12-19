@@ -125,11 +125,14 @@ max_unbinned_contigs = 100
 # Binning options (upstream params with the same defaults)
 bin_concoct_chunksize = 10000
 bin_concoct_overlap = 0
+# upstream CONCOCT_CUTUPFASTA: omit --merge_last when true
 bin_concoct_donotconcatlast = false
 bin_metabinner_scale = "large"
 semibin_rng_seed = 1
 semibin_environment = "global"
 metabat_rng_seed = 1
+# upstream METABAT2_JGISUMMARIZEBAMCONTIGDEPTHS_SHORTREAD: optional
+# --percentIdentity value (empty = tool default)
 shortread_percentidentity = ""
 # GTDB-Tk (upstream params with the same defaults)
 gtdbtk_min_completeness = 50.0
@@ -137,6 +140,8 @@ gtdbtk_max_contamination = 10.0
 gtdbtk_min_perc_aa = 10
 gtdbtk_min_af = 0.65
 gtdbtk_pplacer_cpus = 1
+# upstream GTDBTK_CLASSIFYWF ext.args: -f (unsplit full bacterial tree;
+# needs >320 GB RAM) and --place_species
 gtdbtk_use_full_tree = false
 gtdbtk_place_species = false
 # DAS Tool bin refinement (upstream --refine_bins_dastool / --refine_bins_dastool_threshold)
@@ -224,15 +229,20 @@ metaeuk_mmseqs_db = ""
 # Domain classification with Tiara (upstream --bin_domain_classification / --tiara_min_length)
 bin_domain_classification = false
 tiara_min_length = 3000
-# PROKKA (upstream params with the same defaults)
+# PROKKA (upstream params with the same defaults): --compliant with optional
+# --centre, and --fast
 prokka_with_compliance = false
+prokka_compliance_centre = ""
 prokka_fast_mode = false
 # ALE (upstream --ale_per_base_output default false -> --metagenome --nout)
 ale_per_base_output = false
 # Space-separated list of sample ids used by the binning-preparation
 # bowtie2 alignment rules (binning_map_mode='group': every assembly is
-# aligned against every sample's reads). Keep in sync with the sample
-# group below.
+# aligned against every sample's reads). Default paired-end mode declares
+# the shipped cohort's per-assembly alignment outputs explicitly, so it is
+# constrained to the shipped "S1 S2" cohort via the cohort_samples_guard
+# fail-fast rule; use reads_sheet mode for any other cohort shape. Keep in
+# sync with the sample group below.
 cohort_samples = "S1 S2"
 
 [[sample_groups]]

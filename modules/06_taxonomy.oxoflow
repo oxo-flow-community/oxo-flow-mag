@@ -66,69 +66,109 @@ output = [
 depends_on = ["busco_spades_metabat2", "gtdbtk_db_preparation", "checkm2_spades_metabat2"]
 description = "GTDB-Tk classification of the SPAdes MetaBAT2 bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/gtdbtk/discarded intermediates/binning/gtdbtk/summaries/SPAdes-MetaBAT2-{sample}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-spades-metabat2-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# Clear stale declared outputs for this rule/sample.
+rm -rf "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-MetaBAT2-{sample}"
+rm -f "$wd/intermediates/binning/gtdbtk/discarded/SPAdes-MetaBAT2-{sample}.txt"
+rm -rf "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MetaBAT2/{sample}"
+stage_summaries="$scratch/stage_summaries"
+mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
+         "$wd/intermediates/binning/gtdbtk/summaries" \\
+         "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MetaBAT2/{sample}" \\
+         "$stage_summaries"
 # replicate the upstream Groovy QC filter: per group, read the BUSCO batch
 # summary (Input_file/Complete/Duplicated), drop negative readings and bins
 # without metrics; a bin passes if any single reading clears both thresholds
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins" \
-    --bins-glob "SPAdes-MetaBAT2-{sample}*.fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBAT2-unclassified-unrefined-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBAT2-unclassified-unrefined-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_bins.txt \
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins" \\
+    --bins-glob "SPAdes-MetaBAT2-{sample}*.fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBAT2-unclassified-unrefined-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBAT2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_bins.txt \\
     --out-discarded discarded_bins.txt
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned" \
-    --bins-glob "SPAdes-MetaBAT2-{sample}*[0-9].fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_chunks.txt \
+[ -f passed_bins.txt ] && [ -f discarded_bins.txt ] || { echo "gtdbtk: QC filter produced no bin lists for {sample}" 1>&2; exit 1; }
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned" \\
+    --bins-glob "SPAdes-MetaBAT2-{sample}*[0-9].fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_chunks.txt \\
     --out-discarded discarded_chunks.txt
+[ -f passed_chunks.txt ] && [ -f discarded_chunks.txt ] || { echo "gtdbtk: QC filter produced no chunk lists for {sample}" 1>&2; exit 1; }
 cat discarded_bins.txt discarded_chunks.txt > discarded_all.txt
-cp discarded_all.txt intermediates/binning/gtdbtk/discarded/SPAdes-MetaBAT2-{sample}.txt
-
-# find prints a RELATIVE path here (start point is relative), but gtdbtk runs
-# after `cd` into a scratch dir - an unprefixed path breaks the package check.
-export GTDBTK_DATA_PATH="$wd/$(find -L intermediates/gtdbtk_db -name metadata -type d -exec dirname {} \\; | head -1)"
+db_dir=$(find -L "$wd/intermediates/gtdbtk_db" -name metadata -type d -exec dirname {} \\; | sed -n '1p')
+[ -n "$db_dir" ] || { echo "gtdbtk: metadata directory not found under intermediates/gtdbtk_db" 1>&2; exit 1; }
+export GTDBTK_DATA_PATH="$db_dir"
+# upstream GTDBTK_CLASSIFYWF ext.args optional flags
+full_tree_flag=""
+if [ "{config.gtdbtk_use_full_tree}" = "true" ]; then
+    full_tree_flag="-f"
+fi
+place_species_flag=""
+if [ "{config.gtdbtk_place_species}" = "true" ]; then
+    place_species_flag="--place_species"
+fi
 classify_group() {
-    # $1 = passed list, $2 = source dir, $3 = gtdbtk prefix, $4 = scratch dir
-    mkdir -p "$4" && cd "$4"
-    mkdir -p bins_dir
-    while read -r b; do
-        [ -z "$b" ] && continue
-        ln -sf "$wd/$2/$b" bins_dir/$b
-    done < "$wd/$1"
-    mkdir pplacer_tmp
-    gtdbtk classify_wf \
-        --extension gz \
-        --min_perc_aa {config.gtdbtk_min_perc_aa} \
-        --min_af {config.gtdbtk_min_af} \
-        --pplacer_cpus {config.gtdbtk_pplacer_cpus} \
-        --genome_dir bins_dir \
-        --prefix "$3" \
-        --out_dir "$3" \
-        --cpus {threads} \
-        --scratch_dir pplacer_tmp
-    mv "$3/gtdbtk.log" "$3/$3.log"
-    mv "$3/gtdbtk.warnings.log" "$3/$3.warnings.log"
-    cp "$3"/classify/*.summary.tsv "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-MetaBAT2-{sample}/"
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MetaBAT2/{sample}"
-    mv "$3" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MetaBAT2/{sample}/"
-    cd "$wd"
-    rm -rf "$4"
+    # $1 passed list, $2 source dir, $3 gtdbtk prefix, $4 staging dir
+    local passed="$1" src="$2" prefix="$3" stagedir="$4" b f n=0
+    rm -rf "$stagedir"
+    mkdir -p "$stagedir/bins_dir" "$stagedir/pplacer_tmp"
+    while IFS= read -r b || [ -n "$b" ]; do
+        [ -n "$b" ] || continue
+        ln -sf "$src/$b" "$stagedir/bins_dir/$b"
+    done < "$passed"
+    (
+        cd "$stagedir"
+        gtdbtk classify_wf \\
+            --extension gz \\
+            --min_perc_aa {config.gtdbtk_min_perc_aa} \\
+            --min_af {config.gtdbtk_min_af} \\
+            --pplacer_cpus {config.gtdbtk_pplacer_cpus} \\
+            $full_tree_flag \\
+            $place_species_flag \\
+            --genome_dir bins_dir \\
+            --prefix "$prefix" \\
+            --out_dir "$prefix" \\
+            --cpus {threads} \\
+            --scratch_dir pplacer_tmp
+    )
+    [ -d "$stagedir/$prefix" ] || { echo "gtdbtk: missing output dir $prefix" 1>&2; exit 1; }
+    [ -f "$stagedir/$prefix/gtdbtk.log" ] || { echo "gtdbtk: missing gtdbtk.log for $prefix" 1>&2; exit 1; }
+    mv "$stagedir/$prefix/gtdbtk.log" "$stagedir/$prefix/$prefix.log"
+    if [ -f "$stagedir/$prefix/gtdbtk.warnings.log" ]; then
+        mv "$stagedir/$prefix/gtdbtk.warnings.log" "$stagedir/$prefix/$prefix.warnings.log"
+    fi
+    for f in "$stagedir/$prefix"/classify/*.summary.tsv; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "gtdbtk: empty classification summary $f" 1>&2; exit 1; }
+        cp "$f" "$stage_summaries/"
+        n=$((n + 1))
+    done
+    [ "$n" -gt 0 ] || { echo "gtdbtk: no classification summary for $prefix" 1>&2; exit 1; }
 }
 if [ -s passed_bins.txt ]; then
-    classify_group passed_bins.txt "{config.out_dir}/GenomeBinning/MetaBAT2/bins" "SPAdes-MetaBAT2-unclassified-unrefined-{sample}" .tmp/gtdbtk_bins_spades_metabat2_{sample}
+    classify_group "$scratch/passed_bins.txt" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins" "SPAdes-MetaBAT2-unclassified-unrefined-{sample}" "$scratch/gbins"
 fi
 if [ -s passed_chunks.txt ]; then
-    classify_group passed_chunks.txt "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned" "SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}" .tmp/gtdbtk_chunks_spades_metabat2_{sample}
+    classify_group "$scratch/passed_chunks.txt" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned" "SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}" "$scratch/gchunks"
+fi
+mv "$stage_summaries" "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-MetaBAT2-{sample}"
+mv discarded_all.txt "$wd/intermediates/binning/gtdbtk/discarded/SPAdes-MetaBAT2-{sample}.txt"
+if [ -d "$scratch/gbins/SPAdes-MetaBAT2-unclassified-unrefined-{sample}" ]; then
+    mv "$scratch/gbins/SPAdes-MetaBAT2-unclassified-unrefined-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MetaBAT2/{sample}/"
+fi
+if [ -d "$scratch/gchunks/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}" ]; then
+    mv "$scratch/gchunks/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MetaBAT2/{sample}/"
 fi
 """
 
@@ -157,69 +197,109 @@ output = [
 depends_on = ["busco_spades_maxbin2", "gtdbtk_db_preparation", "checkm2_spades_maxbin2"]
 description = "GTDB-Tk classification of the SPAdes MaxBin2 bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/gtdbtk/discarded intermediates/binning/gtdbtk/summaries/SPAdes-MaxBin2-{sample}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-spades-maxbin2-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# Clear stale declared outputs for this rule/sample.
+rm -rf "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-MaxBin2-{sample}"
+rm -f "$wd/intermediates/binning/gtdbtk/discarded/SPAdes-MaxBin2-{sample}.txt"
+rm -rf "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MaxBin2/{sample}"
+stage_summaries="$scratch/stage_summaries"
+mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
+         "$wd/intermediates/binning/gtdbtk/summaries" \\
+         "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MaxBin2/{sample}" \\
+         "$stage_summaries"
 # replicate the upstream Groovy QC filter: per group, read the BUSCO batch
 # summary (Input_file/Complete/Duplicated), drop negative readings and bins
 # without metrics; a bin passes if any single reading clears both thresholds
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MaxBin2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins" \
-    --bins-glob "SPAdes-MaxBin2-{sample}*.fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MaxBin2-unclassified-unrefined-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MaxBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_bins.txt \
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MaxBin2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins" \\
+    --bins-glob "SPAdes-MaxBin2-{sample}*.fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MaxBin2-unclassified-unrefined-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MaxBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_bins.txt \\
     --out-discarded discarded_bins.txt
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned" \
-    --bins-glob "SPAdes-MaxBin2-{sample}*[0-9].fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_chunks.txt \
+[ -f passed_bins.txt ] && [ -f discarded_bins.txt ] || { echo "gtdbtk: QC filter produced no bin lists for {sample}" 1>&2; exit 1; }
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned" \\
+    --bins-glob "SPAdes-MaxBin2-{sample}*[0-9].fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_chunks.txt \\
     --out-discarded discarded_chunks.txt
+[ -f passed_chunks.txt ] && [ -f discarded_chunks.txt ] || { echo "gtdbtk: QC filter produced no chunk lists for {sample}" 1>&2; exit 1; }
 cat discarded_bins.txt discarded_chunks.txt > discarded_all.txt
-cp discarded_all.txt intermediates/binning/gtdbtk/discarded/SPAdes-MaxBin2-{sample}.txt
-
-# find prints a RELATIVE path here (start point is relative), but gtdbtk runs
-# after `cd` into a scratch dir - an unprefixed path breaks the package check.
-export GTDBTK_DATA_PATH="$wd/$(find -L intermediates/gtdbtk_db -name metadata -type d -exec dirname {} \\; | head -1)"
+db_dir=$(find -L "$wd/intermediates/gtdbtk_db" -name metadata -type d -exec dirname {} \\; | sed -n '1p')
+[ -n "$db_dir" ] || { echo "gtdbtk: metadata directory not found under intermediates/gtdbtk_db" 1>&2; exit 1; }
+export GTDBTK_DATA_PATH="$db_dir"
+# upstream GTDBTK_CLASSIFYWF ext.args optional flags
+full_tree_flag=""
+if [ "{config.gtdbtk_use_full_tree}" = "true" ]; then
+    full_tree_flag="-f"
+fi
+place_species_flag=""
+if [ "{config.gtdbtk_place_species}" = "true" ]; then
+    place_species_flag="--place_species"
+fi
 classify_group() {
-    # $1 = passed list, $2 = source dir, $3 = gtdbtk prefix, $4 = scratch dir
-    mkdir -p "$4" && cd "$4"
-    mkdir -p bins_dir
-    while read -r b; do
-        [ -z "$b" ] && continue
-        ln -sf "$wd/$2/$b" bins_dir/$b
-    done < "$wd/$1"
-    mkdir pplacer_tmp
-    gtdbtk classify_wf \
-        --extension gz \
-        --min_perc_aa {config.gtdbtk_min_perc_aa} \
-        --min_af {config.gtdbtk_min_af} \
-        --pplacer_cpus {config.gtdbtk_pplacer_cpus} \
-        --genome_dir bins_dir \
-        --prefix "$3" \
-        --out_dir "$3" \
-        --cpus {threads} \
-        --scratch_dir pplacer_tmp
-    mv "$3/gtdbtk.log" "$3/$3.log"
-    mv "$3/gtdbtk.warnings.log" "$3/$3.warnings.log"
-    cp "$3"/classify/*.summary.tsv "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-MaxBin2-{sample}/"
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MaxBin2/{sample}"
-    mv "$3" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MaxBin2/{sample}/"
-    cd "$wd"
-    rm -rf "$4"
+    # $1 passed list, $2 source dir, $3 gtdbtk prefix, $4 staging dir
+    local passed="$1" src="$2" prefix="$3" stagedir="$4" b f n=0
+    rm -rf "$stagedir"
+    mkdir -p "$stagedir/bins_dir" "$stagedir/pplacer_tmp"
+    while IFS= read -r b || [ -n "$b" ]; do
+        [ -n "$b" ] || continue
+        ln -sf "$src/$b" "$stagedir/bins_dir/$b"
+    done < "$passed"
+    (
+        cd "$stagedir"
+        gtdbtk classify_wf \\
+            --extension gz \\
+            --min_perc_aa {config.gtdbtk_min_perc_aa} \\
+            --min_af {config.gtdbtk_min_af} \\
+            --pplacer_cpus {config.gtdbtk_pplacer_cpus} \\
+            $full_tree_flag \\
+            $place_species_flag \\
+            --genome_dir bins_dir \\
+            --prefix "$prefix" \\
+            --out_dir "$prefix" \\
+            --cpus {threads} \\
+            --scratch_dir pplacer_tmp
+    )
+    [ -d "$stagedir/$prefix" ] || { echo "gtdbtk: missing output dir $prefix" 1>&2; exit 1; }
+    [ -f "$stagedir/$prefix/gtdbtk.log" ] || { echo "gtdbtk: missing gtdbtk.log for $prefix" 1>&2; exit 1; }
+    mv "$stagedir/$prefix/gtdbtk.log" "$stagedir/$prefix/$prefix.log"
+    if [ -f "$stagedir/$prefix/gtdbtk.warnings.log" ]; then
+        mv "$stagedir/$prefix/gtdbtk.warnings.log" "$stagedir/$prefix/$prefix.warnings.log"
+    fi
+    for f in "$stagedir/$prefix"/classify/*.summary.tsv; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "gtdbtk: empty classification summary $f" 1>&2; exit 1; }
+        cp "$f" "$stage_summaries/"
+        n=$((n + 1))
+    done
+    [ "$n" -gt 0 ] || { echo "gtdbtk: no classification summary for $prefix" 1>&2; exit 1; }
 }
 if [ -s passed_bins.txt ]; then
-    classify_group passed_bins.txt "{config.out_dir}/GenomeBinning/MaxBin2/bins" "SPAdes-MaxBin2-unclassified-unrefined-{sample}" .tmp/gtdbtk_bins_spades_maxbin2_{sample}
+    classify_group "$scratch/passed_bins.txt" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins" "SPAdes-MaxBin2-unclassified-unrefined-{sample}" "$scratch/gbins"
 fi
 if [ -s passed_chunks.txt ]; then
-    classify_group passed_chunks.txt "{config.out_dir}/GenomeBinning/MaxBin2/unbinned" "SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}" .tmp/gtdbtk_chunks_spades_maxbin2_{sample}
+    classify_group "$scratch/passed_chunks.txt" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned" "SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}" "$scratch/gchunks"
+fi
+mv "$stage_summaries" "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-MaxBin2-{sample}"
+mv discarded_all.txt "$wd/intermediates/binning/gtdbtk/discarded/SPAdes-MaxBin2-{sample}.txt"
+if [ -d "$scratch/gbins/SPAdes-MaxBin2-unclassified-unrefined-{sample}" ]; then
+    mv "$scratch/gbins/SPAdes-MaxBin2-unclassified-unrefined-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MaxBin2/{sample}/"
+fi
+if [ -d "$scratch/gchunks/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}" ]; then
+    mv "$scratch/gchunks/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MaxBin2/{sample}/"
 fi
 """
 
@@ -248,69 +328,109 @@ output = [
 depends_on = ["busco_spades_concoct", "gtdbtk_db_preparation", "checkm2_spades_concoct"]
 description = "GTDB-Tk classification of the SPAdes CONCOCT bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/gtdbtk/discarded intermediates/binning/gtdbtk/summaries/SPAdes-CONCOCT-{sample}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-spades-concoct-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# Clear stale declared outputs for this rule/sample.
+rm -rf "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-CONCOCT-{sample}"
+rm -f "$wd/intermediates/binning/gtdbtk/discarded/SPAdes-CONCOCT-{sample}.txt"
+rm -rf "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/CONCOCT/{sample}"
+stage_summaries="$scratch/stage_summaries"
+mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
+         "$wd/intermediates/binning/gtdbtk/summaries" \\
+         "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/CONCOCT/{sample}" \\
+         "$stage_summaries"
 # replicate the upstream Groovy QC filter: per group, read the BUSCO batch
 # summary (Input_file/Complete/Duplicated), drop negative readings and bins
 # without metrics; a bin passes if any single reading clears both thresholds
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-CONCOCT-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins" \
-    --bins-glob "SPAdes-CONCOCT-{sample}*.fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-CONCOCT-unclassified-unrefined-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-CONCOCT-unclassified-unrefined-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_bins.txt \
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-CONCOCT-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins" \\
+    --bins-glob "SPAdes-CONCOCT-{sample}*.fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-CONCOCT-unclassified-unrefined-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-CONCOCT-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_bins.txt \\
     --out-discarded discarded_bins.txt
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned" \
-    --bins-glob "SPAdes-CONCOCT-{sample}*[0-9].fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_chunks.txt \
+[ -f passed_bins.txt ] && [ -f discarded_bins.txt ] || { echo "gtdbtk: QC filter produced no bin lists for {sample}" 1>&2; exit 1; }
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned" \\
+    --bins-glob "SPAdes-CONCOCT-{sample}*[0-9].fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_chunks.txt \\
     --out-discarded discarded_chunks.txt
+[ -f passed_chunks.txt ] && [ -f discarded_chunks.txt ] || { echo "gtdbtk: QC filter produced no chunk lists for {sample}" 1>&2; exit 1; }
 cat discarded_bins.txt discarded_chunks.txt > discarded_all.txt
-cp discarded_all.txt intermediates/binning/gtdbtk/discarded/SPAdes-CONCOCT-{sample}.txt
-
-# find prints a RELATIVE path here (start point is relative), but gtdbtk runs
-# after `cd` into a scratch dir - an unprefixed path breaks the package check.
-export GTDBTK_DATA_PATH="$wd/$(find -L intermediates/gtdbtk_db -name metadata -type d -exec dirname {} \\; | head -1)"
+db_dir=$(find -L "$wd/intermediates/gtdbtk_db" -name metadata -type d -exec dirname {} \\; | sed -n '1p')
+[ -n "$db_dir" ] || { echo "gtdbtk: metadata directory not found under intermediates/gtdbtk_db" 1>&2; exit 1; }
+export GTDBTK_DATA_PATH="$db_dir"
+# upstream GTDBTK_CLASSIFYWF ext.args optional flags
+full_tree_flag=""
+if [ "{config.gtdbtk_use_full_tree}" = "true" ]; then
+    full_tree_flag="-f"
+fi
+place_species_flag=""
+if [ "{config.gtdbtk_place_species}" = "true" ]; then
+    place_species_flag="--place_species"
+fi
 classify_group() {
-    # $1 = passed list, $2 = source dir, $3 = gtdbtk prefix, $4 = scratch dir
-    mkdir -p "$4" && cd "$4"
-    mkdir -p bins_dir
-    while read -r b; do
-        [ -z "$b" ] && continue
-        ln -sf "$wd/$2/$b" bins_dir/$b
-    done < "$wd/$1"
-    mkdir pplacer_tmp
-    gtdbtk classify_wf \
-        --extension gz \
-        --min_perc_aa {config.gtdbtk_min_perc_aa} \
-        --min_af {config.gtdbtk_min_af} \
-        --pplacer_cpus {config.gtdbtk_pplacer_cpus} \
-        --genome_dir bins_dir \
-        --prefix "$3" \
-        --out_dir "$3" \
-        --cpus {threads} \
-        --scratch_dir pplacer_tmp
-    mv "$3/gtdbtk.log" "$3/$3.log"
-    mv "$3/gtdbtk.warnings.log" "$3/$3.warnings.log"
-    cp "$3"/classify/*.summary.tsv "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-CONCOCT-{sample}/"
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/CONCOCT/{sample}"
-    mv "$3" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/CONCOCT/{sample}/"
-    cd "$wd"
-    rm -rf "$4"
+    # $1 passed list, $2 source dir, $3 gtdbtk prefix, $4 staging dir
+    local passed="$1" src="$2" prefix="$3" stagedir="$4" b f n=0
+    rm -rf "$stagedir"
+    mkdir -p "$stagedir/bins_dir" "$stagedir/pplacer_tmp"
+    while IFS= read -r b || [ -n "$b" ]; do
+        [ -n "$b" ] || continue
+        ln -sf "$src/$b" "$stagedir/bins_dir/$b"
+    done < "$passed"
+    (
+        cd "$stagedir"
+        gtdbtk classify_wf \\
+            --extension gz \\
+            --min_perc_aa {config.gtdbtk_min_perc_aa} \\
+            --min_af {config.gtdbtk_min_af} \\
+            --pplacer_cpus {config.gtdbtk_pplacer_cpus} \\
+            $full_tree_flag \\
+            $place_species_flag \\
+            --genome_dir bins_dir \\
+            --prefix "$prefix" \\
+            --out_dir "$prefix" \\
+            --cpus {threads} \\
+            --scratch_dir pplacer_tmp
+    )
+    [ -d "$stagedir/$prefix" ] || { echo "gtdbtk: missing output dir $prefix" 1>&2; exit 1; }
+    [ -f "$stagedir/$prefix/gtdbtk.log" ] || { echo "gtdbtk: missing gtdbtk.log for $prefix" 1>&2; exit 1; }
+    mv "$stagedir/$prefix/gtdbtk.log" "$stagedir/$prefix/$prefix.log"
+    if [ -f "$stagedir/$prefix/gtdbtk.warnings.log" ]; then
+        mv "$stagedir/$prefix/gtdbtk.warnings.log" "$stagedir/$prefix/$prefix.warnings.log"
+    fi
+    for f in "$stagedir/$prefix"/classify/*.summary.tsv; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "gtdbtk: empty classification summary $f" 1>&2; exit 1; }
+        cp "$f" "$stage_summaries/"
+        n=$((n + 1))
+    done
+    [ "$n" -gt 0 ] || { echo "gtdbtk: no classification summary for $prefix" 1>&2; exit 1; }
 }
 if [ -s passed_bins.txt ]; then
-    classify_group passed_bins.txt "{config.out_dir}/GenomeBinning/CONCOCT/bins" "SPAdes-CONCOCT-unclassified-unrefined-{sample}" .tmp/gtdbtk_bins_spades_concoct_{sample}
+    classify_group "$scratch/passed_bins.txt" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins" "SPAdes-CONCOCT-unclassified-unrefined-{sample}" "$scratch/gbins"
 fi
 if [ -s passed_chunks.txt ]; then
-    classify_group passed_chunks.txt "{config.out_dir}/GenomeBinning/CONCOCT/unbinned" "SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}" .tmp/gtdbtk_chunks_spades_concoct_{sample}
+    classify_group "$scratch/passed_chunks.txt" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned" "SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}" "$scratch/gchunks"
+fi
+mv "$stage_summaries" "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-CONCOCT-{sample}"
+mv discarded_all.txt "$wd/intermediates/binning/gtdbtk/discarded/SPAdes-CONCOCT-{sample}.txt"
+if [ -d "$scratch/gbins/SPAdes-CONCOCT-unclassified-unrefined-{sample}" ]; then
+    mv "$scratch/gbins/SPAdes-CONCOCT-unclassified-unrefined-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/CONCOCT/{sample}/"
+fi
+if [ -d "$scratch/gchunks/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}" ]; then
+    mv "$scratch/gchunks/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/CONCOCT/{sample}/"
 fi
 """
 
@@ -339,69 +459,109 @@ output = [
 depends_on = ["busco_spades_comebin", "gtdbtk_db_preparation", "checkm2_spades_comebin"]
 description = "GTDB-Tk classification of the SPAdes COMEBin bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/gtdbtk/discarded intermediates/binning/gtdbtk/summaries/SPAdes-COMEBin-{sample}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-spades-comebin-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# Clear stale declared outputs for this rule/sample.
+rm -rf "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-COMEBin-{sample}"
+rm -f "$wd/intermediates/binning/gtdbtk/discarded/SPAdes-COMEBin-{sample}.txt"
+rm -rf "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/COMEBin/{sample}"
+stage_summaries="$scratch/stage_summaries"
+mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
+         "$wd/intermediates/binning/gtdbtk/summaries" \\
+         "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/COMEBin/{sample}" \\
+         "$stage_summaries"
 # replicate the upstream Groovy QC filter: per group, read the BUSCO batch
 # summary (Input_file/Complete/Duplicated), drop negative readings and bins
 # without metrics; a bin passes if any single reading clears both thresholds
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-COMEBin-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins" \
-    --bins-glob "SPAdes-COMEBin-{sample}*.fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-COMEBin-unclassified-unrefined-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-COMEBin-unclassified-unrefined-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_bins.txt \
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-COMEBin-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins" \\
+    --bins-glob "SPAdes-COMEBin-{sample}*.fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-COMEBin-unclassified-unrefined-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-COMEBin-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_bins.txt \\
     --out-discarded discarded_bins.txt
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned" \
-    --bins-glob "SPAdes-COMEBin-{sample}*[0-9].fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_chunks.txt \
+[ -f passed_bins.txt ] && [ -f discarded_bins.txt ] || { echo "gtdbtk: QC filter produced no bin lists for {sample}" 1>&2; exit 1; }
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned" \\
+    --bins-glob "SPAdes-COMEBin-{sample}*[0-9].fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_chunks.txt \\
     --out-discarded discarded_chunks.txt
+[ -f passed_chunks.txt ] && [ -f discarded_chunks.txt ] || { echo "gtdbtk: QC filter produced no chunk lists for {sample}" 1>&2; exit 1; }
 cat discarded_bins.txt discarded_chunks.txt > discarded_all.txt
-cp discarded_all.txt intermediates/binning/gtdbtk/discarded/SPAdes-COMEBin-{sample}.txt
-
-# find prints a RELATIVE path here (start point is relative), but gtdbtk runs
-# after `cd` into a scratch dir - an unprefixed path breaks the package check.
-export GTDBTK_DATA_PATH="$wd/$(find -L intermediates/gtdbtk_db -name metadata -type d -exec dirname {} \\; | head -1)"
+db_dir=$(find -L "$wd/intermediates/gtdbtk_db" -name metadata -type d -exec dirname {} \\; | sed -n '1p')
+[ -n "$db_dir" ] || { echo "gtdbtk: metadata directory not found under intermediates/gtdbtk_db" 1>&2; exit 1; }
+export GTDBTK_DATA_PATH="$db_dir"
+# upstream GTDBTK_CLASSIFYWF ext.args optional flags
+full_tree_flag=""
+if [ "{config.gtdbtk_use_full_tree}" = "true" ]; then
+    full_tree_flag="-f"
+fi
+place_species_flag=""
+if [ "{config.gtdbtk_place_species}" = "true" ]; then
+    place_species_flag="--place_species"
+fi
 classify_group() {
-    # $1 = passed list, $2 = source dir, $3 = gtdbtk prefix, $4 = scratch dir
-    mkdir -p "$4" && cd "$4"
-    mkdir -p bins_dir
-    while read -r b; do
-        [ -z "$b" ] && continue
-        ln -sf "$wd/$2/$b" bins_dir/$b
-    done < "$wd/$1"
-    mkdir pplacer_tmp
-    gtdbtk classify_wf \
-        --extension gz \
-        --min_perc_aa {config.gtdbtk_min_perc_aa} \
-        --min_af {config.gtdbtk_min_af} \
-        --pplacer_cpus {config.gtdbtk_pplacer_cpus} \
-        --genome_dir bins_dir \
-        --prefix "$3" \
-        --out_dir "$3" \
-        --cpus {threads} \
-        --scratch_dir pplacer_tmp
-    mv "$3/gtdbtk.log" "$3/$3.log"
-    mv "$3/gtdbtk.warnings.log" "$3/$3.warnings.log"
-    cp "$3"/classify/*.summary.tsv "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-COMEBin-{sample}/"
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/COMEBin/{sample}"
-    mv "$3" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/COMEBin/{sample}/"
-    cd "$wd"
-    rm -rf "$4"
+    # $1 passed list, $2 source dir, $3 gtdbtk prefix, $4 staging dir
+    local passed="$1" src="$2" prefix="$3" stagedir="$4" b f n=0
+    rm -rf "$stagedir"
+    mkdir -p "$stagedir/bins_dir" "$stagedir/pplacer_tmp"
+    while IFS= read -r b || [ -n "$b" ]; do
+        [ -n "$b" ] || continue
+        ln -sf "$src/$b" "$stagedir/bins_dir/$b"
+    done < "$passed"
+    (
+        cd "$stagedir"
+        gtdbtk classify_wf \\
+            --extension gz \\
+            --min_perc_aa {config.gtdbtk_min_perc_aa} \\
+            --min_af {config.gtdbtk_min_af} \\
+            --pplacer_cpus {config.gtdbtk_pplacer_cpus} \\
+            $full_tree_flag \\
+            $place_species_flag \\
+            --genome_dir bins_dir \\
+            --prefix "$prefix" \\
+            --out_dir "$prefix" \\
+            --cpus {threads} \\
+            --scratch_dir pplacer_tmp
+    )
+    [ -d "$stagedir/$prefix" ] || { echo "gtdbtk: missing output dir $prefix" 1>&2; exit 1; }
+    [ -f "$stagedir/$prefix/gtdbtk.log" ] || { echo "gtdbtk: missing gtdbtk.log for $prefix" 1>&2; exit 1; }
+    mv "$stagedir/$prefix/gtdbtk.log" "$stagedir/$prefix/$prefix.log"
+    if [ -f "$stagedir/$prefix/gtdbtk.warnings.log" ]; then
+        mv "$stagedir/$prefix/gtdbtk.warnings.log" "$stagedir/$prefix/$prefix.warnings.log"
+    fi
+    for f in "$stagedir/$prefix"/classify/*.summary.tsv; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "gtdbtk: empty classification summary $f" 1>&2; exit 1; }
+        cp "$f" "$stage_summaries/"
+        n=$((n + 1))
+    done
+    [ "$n" -gt 0 ] || { echo "gtdbtk: no classification summary for $prefix" 1>&2; exit 1; }
 }
 if [ -s passed_bins.txt ]; then
-    classify_group passed_bins.txt "{config.out_dir}/GenomeBinning/COMEBin/bins" "SPAdes-COMEBin-unclassified-unrefined-{sample}" .tmp/gtdbtk_bins_spades_comebin_{sample}
+    classify_group "$scratch/passed_bins.txt" "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins" "SPAdes-COMEBin-unclassified-unrefined-{sample}" "$scratch/gbins"
 fi
 if [ -s passed_chunks.txt ]; then
-    classify_group passed_chunks.txt "{config.out_dir}/GenomeBinning/COMEBin/unbinned" "SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}" .tmp/gtdbtk_chunks_spades_comebin_{sample}
+    classify_group "$scratch/passed_chunks.txt" "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned" "SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}" "$scratch/gchunks"
+fi
+mv "$stage_summaries" "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-COMEBin-{sample}"
+mv discarded_all.txt "$wd/intermediates/binning/gtdbtk/discarded/SPAdes-COMEBin-{sample}.txt"
+if [ -d "$scratch/gbins/SPAdes-COMEBin-unclassified-unrefined-{sample}" ]; then
+    mv "$scratch/gbins/SPAdes-COMEBin-unclassified-unrefined-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/COMEBin/{sample}/"
+fi
+if [ -d "$scratch/gchunks/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}" ]; then
+    mv "$scratch/gchunks/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/COMEBin/{sample}/"
 fi
 """
 
@@ -430,69 +590,109 @@ output = [
 depends_on = ["busco_spades_metabinner", "gtdbtk_db_preparation", "checkm2_spades_metabinner"]
 description = "GTDB-Tk classification of the SPAdes MetaBinner bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/gtdbtk/discarded intermediates/binning/gtdbtk/summaries/SPAdes-MetaBinner-{sample}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-spades-metabinner-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# Clear stale declared outputs for this rule/sample.
+rm -rf "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-MetaBinner-{sample}"
+rm -f "$wd/intermediates/binning/gtdbtk/discarded/SPAdes-MetaBinner-{sample}.txt"
+rm -rf "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MetaBinner/{sample}"
+stage_summaries="$scratch/stage_summaries"
+mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
+         "$wd/intermediates/binning/gtdbtk/summaries" \\
+         "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MetaBinner/{sample}" \\
+         "$stage_summaries"
 # replicate the upstream Groovy QC filter: per group, read the BUSCO batch
 # summary (Input_file/Complete/Duplicated), drop negative readings and bins
 # without metrics; a bin passes if any single reading clears both thresholds
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBinner-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins" \
-    --bins-glob "SPAdes-MetaBinner-{sample}*.fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBinner-unclassified-unrefined-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBinner-unclassified-unrefined-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_bins.txt \
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBinner-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins" \\
+    --bins-glob "SPAdes-MetaBinner-{sample}*.fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBinner-unclassified-unrefined-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBinner-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_bins.txt \\
     --out-discarded discarded_bins.txt
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned" \
-    --bins-glob "SPAdes-MetaBinner-{sample}*[0-9].fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_chunks.txt \
+[ -f passed_bins.txt ] && [ -f discarded_bins.txt ] || { echo "gtdbtk: QC filter produced no bin lists for {sample}" 1>&2; exit 1; }
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned" \\
+    --bins-glob "SPAdes-MetaBinner-{sample}*[0-9].fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_chunks.txt \\
     --out-discarded discarded_chunks.txt
+[ -f passed_chunks.txt ] && [ -f discarded_chunks.txt ] || { echo "gtdbtk: QC filter produced no chunk lists for {sample}" 1>&2; exit 1; }
 cat discarded_bins.txt discarded_chunks.txt > discarded_all.txt
-cp discarded_all.txt intermediates/binning/gtdbtk/discarded/SPAdes-MetaBinner-{sample}.txt
-
-# find prints a RELATIVE path here (start point is relative), but gtdbtk runs
-# after `cd` into a scratch dir - an unprefixed path breaks the package check.
-export GTDBTK_DATA_PATH="$wd/$(find -L intermediates/gtdbtk_db -name metadata -type d -exec dirname {} \\; | head -1)"
+db_dir=$(find -L "$wd/intermediates/gtdbtk_db" -name metadata -type d -exec dirname {} \\; | sed -n '1p')
+[ -n "$db_dir" ] || { echo "gtdbtk: metadata directory not found under intermediates/gtdbtk_db" 1>&2; exit 1; }
+export GTDBTK_DATA_PATH="$db_dir"
+# upstream GTDBTK_CLASSIFYWF ext.args optional flags
+full_tree_flag=""
+if [ "{config.gtdbtk_use_full_tree}" = "true" ]; then
+    full_tree_flag="-f"
+fi
+place_species_flag=""
+if [ "{config.gtdbtk_place_species}" = "true" ]; then
+    place_species_flag="--place_species"
+fi
 classify_group() {
-    # $1 = passed list, $2 = source dir, $3 = gtdbtk prefix, $4 = scratch dir
-    mkdir -p "$4" && cd "$4"
-    mkdir -p bins_dir
-    while read -r b; do
-        [ -z "$b" ] && continue
-        ln -sf "$wd/$2/$b" bins_dir/$b
-    done < "$wd/$1"
-    mkdir pplacer_tmp
-    gtdbtk classify_wf \
-        --extension gz \
-        --min_perc_aa {config.gtdbtk_min_perc_aa} \
-        --min_af {config.gtdbtk_min_af} \
-        --pplacer_cpus {config.gtdbtk_pplacer_cpus} \
-        --genome_dir bins_dir \
-        --prefix "$3" \
-        --out_dir "$3" \
-        --cpus {threads} \
-        --scratch_dir pplacer_tmp
-    mv "$3/gtdbtk.log" "$3/$3.log"
-    mv "$3/gtdbtk.warnings.log" "$3/$3.warnings.log"
-    cp "$3"/classify/*.summary.tsv "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-MetaBinner-{sample}/"
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MetaBinner/{sample}"
-    mv "$3" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MetaBinner/{sample}/"
-    cd "$wd"
-    rm -rf "$4"
+    # $1 passed list, $2 source dir, $3 gtdbtk prefix, $4 staging dir
+    local passed="$1" src="$2" prefix="$3" stagedir="$4" b f n=0
+    rm -rf "$stagedir"
+    mkdir -p "$stagedir/bins_dir" "$stagedir/pplacer_tmp"
+    while IFS= read -r b || [ -n "$b" ]; do
+        [ -n "$b" ] || continue
+        ln -sf "$src/$b" "$stagedir/bins_dir/$b"
+    done < "$passed"
+    (
+        cd "$stagedir"
+        gtdbtk classify_wf \\
+            --extension gz \\
+            --min_perc_aa {config.gtdbtk_min_perc_aa} \\
+            --min_af {config.gtdbtk_min_af} \\
+            --pplacer_cpus {config.gtdbtk_pplacer_cpus} \\
+            $full_tree_flag \\
+            $place_species_flag \\
+            --genome_dir bins_dir \\
+            --prefix "$prefix" \\
+            --out_dir "$prefix" \\
+            --cpus {threads} \\
+            --scratch_dir pplacer_tmp
+    )
+    [ -d "$stagedir/$prefix" ] || { echo "gtdbtk: missing output dir $prefix" 1>&2; exit 1; }
+    [ -f "$stagedir/$prefix/gtdbtk.log" ] || { echo "gtdbtk: missing gtdbtk.log for $prefix" 1>&2; exit 1; }
+    mv "$stagedir/$prefix/gtdbtk.log" "$stagedir/$prefix/$prefix.log"
+    if [ -f "$stagedir/$prefix/gtdbtk.warnings.log" ]; then
+        mv "$stagedir/$prefix/gtdbtk.warnings.log" "$stagedir/$prefix/$prefix.warnings.log"
+    fi
+    for f in "$stagedir/$prefix"/classify/*.summary.tsv; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "gtdbtk: empty classification summary $f" 1>&2; exit 1; }
+        cp "$f" "$stage_summaries/"
+        n=$((n + 1))
+    done
+    [ "$n" -gt 0 ] || { echo "gtdbtk: no classification summary for $prefix" 1>&2; exit 1; }
 }
 if [ -s passed_bins.txt ]; then
-    classify_group passed_bins.txt "{config.out_dir}/GenomeBinning/MetaBinner/bins" "SPAdes-MetaBinner-unclassified-unrefined-{sample}" .tmp/gtdbtk_bins_spades_metabinner_{sample}
+    classify_group "$scratch/passed_bins.txt" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins" "SPAdes-MetaBinner-unclassified-unrefined-{sample}" "$scratch/gbins"
 fi
 if [ -s passed_chunks.txt ]; then
-    classify_group passed_chunks.txt "{config.out_dir}/GenomeBinning/MetaBinner/unbinned" "SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}" .tmp/gtdbtk_chunks_spades_metabinner_{sample}
+    classify_group "$scratch/passed_chunks.txt" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned" "SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}" "$scratch/gchunks"
+fi
+mv "$stage_summaries" "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-MetaBinner-{sample}"
+mv discarded_all.txt "$wd/intermediates/binning/gtdbtk/discarded/SPAdes-MetaBinner-{sample}.txt"
+if [ -d "$scratch/gbins/SPAdes-MetaBinner-unclassified-unrefined-{sample}" ]; then
+    mv "$scratch/gbins/SPAdes-MetaBinner-unclassified-unrefined-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MetaBinner/{sample}/"
+fi
+if [ -d "$scratch/gchunks/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}" ]; then
+    mv "$scratch/gchunks/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/MetaBinner/{sample}/"
 fi
 """
 
@@ -521,69 +721,109 @@ output = [
 depends_on = ["busco_spades_semibin2", "gtdbtk_db_preparation", "checkm2_spades_semibin2"]
 description = "GTDB-Tk classification of the SPAdes SemiBin2 bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/gtdbtk/discarded intermediates/binning/gtdbtk/summaries/SPAdes-SemiBin2-{sample}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-spades-semibin2-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# Clear stale declared outputs for this rule/sample.
+rm -rf "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-SemiBin2-{sample}"
+rm -f "$wd/intermediates/binning/gtdbtk/discarded/SPAdes-SemiBin2-{sample}.txt"
+rm -rf "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/SemiBin2/{sample}"
+stage_summaries="$scratch/stage_summaries"
+mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
+         "$wd/intermediates/binning/gtdbtk/summaries" \\
+         "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/SemiBin2/{sample}" \\
+         "$stage_summaries"
 # replicate the upstream Groovy QC filter: per group, read the BUSCO batch
 # summary (Input_file/Complete/Duplicated), drop negative readings and bins
 # without metrics; a bin passes if any single reading clears both thresholds
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-SemiBin2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" \
-    --bins-glob "SPAdes-SemiBin2-{sample}*.fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-SemiBin2-unclassified-unrefined-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-SemiBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_bins.txt \
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-SemiBin2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" \\
+    --bins-glob "SPAdes-SemiBin2-{sample}*.fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-SemiBin2-unclassified-unrefined-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-SemiBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_bins.txt \\
     --out-discarded discarded_bins.txt
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned" \
-    --bins-glob "SPAdes-SemiBin2-{sample}*[0-9].fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_chunks.txt \
+[ -f passed_bins.txt ] && [ -f discarded_bins.txt ] || { echo "gtdbtk: QC filter produced no bin lists for {sample}" 1>&2; exit 1; }
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned" \\
+    --bins-glob "SPAdes-SemiBin2-{sample}*[0-9].fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_chunks.txt \\
     --out-discarded discarded_chunks.txt
+[ -f passed_chunks.txt ] && [ -f discarded_chunks.txt ] || { echo "gtdbtk: QC filter produced no chunk lists for {sample}" 1>&2; exit 1; }
 cat discarded_bins.txt discarded_chunks.txt > discarded_all.txt
-cp discarded_all.txt intermediates/binning/gtdbtk/discarded/SPAdes-SemiBin2-{sample}.txt
-
-# find prints a RELATIVE path here (start point is relative), but gtdbtk runs
-# after `cd` into a scratch dir - an unprefixed path breaks the package check.
-export GTDBTK_DATA_PATH="$wd/$(find -L intermediates/gtdbtk_db -name metadata -type d -exec dirname {} \\; | head -1)"
+db_dir=$(find -L "$wd/intermediates/gtdbtk_db" -name metadata -type d -exec dirname {} \\; | sed -n '1p')
+[ -n "$db_dir" ] || { echo "gtdbtk: metadata directory not found under intermediates/gtdbtk_db" 1>&2; exit 1; }
+export GTDBTK_DATA_PATH="$db_dir"
+# upstream GTDBTK_CLASSIFYWF ext.args optional flags
+full_tree_flag=""
+if [ "{config.gtdbtk_use_full_tree}" = "true" ]; then
+    full_tree_flag="-f"
+fi
+place_species_flag=""
+if [ "{config.gtdbtk_place_species}" = "true" ]; then
+    place_species_flag="--place_species"
+fi
 classify_group() {
-    # $1 = passed list, $2 = source dir, $3 = gtdbtk prefix, $4 = scratch dir
-    mkdir -p "$4" && cd "$4"
-    mkdir -p bins_dir
-    while read -r b; do
-        [ -z "$b" ] && continue
-        ln -sf "$wd/$2/$b" bins_dir/$b
-    done < "$wd/$1"
-    mkdir pplacer_tmp
-    gtdbtk classify_wf \
-        --extension gz \
-        --min_perc_aa {config.gtdbtk_min_perc_aa} \
-        --min_af {config.gtdbtk_min_af} \
-        --pplacer_cpus {config.gtdbtk_pplacer_cpus} \
-        --genome_dir bins_dir \
-        --prefix "$3" \
-        --out_dir "$3" \
-        --cpus {threads} \
-        --scratch_dir pplacer_tmp
-    mv "$3/gtdbtk.log" "$3/$3.log"
-    mv "$3/gtdbtk.warnings.log" "$3/$3.warnings.log"
-    cp "$3"/classify/*.summary.tsv "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-SemiBin2-{sample}/"
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/SemiBin2/{sample}"
-    mv "$3" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/SemiBin2/{sample}/"
-    cd "$wd"
-    rm -rf "$4"
+    # $1 passed list, $2 source dir, $3 gtdbtk prefix, $4 staging dir
+    local passed="$1" src="$2" prefix="$3" stagedir="$4" b f n=0
+    rm -rf "$stagedir"
+    mkdir -p "$stagedir/bins_dir" "$stagedir/pplacer_tmp"
+    while IFS= read -r b || [ -n "$b" ]; do
+        [ -n "$b" ] || continue
+        ln -sf "$src/$b" "$stagedir/bins_dir/$b"
+    done < "$passed"
+    (
+        cd "$stagedir"
+        gtdbtk classify_wf \\
+            --extension gz \\
+            --min_perc_aa {config.gtdbtk_min_perc_aa} \\
+            --min_af {config.gtdbtk_min_af} \\
+            --pplacer_cpus {config.gtdbtk_pplacer_cpus} \\
+            $full_tree_flag \\
+            $place_species_flag \\
+            --genome_dir bins_dir \\
+            --prefix "$prefix" \\
+            --out_dir "$prefix" \\
+            --cpus {threads} \\
+            --scratch_dir pplacer_tmp
+    )
+    [ -d "$stagedir/$prefix" ] || { echo "gtdbtk: missing output dir $prefix" 1>&2; exit 1; }
+    [ -f "$stagedir/$prefix/gtdbtk.log" ] || { echo "gtdbtk: missing gtdbtk.log for $prefix" 1>&2; exit 1; }
+    mv "$stagedir/$prefix/gtdbtk.log" "$stagedir/$prefix/$prefix.log"
+    if [ -f "$stagedir/$prefix/gtdbtk.warnings.log" ]; then
+        mv "$stagedir/$prefix/gtdbtk.warnings.log" "$stagedir/$prefix/$prefix.warnings.log"
+    fi
+    for f in "$stagedir/$prefix"/classify/*.summary.tsv; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "gtdbtk: empty classification summary $f" 1>&2; exit 1; }
+        cp "$f" "$stage_summaries/"
+        n=$((n + 1))
+    done
+    [ "$n" -gt 0 ] || { echo "gtdbtk: no classification summary for $prefix" 1>&2; exit 1; }
 }
 if [ -s passed_bins.txt ]; then
-    classify_group passed_bins.txt "{config.out_dir}/GenomeBinning/SemiBin2/bins" "SPAdes-SemiBin2-unclassified-unrefined-{sample}" .tmp/gtdbtk_bins_spades_semibin2_{sample}
+    classify_group "$scratch/passed_bins.txt" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" "SPAdes-SemiBin2-unclassified-unrefined-{sample}" "$scratch/gbins"
 fi
 if [ -s passed_chunks.txt ]; then
-    classify_group passed_chunks.txt "{config.out_dir}/GenomeBinning/SemiBin2/unbinned" "SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}" .tmp/gtdbtk_chunks_spades_semibin2_{sample}
+    classify_group "$scratch/passed_chunks.txt" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned" "SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}" "$scratch/gchunks"
+fi
+mv "$stage_summaries" "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-SemiBin2-{sample}"
+mv discarded_all.txt "$wd/intermediates/binning/gtdbtk/discarded/SPAdes-SemiBin2-{sample}.txt"
+if [ -d "$scratch/gbins/SPAdes-SemiBin2-unclassified-unrefined-{sample}" ]; then
+    mv "$scratch/gbins/SPAdes-SemiBin2-unclassified-unrefined-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/SemiBin2/{sample}/"
+fi
+if [ -d "$scratch/gchunks/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}" ]; then
+    mv "$scratch/gchunks/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/SPAdes/SemiBin2/{sample}/"
 fi
 """
 
@@ -612,69 +852,109 @@ output = [
 depends_on = ["busco_megahit_metabat2", "gtdbtk_db_preparation", "checkm2_megahit_metabat2"]
 description = "GTDB-Tk classification of the MEGAHIT MetaBAT2 bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/gtdbtk/discarded intermediates/binning/gtdbtk/summaries/MEGAHIT-MetaBAT2-{sample}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-megahit-metabat2-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# Clear stale declared outputs for this rule/sample.
+rm -rf "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-MetaBAT2-{sample}"
+rm -f "$wd/intermediates/binning/gtdbtk/discarded/MEGAHIT-MetaBAT2-{sample}.txt"
+rm -rf "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MetaBAT2/{sample}"
+stage_summaries="$scratch/stage_summaries"
+mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
+         "$wd/intermediates/binning/gtdbtk/summaries" \\
+         "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MetaBAT2/{sample}" \\
+         "$stage_summaries"
 # replicate the upstream Groovy QC filter: per group, read the BUSCO batch
 # summary (Input_file/Complete/Duplicated), drop negative readings and bins
 # without metrics; a bin passes if any single reading clears both thresholds
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins" \
-    --bins-glob "MEGAHIT-MetaBAT2-{sample}*.fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_bins.txt \
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins" \\
+    --bins-glob "MEGAHIT-MetaBAT2-{sample}*.fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_bins.txt \\
     --out-discarded discarded_bins.txt
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned" \
-    --bins-glob "MEGAHIT-MetaBAT2-{sample}*[0-9].fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_chunks.txt \
+[ -f passed_bins.txt ] && [ -f discarded_bins.txt ] || { echo "gtdbtk: QC filter produced no bin lists for {sample}" 1>&2; exit 1; }
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned" \\
+    --bins-glob "MEGAHIT-MetaBAT2-{sample}*[0-9].fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_chunks.txt \\
     --out-discarded discarded_chunks.txt
+[ -f passed_chunks.txt ] && [ -f discarded_chunks.txt ] || { echo "gtdbtk: QC filter produced no chunk lists for {sample}" 1>&2; exit 1; }
 cat discarded_bins.txt discarded_chunks.txt > discarded_all.txt
-cp discarded_all.txt intermediates/binning/gtdbtk/discarded/MEGAHIT-MetaBAT2-{sample}.txt
-
-# find prints a RELATIVE path here (start point is relative), but gtdbtk runs
-# after `cd` into a scratch dir - an unprefixed path breaks the package check.
-export GTDBTK_DATA_PATH="$wd/$(find -L intermediates/gtdbtk_db -name metadata -type d -exec dirname {} \\; | head -1)"
+db_dir=$(find -L "$wd/intermediates/gtdbtk_db" -name metadata -type d -exec dirname {} \\; | sed -n '1p')
+[ -n "$db_dir" ] || { echo "gtdbtk: metadata directory not found under intermediates/gtdbtk_db" 1>&2; exit 1; }
+export GTDBTK_DATA_PATH="$db_dir"
+# upstream GTDBTK_CLASSIFYWF ext.args optional flags
+full_tree_flag=""
+if [ "{config.gtdbtk_use_full_tree}" = "true" ]; then
+    full_tree_flag="-f"
+fi
+place_species_flag=""
+if [ "{config.gtdbtk_place_species}" = "true" ]; then
+    place_species_flag="--place_species"
+fi
 classify_group() {
-    # $1 = passed list, $2 = source dir, $3 = gtdbtk prefix, $4 = scratch dir
-    mkdir -p "$4" && cd "$4"
-    mkdir -p bins_dir
-    while read -r b; do
-        [ -z "$b" ] && continue
-        ln -sf "$wd/$2/$b" bins_dir/$b
-    done < "$wd/$1"
-    mkdir pplacer_tmp
-    gtdbtk classify_wf \
-        --extension gz \
-        --min_perc_aa {config.gtdbtk_min_perc_aa} \
-        --min_af {config.gtdbtk_min_af} \
-        --pplacer_cpus {config.gtdbtk_pplacer_cpus} \
-        --genome_dir bins_dir \
-        --prefix "$3" \
-        --out_dir "$3" \
-        --cpus {threads} \
-        --scratch_dir pplacer_tmp
-    mv "$3/gtdbtk.log" "$3/$3.log"
-    mv "$3/gtdbtk.warnings.log" "$3/$3.warnings.log"
-    cp "$3"/classify/*.summary.tsv "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-MetaBAT2-{sample}/"
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MetaBAT2/{sample}"
-    mv "$3" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MetaBAT2/{sample}/"
-    cd "$wd"
-    rm -rf "$4"
+    # $1 passed list, $2 source dir, $3 gtdbtk prefix, $4 staging dir
+    local passed="$1" src="$2" prefix="$3" stagedir="$4" b f n=0
+    rm -rf "$stagedir"
+    mkdir -p "$stagedir/bins_dir" "$stagedir/pplacer_tmp"
+    while IFS= read -r b || [ -n "$b" ]; do
+        [ -n "$b" ] || continue
+        ln -sf "$src/$b" "$stagedir/bins_dir/$b"
+    done < "$passed"
+    (
+        cd "$stagedir"
+        gtdbtk classify_wf \\
+            --extension gz \\
+            --min_perc_aa {config.gtdbtk_min_perc_aa} \\
+            --min_af {config.gtdbtk_min_af} \\
+            --pplacer_cpus {config.gtdbtk_pplacer_cpus} \\
+            $full_tree_flag \\
+            $place_species_flag \\
+            --genome_dir bins_dir \\
+            --prefix "$prefix" \\
+            --out_dir "$prefix" \\
+            --cpus {threads} \\
+            --scratch_dir pplacer_tmp
+    )
+    [ -d "$stagedir/$prefix" ] || { echo "gtdbtk: missing output dir $prefix" 1>&2; exit 1; }
+    [ -f "$stagedir/$prefix/gtdbtk.log" ] || { echo "gtdbtk: missing gtdbtk.log for $prefix" 1>&2; exit 1; }
+    mv "$stagedir/$prefix/gtdbtk.log" "$stagedir/$prefix/$prefix.log"
+    if [ -f "$stagedir/$prefix/gtdbtk.warnings.log" ]; then
+        mv "$stagedir/$prefix/gtdbtk.warnings.log" "$stagedir/$prefix/$prefix.warnings.log"
+    fi
+    for f in "$stagedir/$prefix"/classify/*.summary.tsv; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "gtdbtk: empty classification summary $f" 1>&2; exit 1; }
+        cp "$f" "$stage_summaries/"
+        n=$((n + 1))
+    done
+    [ "$n" -gt 0 ] || { echo "gtdbtk: no classification summary for $prefix" 1>&2; exit 1; }
 }
 if [ -s passed_bins.txt ]; then
-    classify_group passed_bins.txt "{config.out_dir}/GenomeBinning/MetaBAT2/bins" "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}" .tmp/gtdbtk_bins_megahit_metabat2_{sample}
+    classify_group "$scratch/passed_bins.txt" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins" "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}" "$scratch/gbins"
 fi
 if [ -s passed_chunks.txt ]; then
-    classify_group passed_chunks.txt "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned" "MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}" .tmp/gtdbtk_chunks_megahit_metabat2_{sample}
+    classify_group "$scratch/passed_chunks.txt" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned" "MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}" "$scratch/gchunks"
+fi
+mv "$stage_summaries" "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-MetaBAT2-{sample}"
+mv discarded_all.txt "$wd/intermediates/binning/gtdbtk/discarded/MEGAHIT-MetaBAT2-{sample}.txt"
+if [ -d "$scratch/gbins/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}" ]; then
+    mv "$scratch/gbins/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MetaBAT2/{sample}/"
+fi
+if [ -d "$scratch/gchunks/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}" ]; then
+    mv "$scratch/gchunks/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MetaBAT2/{sample}/"
 fi
 """
 
@@ -703,69 +983,109 @@ output = [
 depends_on = ["busco_megahit_maxbin2", "gtdbtk_db_preparation", "checkm2_megahit_maxbin2"]
 description = "GTDB-Tk classification of the MEGAHIT MaxBin2 bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/gtdbtk/discarded intermediates/binning/gtdbtk/summaries/MEGAHIT-MaxBin2-{sample}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-megahit-maxbin2-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# Clear stale declared outputs for this rule/sample.
+rm -rf "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-MaxBin2-{sample}"
+rm -f "$wd/intermediates/binning/gtdbtk/discarded/MEGAHIT-MaxBin2-{sample}.txt"
+rm -rf "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MaxBin2/{sample}"
+stage_summaries="$scratch/stage_summaries"
+mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
+         "$wd/intermediates/binning/gtdbtk/summaries" \\
+         "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MaxBin2/{sample}" \\
+         "$stage_summaries"
 # replicate the upstream Groovy QC filter: per group, read the BUSCO batch
 # summary (Input_file/Complete/Duplicated), drop negative readings and bins
 # without metrics; a bin passes if any single reading clears both thresholds
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins" \
-    --bins-glob "MEGAHIT-MaxBin2-{sample}*.fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_bins.txt \
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins" \\
+    --bins-glob "MEGAHIT-MaxBin2-{sample}*.fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_bins.txt \\
     --out-discarded discarded_bins.txt
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned" \
-    --bins-glob "MEGAHIT-MaxBin2-{sample}*[0-9].fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_chunks.txt \
+[ -f passed_bins.txt ] && [ -f discarded_bins.txt ] || { echo "gtdbtk: QC filter produced no bin lists for {sample}" 1>&2; exit 1; }
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned" \\
+    --bins-glob "MEGAHIT-MaxBin2-{sample}*[0-9].fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_chunks.txt \\
     --out-discarded discarded_chunks.txt
+[ -f passed_chunks.txt ] && [ -f discarded_chunks.txt ] || { echo "gtdbtk: QC filter produced no chunk lists for {sample}" 1>&2; exit 1; }
 cat discarded_bins.txt discarded_chunks.txt > discarded_all.txt
-cp discarded_all.txt intermediates/binning/gtdbtk/discarded/MEGAHIT-MaxBin2-{sample}.txt
-
-# find prints a RELATIVE path here (start point is relative), but gtdbtk runs
-# after `cd` into a scratch dir - an unprefixed path breaks the package check.
-export GTDBTK_DATA_PATH="$wd/$(find -L intermediates/gtdbtk_db -name metadata -type d -exec dirname {} \\; | head -1)"
+db_dir=$(find -L "$wd/intermediates/gtdbtk_db" -name metadata -type d -exec dirname {} \\; | sed -n '1p')
+[ -n "$db_dir" ] || { echo "gtdbtk: metadata directory not found under intermediates/gtdbtk_db" 1>&2; exit 1; }
+export GTDBTK_DATA_PATH="$db_dir"
+# upstream GTDBTK_CLASSIFYWF ext.args optional flags
+full_tree_flag=""
+if [ "{config.gtdbtk_use_full_tree}" = "true" ]; then
+    full_tree_flag="-f"
+fi
+place_species_flag=""
+if [ "{config.gtdbtk_place_species}" = "true" ]; then
+    place_species_flag="--place_species"
+fi
 classify_group() {
-    # $1 = passed list, $2 = source dir, $3 = gtdbtk prefix, $4 = scratch dir
-    mkdir -p "$4" && cd "$4"
-    mkdir -p bins_dir
-    while read -r b; do
-        [ -z "$b" ] && continue
-        ln -sf "$wd/$2/$b" bins_dir/$b
-    done < "$wd/$1"
-    mkdir pplacer_tmp
-    gtdbtk classify_wf \
-        --extension gz \
-        --min_perc_aa {config.gtdbtk_min_perc_aa} \
-        --min_af {config.gtdbtk_min_af} \
-        --pplacer_cpus {config.gtdbtk_pplacer_cpus} \
-        --genome_dir bins_dir \
-        --prefix "$3" \
-        --out_dir "$3" \
-        --cpus {threads} \
-        --scratch_dir pplacer_tmp
-    mv "$3/gtdbtk.log" "$3/$3.log"
-    mv "$3/gtdbtk.warnings.log" "$3/$3.warnings.log"
-    cp "$3"/classify/*.summary.tsv "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-MaxBin2-{sample}/"
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MaxBin2/{sample}"
-    mv "$3" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MaxBin2/{sample}/"
-    cd "$wd"
-    rm -rf "$4"
+    # $1 passed list, $2 source dir, $3 gtdbtk prefix, $4 staging dir
+    local passed="$1" src="$2" prefix="$3" stagedir="$4" b f n=0
+    rm -rf "$stagedir"
+    mkdir -p "$stagedir/bins_dir" "$stagedir/pplacer_tmp"
+    while IFS= read -r b || [ -n "$b" ]; do
+        [ -n "$b" ] || continue
+        ln -sf "$src/$b" "$stagedir/bins_dir/$b"
+    done < "$passed"
+    (
+        cd "$stagedir"
+        gtdbtk classify_wf \\
+            --extension gz \\
+            --min_perc_aa {config.gtdbtk_min_perc_aa} \\
+            --min_af {config.gtdbtk_min_af} \\
+            --pplacer_cpus {config.gtdbtk_pplacer_cpus} \\
+            $full_tree_flag \\
+            $place_species_flag \\
+            --genome_dir bins_dir \\
+            --prefix "$prefix" \\
+            --out_dir "$prefix" \\
+            --cpus {threads} \\
+            --scratch_dir pplacer_tmp
+    )
+    [ -d "$stagedir/$prefix" ] || { echo "gtdbtk: missing output dir $prefix" 1>&2; exit 1; }
+    [ -f "$stagedir/$prefix/gtdbtk.log" ] || { echo "gtdbtk: missing gtdbtk.log for $prefix" 1>&2; exit 1; }
+    mv "$stagedir/$prefix/gtdbtk.log" "$stagedir/$prefix/$prefix.log"
+    if [ -f "$stagedir/$prefix/gtdbtk.warnings.log" ]; then
+        mv "$stagedir/$prefix/gtdbtk.warnings.log" "$stagedir/$prefix/$prefix.warnings.log"
+    fi
+    for f in "$stagedir/$prefix"/classify/*.summary.tsv; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "gtdbtk: empty classification summary $f" 1>&2; exit 1; }
+        cp "$f" "$stage_summaries/"
+        n=$((n + 1))
+    done
+    [ "$n" -gt 0 ] || { echo "gtdbtk: no classification summary for $prefix" 1>&2; exit 1; }
 }
 if [ -s passed_bins.txt ]; then
-    classify_group passed_bins.txt "{config.out_dir}/GenomeBinning/MaxBin2/bins" "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}" .tmp/gtdbtk_bins_megahit_maxbin2_{sample}
+    classify_group "$scratch/passed_bins.txt" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins" "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}" "$scratch/gbins"
 fi
 if [ -s passed_chunks.txt ]; then
-    classify_group passed_chunks.txt "{config.out_dir}/GenomeBinning/MaxBin2/unbinned" "MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}" .tmp/gtdbtk_chunks_megahit_maxbin2_{sample}
+    classify_group "$scratch/passed_chunks.txt" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned" "MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}" "$scratch/gchunks"
+fi
+mv "$stage_summaries" "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-MaxBin2-{sample}"
+mv discarded_all.txt "$wd/intermediates/binning/gtdbtk/discarded/MEGAHIT-MaxBin2-{sample}.txt"
+if [ -d "$scratch/gbins/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}" ]; then
+    mv "$scratch/gbins/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MaxBin2/{sample}/"
+fi
+if [ -d "$scratch/gchunks/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}" ]; then
+    mv "$scratch/gchunks/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MaxBin2/{sample}/"
 fi
 """
 
@@ -794,69 +1114,109 @@ output = [
 depends_on = ["busco_megahit_concoct", "gtdbtk_db_preparation", "checkm2_megahit_concoct"]
 description = "GTDB-Tk classification of the MEGAHIT CONCOCT bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/gtdbtk/discarded intermediates/binning/gtdbtk/summaries/MEGAHIT-CONCOCT-{sample}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-megahit-concoct-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# Clear stale declared outputs for this rule/sample.
+rm -rf "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-CONCOCT-{sample}"
+rm -f "$wd/intermediates/binning/gtdbtk/discarded/MEGAHIT-CONCOCT-{sample}.txt"
+rm -rf "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/CONCOCT/{sample}"
+stage_summaries="$scratch/stage_summaries"
+mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
+         "$wd/intermediates/binning/gtdbtk/summaries" \\
+         "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/CONCOCT/{sample}" \\
+         "$stage_summaries"
 # replicate the upstream Groovy QC filter: per group, read the BUSCO batch
 # summary (Input_file/Complete/Duplicated), drop negative readings and bins
 # without metrics; a bin passes if any single reading clears both thresholds
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins" \
-    --bins-glob "MEGAHIT-CONCOCT-{sample}*.fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_bins.txt \
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins" \\
+    --bins-glob "MEGAHIT-CONCOCT-{sample}*.fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_bins.txt \\
     --out-discarded discarded_bins.txt
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned" \
-    --bins-glob "MEGAHIT-CONCOCT-{sample}*[0-9].fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_chunks.txt \
+[ -f passed_bins.txt ] && [ -f discarded_bins.txt ] || { echo "gtdbtk: QC filter produced no bin lists for {sample}" 1>&2; exit 1; }
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned" \\
+    --bins-glob "MEGAHIT-CONCOCT-{sample}*[0-9].fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_chunks.txt \\
     --out-discarded discarded_chunks.txt
+[ -f passed_chunks.txt ] && [ -f discarded_chunks.txt ] || { echo "gtdbtk: QC filter produced no chunk lists for {sample}" 1>&2; exit 1; }
 cat discarded_bins.txt discarded_chunks.txt > discarded_all.txt
-cp discarded_all.txt intermediates/binning/gtdbtk/discarded/MEGAHIT-CONCOCT-{sample}.txt
-
-# find prints a RELATIVE path here (start point is relative), but gtdbtk runs
-# after `cd` into a scratch dir - an unprefixed path breaks the package check.
-export GTDBTK_DATA_PATH="$wd/$(find -L intermediates/gtdbtk_db -name metadata -type d -exec dirname {} \\; | head -1)"
+db_dir=$(find -L "$wd/intermediates/gtdbtk_db" -name metadata -type d -exec dirname {} \\; | sed -n '1p')
+[ -n "$db_dir" ] || { echo "gtdbtk: metadata directory not found under intermediates/gtdbtk_db" 1>&2; exit 1; }
+export GTDBTK_DATA_PATH="$db_dir"
+# upstream GTDBTK_CLASSIFYWF ext.args optional flags
+full_tree_flag=""
+if [ "{config.gtdbtk_use_full_tree}" = "true" ]; then
+    full_tree_flag="-f"
+fi
+place_species_flag=""
+if [ "{config.gtdbtk_place_species}" = "true" ]; then
+    place_species_flag="--place_species"
+fi
 classify_group() {
-    # $1 = passed list, $2 = source dir, $3 = gtdbtk prefix, $4 = scratch dir
-    mkdir -p "$4" && cd "$4"
-    mkdir -p bins_dir
-    while read -r b; do
-        [ -z "$b" ] && continue
-        ln -sf "$wd/$2/$b" bins_dir/$b
-    done < "$wd/$1"
-    mkdir pplacer_tmp
-    gtdbtk classify_wf \
-        --extension gz \
-        --min_perc_aa {config.gtdbtk_min_perc_aa} \
-        --min_af {config.gtdbtk_min_af} \
-        --pplacer_cpus {config.gtdbtk_pplacer_cpus} \
-        --genome_dir bins_dir \
-        --prefix "$3" \
-        --out_dir "$3" \
-        --cpus {threads} \
-        --scratch_dir pplacer_tmp
-    mv "$3/gtdbtk.log" "$3/$3.log"
-    mv "$3/gtdbtk.warnings.log" "$3/$3.warnings.log"
-    cp "$3"/classify/*.summary.tsv "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-CONCOCT-{sample}/"
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/CONCOCT/{sample}"
-    mv "$3" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/CONCOCT/{sample}/"
-    cd "$wd"
-    rm -rf "$4"
+    # $1 passed list, $2 source dir, $3 gtdbtk prefix, $4 staging dir
+    local passed="$1" src="$2" prefix="$3" stagedir="$4" b f n=0
+    rm -rf "$stagedir"
+    mkdir -p "$stagedir/bins_dir" "$stagedir/pplacer_tmp"
+    while IFS= read -r b || [ -n "$b" ]; do
+        [ -n "$b" ] || continue
+        ln -sf "$src/$b" "$stagedir/bins_dir/$b"
+    done < "$passed"
+    (
+        cd "$stagedir"
+        gtdbtk classify_wf \\
+            --extension gz \\
+            --min_perc_aa {config.gtdbtk_min_perc_aa} \\
+            --min_af {config.gtdbtk_min_af} \\
+            --pplacer_cpus {config.gtdbtk_pplacer_cpus} \\
+            $full_tree_flag \\
+            $place_species_flag \\
+            --genome_dir bins_dir \\
+            --prefix "$prefix" \\
+            --out_dir "$prefix" \\
+            --cpus {threads} \\
+            --scratch_dir pplacer_tmp
+    )
+    [ -d "$stagedir/$prefix" ] || { echo "gtdbtk: missing output dir $prefix" 1>&2; exit 1; }
+    [ -f "$stagedir/$prefix/gtdbtk.log" ] || { echo "gtdbtk: missing gtdbtk.log for $prefix" 1>&2; exit 1; }
+    mv "$stagedir/$prefix/gtdbtk.log" "$stagedir/$prefix/$prefix.log"
+    if [ -f "$stagedir/$prefix/gtdbtk.warnings.log" ]; then
+        mv "$stagedir/$prefix/gtdbtk.warnings.log" "$stagedir/$prefix/$prefix.warnings.log"
+    fi
+    for f in "$stagedir/$prefix"/classify/*.summary.tsv; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "gtdbtk: empty classification summary $f" 1>&2; exit 1; }
+        cp "$f" "$stage_summaries/"
+        n=$((n + 1))
+    done
+    [ "$n" -gt 0 ] || { echo "gtdbtk: no classification summary for $prefix" 1>&2; exit 1; }
 }
 if [ -s passed_bins.txt ]; then
-    classify_group passed_bins.txt "{config.out_dir}/GenomeBinning/CONCOCT/bins" "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}" .tmp/gtdbtk_bins_megahit_concoct_{sample}
+    classify_group "$scratch/passed_bins.txt" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins" "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}" "$scratch/gbins"
 fi
 if [ -s passed_chunks.txt ]; then
-    classify_group passed_chunks.txt "{config.out_dir}/GenomeBinning/CONCOCT/unbinned" "MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}" .tmp/gtdbtk_chunks_megahit_concoct_{sample}
+    classify_group "$scratch/passed_chunks.txt" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned" "MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}" "$scratch/gchunks"
+fi
+mv "$stage_summaries" "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-CONCOCT-{sample}"
+mv discarded_all.txt "$wd/intermediates/binning/gtdbtk/discarded/MEGAHIT-CONCOCT-{sample}.txt"
+if [ -d "$scratch/gbins/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}" ]; then
+    mv "$scratch/gbins/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/CONCOCT/{sample}/"
+fi
+if [ -d "$scratch/gchunks/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}" ]; then
+    mv "$scratch/gchunks/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/CONCOCT/{sample}/"
 fi
 """
 
@@ -885,69 +1245,109 @@ output = [
 depends_on = ["busco_megahit_comebin", "gtdbtk_db_preparation", "checkm2_megahit_comebin"]
 description = "GTDB-Tk classification of the MEGAHIT COMEBin bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/gtdbtk/discarded intermediates/binning/gtdbtk/summaries/MEGAHIT-COMEBin-{sample}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-megahit-comebin-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# Clear stale declared outputs for this rule/sample.
+rm -rf "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-COMEBin-{sample}"
+rm -f "$wd/intermediates/binning/gtdbtk/discarded/MEGAHIT-COMEBin-{sample}.txt"
+rm -rf "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/COMEBin/{sample}"
+stage_summaries="$scratch/stage_summaries"
+mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
+         "$wd/intermediates/binning/gtdbtk/summaries" \\
+         "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/COMEBin/{sample}" \\
+         "$stage_summaries"
 # replicate the upstream Groovy QC filter: per group, read the BUSCO batch
 # summary (Input_file/Complete/Duplicated), drop negative readings and bins
 # without metrics; a bin passes if any single reading clears both thresholds
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-COMEBin-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins" \
-    --bins-glob "MEGAHIT-COMEBin-{sample}*.fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-COMEBin-unclassified-unrefined-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-COMEBin-unclassified-unrefined-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_bins.txt \
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-COMEBin-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins" \\
+    --bins-glob "MEGAHIT-COMEBin-{sample}*.fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-COMEBin-unclassified-unrefined-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-COMEBin-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_bins.txt \\
     --out-discarded discarded_bins.txt
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned" \
-    --bins-glob "MEGAHIT-COMEBin-{sample}*[0-9].fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_chunks.txt \
+[ -f passed_bins.txt ] && [ -f discarded_bins.txt ] || { echo "gtdbtk: QC filter produced no bin lists for {sample}" 1>&2; exit 1; }
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned" \\
+    --bins-glob "MEGAHIT-COMEBin-{sample}*[0-9].fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_chunks.txt \\
     --out-discarded discarded_chunks.txt
+[ -f passed_chunks.txt ] && [ -f discarded_chunks.txt ] || { echo "gtdbtk: QC filter produced no chunk lists for {sample}" 1>&2; exit 1; }
 cat discarded_bins.txt discarded_chunks.txt > discarded_all.txt
-cp discarded_all.txt intermediates/binning/gtdbtk/discarded/MEGAHIT-COMEBin-{sample}.txt
-
-# find prints a RELATIVE path here (start point is relative), but gtdbtk runs
-# after `cd` into a scratch dir - an unprefixed path breaks the package check.
-export GTDBTK_DATA_PATH="$wd/$(find -L intermediates/gtdbtk_db -name metadata -type d -exec dirname {} \\; | head -1)"
+db_dir=$(find -L "$wd/intermediates/gtdbtk_db" -name metadata -type d -exec dirname {} \\; | sed -n '1p')
+[ -n "$db_dir" ] || { echo "gtdbtk: metadata directory not found under intermediates/gtdbtk_db" 1>&2; exit 1; }
+export GTDBTK_DATA_PATH="$db_dir"
+# upstream GTDBTK_CLASSIFYWF ext.args optional flags
+full_tree_flag=""
+if [ "{config.gtdbtk_use_full_tree}" = "true" ]; then
+    full_tree_flag="-f"
+fi
+place_species_flag=""
+if [ "{config.gtdbtk_place_species}" = "true" ]; then
+    place_species_flag="--place_species"
+fi
 classify_group() {
-    # $1 = passed list, $2 = source dir, $3 = gtdbtk prefix, $4 = scratch dir
-    mkdir -p "$4" && cd "$4"
-    mkdir -p bins_dir
-    while read -r b; do
-        [ -z "$b" ] && continue
-        ln -sf "$wd/$2/$b" bins_dir/$b
-    done < "$wd/$1"
-    mkdir pplacer_tmp
-    gtdbtk classify_wf \
-        --extension gz \
-        --min_perc_aa {config.gtdbtk_min_perc_aa} \
-        --min_af {config.gtdbtk_min_af} \
-        --pplacer_cpus {config.gtdbtk_pplacer_cpus} \
-        --genome_dir bins_dir \
-        --prefix "$3" \
-        --out_dir "$3" \
-        --cpus {threads} \
-        --scratch_dir pplacer_tmp
-    mv "$3/gtdbtk.log" "$3/$3.log"
-    mv "$3/gtdbtk.warnings.log" "$3/$3.warnings.log"
-    cp "$3"/classify/*.summary.tsv "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-COMEBin-{sample}/"
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/COMEBin/{sample}"
-    mv "$3" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/COMEBin/{sample}/"
-    cd "$wd"
-    rm -rf "$4"
+    # $1 passed list, $2 source dir, $3 gtdbtk prefix, $4 staging dir
+    local passed="$1" src="$2" prefix="$3" stagedir="$4" b f n=0
+    rm -rf "$stagedir"
+    mkdir -p "$stagedir/bins_dir" "$stagedir/pplacer_tmp"
+    while IFS= read -r b || [ -n "$b" ]; do
+        [ -n "$b" ] || continue
+        ln -sf "$src/$b" "$stagedir/bins_dir/$b"
+    done < "$passed"
+    (
+        cd "$stagedir"
+        gtdbtk classify_wf \\
+            --extension gz \\
+            --min_perc_aa {config.gtdbtk_min_perc_aa} \\
+            --min_af {config.gtdbtk_min_af} \\
+            --pplacer_cpus {config.gtdbtk_pplacer_cpus} \\
+            $full_tree_flag \\
+            $place_species_flag \\
+            --genome_dir bins_dir \\
+            --prefix "$prefix" \\
+            --out_dir "$prefix" \\
+            --cpus {threads} \\
+            --scratch_dir pplacer_tmp
+    )
+    [ -d "$stagedir/$prefix" ] || { echo "gtdbtk: missing output dir $prefix" 1>&2; exit 1; }
+    [ -f "$stagedir/$prefix/gtdbtk.log" ] || { echo "gtdbtk: missing gtdbtk.log for $prefix" 1>&2; exit 1; }
+    mv "$stagedir/$prefix/gtdbtk.log" "$stagedir/$prefix/$prefix.log"
+    if [ -f "$stagedir/$prefix/gtdbtk.warnings.log" ]; then
+        mv "$stagedir/$prefix/gtdbtk.warnings.log" "$stagedir/$prefix/$prefix.warnings.log"
+    fi
+    for f in "$stagedir/$prefix"/classify/*.summary.tsv; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "gtdbtk: empty classification summary $f" 1>&2; exit 1; }
+        cp "$f" "$stage_summaries/"
+        n=$((n + 1))
+    done
+    [ "$n" -gt 0 ] || { echo "gtdbtk: no classification summary for $prefix" 1>&2; exit 1; }
 }
 if [ -s passed_bins.txt ]; then
-    classify_group passed_bins.txt "{config.out_dir}/GenomeBinning/COMEBin/bins" "MEGAHIT-COMEBin-unclassified-unrefined-{sample}" .tmp/gtdbtk_bins_megahit_comebin_{sample}
+    classify_group "$scratch/passed_bins.txt" "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins" "MEGAHIT-COMEBin-unclassified-unrefined-{sample}" "$scratch/gbins"
 fi
 if [ -s passed_chunks.txt ]; then
-    classify_group passed_chunks.txt "{config.out_dir}/GenomeBinning/COMEBin/unbinned" "MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}" .tmp/gtdbtk_chunks_megahit_comebin_{sample}
+    classify_group "$scratch/passed_chunks.txt" "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned" "MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}" "$scratch/gchunks"
+fi
+mv "$stage_summaries" "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-COMEBin-{sample}"
+mv discarded_all.txt "$wd/intermediates/binning/gtdbtk/discarded/MEGAHIT-COMEBin-{sample}.txt"
+if [ -d "$scratch/gbins/MEGAHIT-COMEBin-unclassified-unrefined-{sample}" ]; then
+    mv "$scratch/gbins/MEGAHIT-COMEBin-unclassified-unrefined-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/COMEBin/{sample}/"
+fi
+if [ -d "$scratch/gchunks/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}" ]; then
+    mv "$scratch/gchunks/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/COMEBin/{sample}/"
 fi
 """
 
@@ -976,69 +1376,109 @@ output = [
 depends_on = ["busco_megahit_metabinner", "gtdbtk_db_preparation", "checkm2_megahit_metabinner"]
 description = "GTDB-Tk classification of the MEGAHIT MetaBinner bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/gtdbtk/discarded intermediates/binning/gtdbtk/summaries/MEGAHIT-MetaBinner-{sample}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-megahit-metabinner-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# Clear stale declared outputs for this rule/sample.
+rm -rf "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-MetaBinner-{sample}"
+rm -f "$wd/intermediates/binning/gtdbtk/discarded/MEGAHIT-MetaBinner-{sample}.txt"
+rm -rf "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MetaBinner/{sample}"
+stage_summaries="$scratch/stage_summaries"
+mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
+         "$wd/intermediates/binning/gtdbtk/summaries" \\
+         "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MetaBinner/{sample}" \\
+         "$stage_summaries"
 # replicate the upstream Groovy QC filter: per group, read the BUSCO batch
 # summary (Input_file/Complete/Duplicated), drop negative readings and bins
 # without metrics; a bin passes if any single reading clears both thresholds
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins" \
-    --bins-glob "MEGAHIT-MetaBinner-{sample}*.fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_bins.txt \
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins" \\
+    --bins-glob "MEGAHIT-MetaBinner-{sample}*.fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_bins.txt \\
     --out-discarded discarded_bins.txt
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned" \
-    --bins-glob "MEGAHIT-MetaBinner-{sample}*[0-9].fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_chunks.txt \
+[ -f passed_bins.txt ] && [ -f discarded_bins.txt ] || { echo "gtdbtk: QC filter produced no bin lists for {sample}" 1>&2; exit 1; }
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned" \\
+    --bins-glob "MEGAHIT-MetaBinner-{sample}*[0-9].fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_chunks.txt \\
     --out-discarded discarded_chunks.txt
+[ -f passed_chunks.txt ] && [ -f discarded_chunks.txt ] || { echo "gtdbtk: QC filter produced no chunk lists for {sample}" 1>&2; exit 1; }
 cat discarded_bins.txt discarded_chunks.txt > discarded_all.txt
-cp discarded_all.txt intermediates/binning/gtdbtk/discarded/MEGAHIT-MetaBinner-{sample}.txt
-
-# find prints a RELATIVE path here (start point is relative), but gtdbtk runs
-# after `cd` into a scratch dir - an unprefixed path breaks the package check.
-export GTDBTK_DATA_PATH="$wd/$(find -L intermediates/gtdbtk_db -name metadata -type d -exec dirname {} \\; | head -1)"
+db_dir=$(find -L "$wd/intermediates/gtdbtk_db" -name metadata -type d -exec dirname {} \\; | sed -n '1p')
+[ -n "$db_dir" ] || { echo "gtdbtk: metadata directory not found under intermediates/gtdbtk_db" 1>&2; exit 1; }
+export GTDBTK_DATA_PATH="$db_dir"
+# upstream GTDBTK_CLASSIFYWF ext.args optional flags
+full_tree_flag=""
+if [ "{config.gtdbtk_use_full_tree}" = "true" ]; then
+    full_tree_flag="-f"
+fi
+place_species_flag=""
+if [ "{config.gtdbtk_place_species}" = "true" ]; then
+    place_species_flag="--place_species"
+fi
 classify_group() {
-    # $1 = passed list, $2 = source dir, $3 = gtdbtk prefix, $4 = scratch dir
-    mkdir -p "$4" && cd "$4"
-    mkdir -p bins_dir
-    while read -r b; do
-        [ -z "$b" ] && continue
-        ln -sf "$wd/$2/$b" bins_dir/$b
-    done < "$wd/$1"
-    mkdir pplacer_tmp
-    gtdbtk classify_wf \
-        --extension gz \
-        --min_perc_aa {config.gtdbtk_min_perc_aa} \
-        --min_af {config.gtdbtk_min_af} \
-        --pplacer_cpus {config.gtdbtk_pplacer_cpus} \
-        --genome_dir bins_dir \
-        --prefix "$3" \
-        --out_dir "$3" \
-        --cpus {threads} \
-        --scratch_dir pplacer_tmp
-    mv "$3/gtdbtk.log" "$3/$3.log"
-    mv "$3/gtdbtk.warnings.log" "$3/$3.warnings.log"
-    cp "$3"/classify/*.summary.tsv "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-MetaBinner-{sample}/"
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MetaBinner/{sample}"
-    mv "$3" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MetaBinner/{sample}/"
-    cd "$wd"
-    rm -rf "$4"
+    # $1 passed list, $2 source dir, $3 gtdbtk prefix, $4 staging dir
+    local passed="$1" src="$2" prefix="$3" stagedir="$4" b f n=0
+    rm -rf "$stagedir"
+    mkdir -p "$stagedir/bins_dir" "$stagedir/pplacer_tmp"
+    while IFS= read -r b || [ -n "$b" ]; do
+        [ -n "$b" ] || continue
+        ln -sf "$src/$b" "$stagedir/bins_dir/$b"
+    done < "$passed"
+    (
+        cd "$stagedir"
+        gtdbtk classify_wf \\
+            --extension gz \\
+            --min_perc_aa {config.gtdbtk_min_perc_aa} \\
+            --min_af {config.gtdbtk_min_af} \\
+            --pplacer_cpus {config.gtdbtk_pplacer_cpus} \\
+            $full_tree_flag \\
+            $place_species_flag \\
+            --genome_dir bins_dir \\
+            --prefix "$prefix" \\
+            --out_dir "$prefix" \\
+            --cpus {threads} \\
+            --scratch_dir pplacer_tmp
+    )
+    [ -d "$stagedir/$prefix" ] || { echo "gtdbtk: missing output dir $prefix" 1>&2; exit 1; }
+    [ -f "$stagedir/$prefix/gtdbtk.log" ] || { echo "gtdbtk: missing gtdbtk.log for $prefix" 1>&2; exit 1; }
+    mv "$stagedir/$prefix/gtdbtk.log" "$stagedir/$prefix/$prefix.log"
+    if [ -f "$stagedir/$prefix/gtdbtk.warnings.log" ]; then
+        mv "$stagedir/$prefix/gtdbtk.warnings.log" "$stagedir/$prefix/$prefix.warnings.log"
+    fi
+    for f in "$stagedir/$prefix"/classify/*.summary.tsv; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "gtdbtk: empty classification summary $f" 1>&2; exit 1; }
+        cp "$f" "$stage_summaries/"
+        n=$((n + 1))
+    done
+    [ "$n" -gt 0 ] || { echo "gtdbtk: no classification summary for $prefix" 1>&2; exit 1; }
 }
 if [ -s passed_bins.txt ]; then
-    classify_group passed_bins.txt "{config.out_dir}/GenomeBinning/MetaBinner/bins" "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}" .tmp/gtdbtk_bins_megahit_metabinner_{sample}
+    classify_group "$scratch/passed_bins.txt" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins" "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}" "$scratch/gbins"
 fi
 if [ -s passed_chunks.txt ]; then
-    classify_group passed_chunks.txt "{config.out_dir}/GenomeBinning/MetaBinner/unbinned" "MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}" .tmp/gtdbtk_chunks_megahit_metabinner_{sample}
+    classify_group "$scratch/passed_chunks.txt" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned" "MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}" "$scratch/gchunks"
+fi
+mv "$stage_summaries" "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-MetaBinner-{sample}"
+mv discarded_all.txt "$wd/intermediates/binning/gtdbtk/discarded/MEGAHIT-MetaBinner-{sample}.txt"
+if [ -d "$scratch/gbins/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}" ]; then
+    mv "$scratch/gbins/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MetaBinner/{sample}/"
+fi
+if [ -d "$scratch/gchunks/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}" ]; then
+    mv "$scratch/gchunks/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/MetaBinner/{sample}/"
 fi
 """
 
@@ -1067,69 +1507,109 @@ output = [
 depends_on = ["busco_megahit_semibin2", "gtdbtk_db_preparation", "checkm2_megahit_semibin2"]
 description = "GTDB-Tk classification of the MEGAHIT SemiBin2 bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/gtdbtk/discarded intermediates/binning/gtdbtk/summaries/MEGAHIT-SemiBin2-{sample}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-megahit-semibin2-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# Clear stale declared outputs for this rule/sample.
+rm -rf "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-SemiBin2-{sample}"
+rm -f "$wd/intermediates/binning/gtdbtk/discarded/MEGAHIT-SemiBin2-{sample}.txt"
+rm -rf "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/SemiBin2/{sample}"
+stage_summaries="$scratch/stage_summaries"
+mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
+         "$wd/intermediates/binning/gtdbtk/summaries" \\
+         "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/SemiBin2/{sample}" \\
+         "$stage_summaries"
 # replicate the upstream Groovy QC filter: per group, read the BUSCO batch
 # summary (Input_file/Complete/Duplicated), drop negative readings and bins
 # without metrics; a bin passes if any single reading clears both thresholds
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" \
-    --bins-glob "MEGAHIT-SemiBin2-{sample}*.fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_bins.txt \
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" \\
+    --bins-glob "MEGAHIT-SemiBin2-{sample}*.fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_bins.txt \\
     --out-discarded discarded_bins.txt
-python "$wd/scripts/filter_bins_by_qc.py" \
-    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \
-    --bins-dir "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned" \
-    --bins-glob "MEGAHIT-SemiBin2-{sample}*[0-9].fa.gz" \
-    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_qa.txt" \
-    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \
-    --min-completeness {config.gtdbtk_min_completeness} \
-    --max-contamination {config.gtdbtk_max_contamination} \
-    --out-passed passed_chunks.txt \
+[ -f passed_bins.txt ] && [ -f discarded_bins.txt ] || { echo "gtdbtk: QC filter produced no bin lists for {sample}" 1>&2; exit 1; }
+python "$wd/scripts/filter_bins_by_qc.py" \\
+    --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
+    --bins-dir "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned" \\
+    --bins-glob "MEGAHIT-SemiBin2-{sample}*[0-9].fa.gz" \\
+    --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
+    --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
+    --min-completeness {config.gtdbtk_min_completeness} \\
+    --max-contamination {config.gtdbtk_max_contamination} \\
+    --out-passed passed_chunks.txt \\
     --out-discarded discarded_chunks.txt
+[ -f passed_chunks.txt ] && [ -f discarded_chunks.txt ] || { echo "gtdbtk: QC filter produced no chunk lists for {sample}" 1>&2; exit 1; }
 cat discarded_bins.txt discarded_chunks.txt > discarded_all.txt
-cp discarded_all.txt intermediates/binning/gtdbtk/discarded/MEGAHIT-SemiBin2-{sample}.txt
-
-# find prints a RELATIVE path here (start point is relative), but gtdbtk runs
-# after `cd` into a scratch dir - an unprefixed path breaks the package check.
-export GTDBTK_DATA_PATH="$wd/$(find -L intermediates/gtdbtk_db -name metadata -type d -exec dirname {} \\; | head -1)"
+db_dir=$(find -L "$wd/intermediates/gtdbtk_db" -name metadata -type d -exec dirname {} \\; | sed -n '1p')
+[ -n "$db_dir" ] || { echo "gtdbtk: metadata directory not found under intermediates/gtdbtk_db" 1>&2; exit 1; }
+export GTDBTK_DATA_PATH="$db_dir"
+# upstream GTDBTK_CLASSIFYWF ext.args optional flags
+full_tree_flag=""
+if [ "{config.gtdbtk_use_full_tree}" = "true" ]; then
+    full_tree_flag="-f"
+fi
+place_species_flag=""
+if [ "{config.gtdbtk_place_species}" = "true" ]; then
+    place_species_flag="--place_species"
+fi
 classify_group() {
-    # $1 = passed list, $2 = source dir, $3 = gtdbtk prefix, $4 = scratch dir
-    mkdir -p "$4" && cd "$4"
-    mkdir -p bins_dir
-    while read -r b; do
-        [ -z "$b" ] && continue
-        ln -sf "$wd/$2/$b" bins_dir/$b
-    done < "$wd/$1"
-    mkdir pplacer_tmp
-    gtdbtk classify_wf \
-        --extension gz \
-        --min_perc_aa {config.gtdbtk_min_perc_aa} \
-        --min_af {config.gtdbtk_min_af} \
-        --pplacer_cpus {config.gtdbtk_pplacer_cpus} \
-        --genome_dir bins_dir \
-        --prefix "$3" \
-        --out_dir "$3" \
-        --cpus {threads} \
-        --scratch_dir pplacer_tmp
-    mv "$3/gtdbtk.log" "$3/$3.log"
-    mv "$3/gtdbtk.warnings.log" "$3/$3.warnings.log"
-    cp "$3"/classify/*.summary.tsv "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-SemiBin2-{sample}/"
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/SemiBin2/{sample}"
-    mv "$3" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/SemiBin2/{sample}/"
-    cd "$wd"
-    rm -rf "$4"
+    # $1 passed list, $2 source dir, $3 gtdbtk prefix, $4 staging dir
+    local passed="$1" src="$2" prefix="$3" stagedir="$4" b f n=0
+    rm -rf "$stagedir"
+    mkdir -p "$stagedir/bins_dir" "$stagedir/pplacer_tmp"
+    while IFS= read -r b || [ -n "$b" ]; do
+        [ -n "$b" ] || continue
+        ln -sf "$src/$b" "$stagedir/bins_dir/$b"
+    done < "$passed"
+    (
+        cd "$stagedir"
+        gtdbtk classify_wf \\
+            --extension gz \\
+            --min_perc_aa {config.gtdbtk_min_perc_aa} \\
+            --min_af {config.gtdbtk_min_af} \\
+            --pplacer_cpus {config.gtdbtk_pplacer_cpus} \\
+            $full_tree_flag \\
+            $place_species_flag \\
+            --genome_dir bins_dir \\
+            --prefix "$prefix" \\
+            --out_dir "$prefix" \\
+            --cpus {threads} \\
+            --scratch_dir pplacer_tmp
+    )
+    [ -d "$stagedir/$prefix" ] || { echo "gtdbtk: missing output dir $prefix" 1>&2; exit 1; }
+    [ -f "$stagedir/$prefix/gtdbtk.log" ] || { echo "gtdbtk: missing gtdbtk.log for $prefix" 1>&2; exit 1; }
+    mv "$stagedir/$prefix/gtdbtk.log" "$stagedir/$prefix/$prefix.log"
+    if [ -f "$stagedir/$prefix/gtdbtk.warnings.log" ]; then
+        mv "$stagedir/$prefix/gtdbtk.warnings.log" "$stagedir/$prefix/$prefix.warnings.log"
+    fi
+    for f in "$stagedir/$prefix"/classify/*.summary.tsv; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "gtdbtk: empty classification summary $f" 1>&2; exit 1; }
+        cp "$f" "$stage_summaries/"
+        n=$((n + 1))
+    done
+    [ "$n" -gt 0 ] || { echo "gtdbtk: no classification summary for $prefix" 1>&2; exit 1; }
 }
 if [ -s passed_bins.txt ]; then
-    classify_group passed_bins.txt "{config.out_dir}/GenomeBinning/SemiBin2/bins" "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}" .tmp/gtdbtk_bins_megahit_semibin2_{sample}
+    classify_group "$scratch/passed_bins.txt" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}" "$scratch/gbins"
 fi
 if [ -s passed_chunks.txt ]; then
-    classify_group passed_chunks.txt "{config.out_dir}/GenomeBinning/SemiBin2/unbinned" "MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}" .tmp/gtdbtk_chunks_megahit_semibin2_{sample}
+    classify_group "$scratch/passed_chunks.txt" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned" "MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}" "$scratch/gchunks"
+fi
+mv "$stage_summaries" "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-SemiBin2-{sample}"
+mv discarded_all.txt "$wd/intermediates/binning/gtdbtk/discarded/MEGAHIT-SemiBin2-{sample}.txt"
+if [ -d "$scratch/gbins/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}" ]; then
+    mv "$scratch/gbins/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/SemiBin2/{sample}/"
+fi
+if [ -d "$scratch/gchunks/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}" ]; then
+    mv "$scratch/gchunks/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}" "$wd/{config.out_dir}/Taxonomy/GTDB-Tk/MEGAHIT/SemiBin2/{sample}/"
 fi
 """
 
@@ -1315,24 +1795,54 @@ output = ["{config.out_dir}/Annotation/Prokka/SPAdes"]
 depends_on = ["metabat2_spades", "split_fasta_metabat2_spades"]
 description = "PROKKA annotation of the SPAdes MetaBAT2 bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/prokka_spades_metabat2_{sample} && cd .tmp/prokka_spades_metabat2_{sample}
-mkdir -p "$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
-for f in "$wd"/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}*.fa.gz \
-         "$wd"/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}*[0-9].fa.gz; do
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-spades-metabat2-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# upstream PROKKA ext.args optional flags
+prokka_args=""
+if [ "{config.prokka_with_compliance}" = "true" ]; then
+    prokka_args="--compliant"
+    if [ -n "{config.prokka_compliance_centre}" ]; then
+        prokka_args="$prokka_args --centre {config.prokka_compliance_centre}"
+    fi
+fi
+if [ "{config.prokka_fast_mode}" = "true" ]; then
+    prokka_args="$prokka_args --fast"
+fi
+bin_root="$wd/{config.out_dir}/GenomeBinning/MetaBAT2"
+out_root="$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
+mkdir -p "$out_root"
+# clear stale rule-scoped outputs for this assembler/binner/sample
+for f in "$out_root"/SPAdes-MetaBAT2-{sample}*; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+n_bins=0
+for f in "$bin_root"/bins/SPAdes-MetaBAT2-{sample}*.fa.gz \\
+         "$bin_root"/unbinned/SPAdes-MetaBAT2-{sample}*[0-9].fa.gz; do
     [ -e "$f" ] || continue
+    n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
     prefix=${prefix%.fa.gz}
     prefix=${prefix%.fasta.gz}
     prefix=${prefix%.fa}
     prefix=${prefix%.fasta}
     gunzip -c "$f" > "$prefix.fa"
-    prokka --metagenome --cpus {threads} --prefix "$prefix" "$prefix.fa"
-    mv $prefix/* "$wd/{config.out_dir}/Annotation/Prokka/SPAdes/"
-    rm -rf $prefix "$prefix.fa"
+    [ -s "$prefix.fa" ] || { echo "prokka: empty input $f for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
+    prokka --metagenome $prokka_args --cpus {threads} --prefix "$prefix" "$prefix.fa"
+    [ -d "$prefix" ] || { echo "prokka: missing output dir for $prefix" 1>&2; exit 1; }
+    [ -s "$prefix/$prefix.gff" ] || { echo "prokka: missing/empty GFF for $prefix" 1>&2; exit 1; }
+    rm -f "$prefix.fa"
 done
-cd "$wd"
-rm -rf .tmp/prokka_spades_metabat2_{sample}
+if [ "$n_bins" -gt 0 ]; then
+    for d in ./*/; do
+        [ -d "$d" ] || continue
+        mv "$d"* "$out_root/"
+    done
+else
+    echo "prokka: no bins matched for {sample} (SPAdes/MetaBAT2); emitting no annotation files" 1>&2
+fi
 """
 
 [rules.resources]
@@ -1354,24 +1864,54 @@ output = ["{config.out_dir}/Annotation/Prokka/SPAdes"]
 depends_on = ["maxbin2_spades", "split_fasta_maxbin2_spades"]
 description = "PROKKA annotation of the SPAdes MaxBin2 bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/prokka_spades_maxbin2_{sample} && cd .tmp/prokka_spades_maxbin2_{sample}
-mkdir -p "$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
-for f in "$wd"/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}*.fa.gz \
-         "$wd"/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}*[0-9].fa.gz; do
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-spades-maxbin2-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# upstream PROKKA ext.args optional flags
+prokka_args=""
+if [ "{config.prokka_with_compliance}" = "true" ]; then
+    prokka_args="--compliant"
+    if [ -n "{config.prokka_compliance_centre}" ]; then
+        prokka_args="$prokka_args --centre {config.prokka_compliance_centre}"
+    fi
+fi
+if [ "{config.prokka_fast_mode}" = "true" ]; then
+    prokka_args="$prokka_args --fast"
+fi
+bin_root="$wd/{config.out_dir}/GenomeBinning/MaxBin2"
+out_root="$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
+mkdir -p "$out_root"
+# clear stale rule-scoped outputs for this assembler/binner/sample
+for f in "$out_root"/SPAdes-MaxBin2-{sample}*; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+n_bins=0
+for f in "$bin_root"/bins/SPAdes-MaxBin2-{sample}*.fa.gz \\
+         "$bin_root"/unbinned/SPAdes-MaxBin2-{sample}*[0-9].fa.gz; do
     [ -e "$f" ] || continue
+    n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
     prefix=${prefix%.fa.gz}
     prefix=${prefix%.fasta.gz}
     prefix=${prefix%.fa}
     prefix=${prefix%.fasta}
     gunzip -c "$f" > "$prefix.fa"
-    prokka --metagenome --cpus {threads} --prefix "$prefix" "$prefix.fa"
-    mv $prefix/* "$wd/{config.out_dir}/Annotation/Prokka/SPAdes/"
-    rm -rf $prefix "$prefix.fa"
+    [ -s "$prefix.fa" ] || { echo "prokka: empty input $f for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
+    prokka --metagenome $prokka_args --cpus {threads} --prefix "$prefix" "$prefix.fa"
+    [ -d "$prefix" ] || { echo "prokka: missing output dir for $prefix" 1>&2; exit 1; }
+    [ -s "$prefix/$prefix.gff" ] || { echo "prokka: missing/empty GFF for $prefix" 1>&2; exit 1; }
+    rm -f "$prefix.fa"
 done
-cd "$wd"
-rm -rf .tmp/prokka_spades_maxbin2_{sample}
+if [ "$n_bins" -gt 0 ]; then
+    for d in ./*/; do
+        [ -d "$d" ] || continue
+        mv "$d"* "$out_root/"
+    done
+else
+    echo "prokka: no bins matched for {sample} (SPAdes/MaxBin2); emitting no annotation files" 1>&2
+fi
 """
 
 [rules.resources]
@@ -1393,24 +1933,54 @@ output = ["{config.out_dir}/Annotation/Prokka/SPAdes"]
 depends_on = ["concoct_extract_spades"]
 description = "PROKKA annotation of the SPAdes CONCOCT bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/prokka_spades_concoct_{sample} && cd .tmp/prokka_spades_concoct_{sample}
-mkdir -p "$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
-for f in "$wd"/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}*.fa.gz \
-         "$wd"/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}*[0-9].fa.gz; do
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-spades-concoct-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# upstream PROKKA ext.args optional flags
+prokka_args=""
+if [ "{config.prokka_with_compliance}" = "true" ]; then
+    prokka_args="--compliant"
+    if [ -n "{config.prokka_compliance_centre}" ]; then
+        prokka_args="$prokka_args --centre {config.prokka_compliance_centre}"
+    fi
+fi
+if [ "{config.prokka_fast_mode}" = "true" ]; then
+    prokka_args="$prokka_args --fast"
+fi
+bin_root="$wd/{config.out_dir}/GenomeBinning/CONCOCT"
+out_root="$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
+mkdir -p "$out_root"
+# clear stale rule-scoped outputs for this assembler/binner/sample
+for f in "$out_root"/SPAdes-CONCOCT-{sample}*; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+n_bins=0
+for f in "$bin_root"/bins/SPAdes-CONCOCT-{sample}*.fa.gz \\
+         "$bin_root"/unbinned/SPAdes-CONCOCT-{sample}*[0-9].fa.gz; do
     [ -e "$f" ] || continue
+    n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
     prefix=${prefix%.fa.gz}
     prefix=${prefix%.fasta.gz}
     prefix=${prefix%.fa}
     prefix=${prefix%.fasta}
     gunzip -c "$f" > "$prefix.fa"
-    prokka --metagenome --cpus {threads} --prefix "$prefix" "$prefix.fa"
-    mv $prefix/* "$wd/{config.out_dir}/Annotation/Prokka/SPAdes/"
-    rm -rf $prefix "$prefix.fa"
+    [ -s "$prefix.fa" ] || { echo "prokka: empty input $f for SPAdes-CONCOCT-{sample}" 1>&2; exit 1; }
+    prokka --metagenome $prokka_args --cpus {threads} --prefix "$prefix" "$prefix.fa"
+    [ -d "$prefix" ] || { echo "prokka: missing output dir for $prefix" 1>&2; exit 1; }
+    [ -s "$prefix/$prefix.gff" ] || { echo "prokka: missing/empty GFF for $prefix" 1>&2; exit 1; }
+    rm -f "$prefix.fa"
 done
-cd "$wd"
-rm -rf .tmp/prokka_spades_concoct_{sample}
+if [ "$n_bins" -gt 0 ]; then
+    for d in ./*/; do
+        [ -d "$d" ] || continue
+        mv "$d"* "$out_root/"
+    done
+else
+    echo "prokka: no bins matched for {sample} (SPAdes/CONCOCT); emitting no annotation files" 1>&2
+fi
 """
 
 [rules.resources]
@@ -1432,24 +2002,54 @@ output = ["{config.out_dir}/Annotation/Prokka/SPAdes"]
 depends_on = ["comebin_spades"]
 description = "PROKKA annotation of the SPAdes COMEBin bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/prokka_spades_comebin_{sample} && cd .tmp/prokka_spades_comebin_{sample}
-mkdir -p "$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
-for f in "$wd"/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}*.fa.gz \
-         "$wd"/{config.out_dir}/GenomeBinning/COMEBin/unbinned/SPAdes-COMEBin-{sample}*[0-9].fa.gz; do
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-spades-comebin-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# upstream PROKKA ext.args optional flags
+prokka_args=""
+if [ "{config.prokka_with_compliance}" = "true" ]; then
+    prokka_args="--compliant"
+    if [ -n "{config.prokka_compliance_centre}" ]; then
+        prokka_args="$prokka_args --centre {config.prokka_compliance_centre}"
+    fi
+fi
+if [ "{config.prokka_fast_mode}" = "true" ]; then
+    prokka_args="$prokka_args --fast"
+fi
+bin_root="$wd/{config.out_dir}/GenomeBinning/COMEBin"
+out_root="$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
+mkdir -p "$out_root"
+# clear stale rule-scoped outputs for this assembler/binner/sample
+for f in "$out_root"/SPAdes-COMEBin-{sample}*; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+n_bins=0
+for f in "$bin_root"/bins/SPAdes-COMEBin-{sample}*.fa.gz \\
+         "$bin_root"/unbinned/SPAdes-COMEBin-{sample}*[0-9].fa.gz; do
     [ -e "$f" ] || continue
+    n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
     prefix=${prefix%.fa.gz}
     prefix=${prefix%.fasta.gz}
     prefix=${prefix%.fa}
     prefix=${prefix%.fasta}
     gunzip -c "$f" > "$prefix.fa"
-    prokka --metagenome --cpus {threads} --prefix "$prefix" "$prefix.fa"
-    mv $prefix/* "$wd/{config.out_dir}/Annotation/Prokka/SPAdes/"
-    rm -rf $prefix "$prefix.fa"
+    [ -s "$prefix.fa" ] || { echo "prokka: empty input $f for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
+    prokka --metagenome $prokka_args --cpus {threads} --prefix "$prefix" "$prefix.fa"
+    [ -d "$prefix" ] || { echo "prokka: missing output dir for $prefix" 1>&2; exit 1; }
+    [ -s "$prefix/$prefix.gff" ] || { echo "prokka: missing/empty GFF for $prefix" 1>&2; exit 1; }
+    rm -f "$prefix.fa"
 done
-cd "$wd"
-rm -rf .tmp/prokka_spades_comebin_{sample}
+if [ "$n_bins" -gt 0 ]; then
+    for d in ./*/; do
+        [ -d "$d" ] || continue
+        mv "$d"* "$out_root/"
+    done
+else
+    echo "prokka: no bins matched for {sample} (SPAdes/COMEBin); emitting no annotation files" 1>&2
+fi
 """
 
 [rules.resources]
@@ -1471,24 +2071,54 @@ output = ["{config.out_dir}/Annotation/Prokka/SPAdes"]
 depends_on = ["metabinner_bins_spades", "split_fasta_metabinner_spades"]
 description = "PROKKA annotation of the SPAdes MetaBinner bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/prokka_spades_metabinner_{sample} && cd .tmp/prokka_spades_metabinner_{sample}
-mkdir -p "$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
-for f in "$wd"/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}*.fa.gz \
-         "$wd"/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}*[0-9].fa.gz; do
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-spades-metabinner-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# upstream PROKKA ext.args optional flags
+prokka_args=""
+if [ "{config.prokka_with_compliance}" = "true" ]; then
+    prokka_args="--compliant"
+    if [ -n "{config.prokka_compliance_centre}" ]; then
+        prokka_args="$prokka_args --centre {config.prokka_compliance_centre}"
+    fi
+fi
+if [ "{config.prokka_fast_mode}" = "true" ]; then
+    prokka_args="$prokka_args --fast"
+fi
+bin_root="$wd/{config.out_dir}/GenomeBinning/MetaBinner"
+out_root="$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
+mkdir -p "$out_root"
+# clear stale rule-scoped outputs for this assembler/binner/sample
+for f in "$out_root"/SPAdes-MetaBinner-{sample}*; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+n_bins=0
+for f in "$bin_root"/bins/SPAdes-MetaBinner-{sample}*.fa.gz \\
+         "$bin_root"/unbinned/SPAdes-MetaBinner-{sample}*[0-9].fa.gz; do
     [ -e "$f" ] || continue
+    n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
     prefix=${prefix%.fa.gz}
     prefix=${prefix%.fasta.gz}
     prefix=${prefix%.fa}
     prefix=${prefix%.fasta}
     gunzip -c "$f" > "$prefix.fa"
-    prokka --metagenome --cpus {threads} --prefix "$prefix" "$prefix.fa"
-    mv $prefix/* "$wd/{config.out_dir}/Annotation/Prokka/SPAdes/"
-    rm -rf $prefix "$prefix.fa"
+    [ -s "$prefix.fa" ] || { echo "prokka: empty input $f for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+    prokka --metagenome $prokka_args --cpus {threads} --prefix "$prefix" "$prefix.fa"
+    [ -d "$prefix" ] || { echo "prokka: missing output dir for $prefix" 1>&2; exit 1; }
+    [ -s "$prefix/$prefix.gff" ] || { echo "prokka: missing/empty GFF for $prefix" 1>&2; exit 1; }
+    rm -f "$prefix.fa"
 done
-cd "$wd"
-rm -rf .tmp/prokka_spades_metabinner_{sample}
+if [ "$n_bins" -gt 0 ]; then
+    for d in ./*/; do
+        [ -d "$d" ] || continue
+        mv "$d"* "$out_root/"
+    done
+else
+    echo "prokka: no bins matched for {sample} (SPAdes/MetaBinner); emitting no annotation files" 1>&2
+fi
 """
 
 [rules.resources]
@@ -1510,24 +2140,54 @@ output = ["{config.out_dir}/Annotation/Prokka/SPAdes"]
 depends_on = ["semibin_spades"]
 description = "PROKKA annotation of the SPAdes SemiBin2 bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/prokka_spades_semibin2_{sample} && cd .tmp/prokka_spades_semibin2_{sample}
-mkdir -p "$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
-for f in "$wd"/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}*.fa.gz \
-         "$wd"/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}*[0-9].fa.gz; do
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-spades-semibin2-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# upstream PROKKA ext.args optional flags
+prokka_args=""
+if [ "{config.prokka_with_compliance}" = "true" ]; then
+    prokka_args="--compliant"
+    if [ -n "{config.prokka_compliance_centre}" ]; then
+        prokka_args="$prokka_args --centre {config.prokka_compliance_centre}"
+    fi
+fi
+if [ "{config.prokka_fast_mode}" = "true" ]; then
+    prokka_args="$prokka_args --fast"
+fi
+bin_root="$wd/{config.out_dir}/GenomeBinning/SemiBin2"
+out_root="$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
+mkdir -p "$out_root"
+# clear stale rule-scoped outputs for this assembler/binner/sample
+for f in "$out_root"/SPAdes-SemiBin2-{sample}*; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+n_bins=0
+for f in "$bin_root"/bins/SPAdes-SemiBin2-{sample}*.fa.gz \\
+         "$bin_root"/unbinned/SPAdes-SemiBin2-{sample}*[0-9].fa.gz; do
     [ -e "$f" ] || continue
+    n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
     prefix=${prefix%.fa.gz}
     prefix=${prefix%.fasta.gz}
     prefix=${prefix%.fa}
     prefix=${prefix%.fasta}
     gunzip -c "$f" > "$prefix.fa"
-    prokka --metagenome --cpus {threads} --prefix "$prefix" "$prefix.fa"
-    mv $prefix/* "$wd/{config.out_dir}/Annotation/Prokka/SPAdes/"
-    rm -rf $prefix "$prefix.fa"
+    [ -s "$prefix.fa" ] || { echo "prokka: empty input $f for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
+    prokka --metagenome $prokka_args --cpus {threads} --prefix "$prefix" "$prefix.fa"
+    [ -d "$prefix" ] || { echo "prokka: missing output dir for $prefix" 1>&2; exit 1; }
+    [ -s "$prefix/$prefix.gff" ] || { echo "prokka: missing/empty GFF for $prefix" 1>&2; exit 1; }
+    rm -f "$prefix.fa"
 done
-cd "$wd"
-rm -rf .tmp/prokka_spades_semibin2_{sample}
+if [ "$n_bins" -gt 0 ]; then
+    for d in ./*/; do
+        [ -d "$d" ] || continue
+        mv "$d"* "$out_root/"
+    done
+else
+    echo "prokka: no bins matched for {sample} (SPAdes/SemiBin2); emitting no annotation files" 1>&2
+fi
 """
 
 [rules.resources]
@@ -1548,24 +2208,54 @@ output = ["{config.out_dir}/Annotation/Prokka/MEGAHIT"]
 depends_on = ["metabat2_megahit", "split_fasta_metabat2_megahit"]
 description = "PROKKA annotation of the MEGAHIT MetaBAT2 bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/prokka_megahit_metabat2_{sample} && cd .tmp/prokka_megahit_metabat2_{sample}
-mkdir -p "$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
-for f in "$wd"/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}*.fa.gz \
-         "$wd"/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}*[0-9].fa.gz; do
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-megahit-metabat2-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# upstream PROKKA ext.args optional flags
+prokka_args=""
+if [ "{config.prokka_with_compliance}" = "true" ]; then
+    prokka_args="--compliant"
+    if [ -n "{config.prokka_compliance_centre}" ]; then
+        prokka_args="$prokka_args --centre {config.prokka_compliance_centre}"
+    fi
+fi
+if [ "{config.prokka_fast_mode}" = "true" ]; then
+    prokka_args="$prokka_args --fast"
+fi
+bin_root="$wd/{config.out_dir}/GenomeBinning/MetaBAT2"
+out_root="$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
+mkdir -p "$out_root"
+# clear stale rule-scoped outputs for this assembler/binner/sample
+for f in "$out_root"/MEGAHIT-MetaBAT2-{sample}*; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+n_bins=0
+for f in "$bin_root"/bins/MEGAHIT-MetaBAT2-{sample}*.fa.gz \\
+         "$bin_root"/unbinned/MEGAHIT-MetaBAT2-{sample}*[0-9].fa.gz; do
     [ -e "$f" ] || continue
+    n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
     prefix=${prefix%.fa.gz}
     prefix=${prefix%.fasta.gz}
     prefix=${prefix%.fa}
     prefix=${prefix%.fasta}
     gunzip -c "$f" > "$prefix.fa"
-    prokka --metagenome --cpus {threads} --prefix "$prefix" "$prefix.fa"
-    mv $prefix/* "$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT/"
-    rm -rf $prefix "$prefix.fa"
+    [ -s "$prefix.fa" ] || { echo "prokka: empty input $f for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
+    prokka --metagenome $prokka_args --cpus {threads} --prefix "$prefix" "$prefix.fa"
+    [ -d "$prefix" ] || { echo "prokka: missing output dir for $prefix" 1>&2; exit 1; }
+    [ -s "$prefix/$prefix.gff" ] || { echo "prokka: missing/empty GFF for $prefix" 1>&2; exit 1; }
+    rm -f "$prefix.fa"
 done
-cd "$wd"
-rm -rf .tmp/prokka_megahit_metabat2_{sample}
+if [ "$n_bins" -gt 0 ]; then
+    for d in ./*/; do
+        [ -d "$d" ] || continue
+        mv "$d"* "$out_root/"
+    done
+else
+    echo "prokka: no bins matched for {sample} (MEGAHIT/MetaBAT2); emitting no annotation files" 1>&2
+fi
 """
 
 [rules.resources]
@@ -1586,24 +2276,54 @@ output = ["{config.out_dir}/Annotation/Prokka/MEGAHIT"]
 depends_on = ["maxbin2_megahit", "split_fasta_maxbin2_megahit"]
 description = "PROKKA annotation of the MEGAHIT MaxBin2 bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/prokka_megahit_maxbin2_{sample} && cd .tmp/prokka_megahit_maxbin2_{sample}
-mkdir -p "$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
-for f in "$wd"/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}*.fa.gz \
-         "$wd"/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}*[0-9].fa.gz; do
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-megahit-maxbin2-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# upstream PROKKA ext.args optional flags
+prokka_args=""
+if [ "{config.prokka_with_compliance}" = "true" ]; then
+    prokka_args="--compliant"
+    if [ -n "{config.prokka_compliance_centre}" ]; then
+        prokka_args="$prokka_args --centre {config.prokka_compliance_centre}"
+    fi
+fi
+if [ "{config.prokka_fast_mode}" = "true" ]; then
+    prokka_args="$prokka_args --fast"
+fi
+bin_root="$wd/{config.out_dir}/GenomeBinning/MaxBin2"
+out_root="$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
+mkdir -p "$out_root"
+# clear stale rule-scoped outputs for this assembler/binner/sample
+for f in "$out_root"/MEGAHIT-MaxBin2-{sample}*; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+n_bins=0
+for f in "$bin_root"/bins/MEGAHIT-MaxBin2-{sample}*.fa.gz \\
+         "$bin_root"/unbinned/MEGAHIT-MaxBin2-{sample}*[0-9].fa.gz; do
     [ -e "$f" ] || continue
+    n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
     prefix=${prefix%.fa.gz}
     prefix=${prefix%.fasta.gz}
     prefix=${prefix%.fa}
     prefix=${prefix%.fasta}
     gunzip -c "$f" > "$prefix.fa"
-    prokka --metagenome --cpus {threads} --prefix "$prefix" "$prefix.fa"
-    mv $prefix/* "$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT/"
-    rm -rf $prefix "$prefix.fa"
+    [ -s "$prefix.fa" ] || { echo "prokka: empty input $f for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
+    prokka --metagenome $prokka_args --cpus {threads} --prefix "$prefix" "$prefix.fa"
+    [ -d "$prefix" ] || { echo "prokka: missing output dir for $prefix" 1>&2; exit 1; }
+    [ -s "$prefix/$prefix.gff" ] || { echo "prokka: missing/empty GFF for $prefix" 1>&2; exit 1; }
+    rm -f "$prefix.fa"
 done
-cd "$wd"
-rm -rf .tmp/prokka_megahit_maxbin2_{sample}
+if [ "$n_bins" -gt 0 ]; then
+    for d in ./*/; do
+        [ -d "$d" ] || continue
+        mv "$d"* "$out_root/"
+    done
+else
+    echo "prokka: no bins matched for {sample} (MEGAHIT/MaxBin2); emitting no annotation files" 1>&2
+fi
 """
 
 [rules.resources]
@@ -1624,24 +2344,54 @@ output = ["{config.out_dir}/Annotation/Prokka/MEGAHIT"]
 depends_on = ["concoct_extract_megahit"]
 description = "PROKKA annotation of the MEGAHIT CONCOCT bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/prokka_megahit_concoct_{sample} && cd .tmp/prokka_megahit_concoct_{sample}
-mkdir -p "$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
-for f in "$wd"/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}*.fa.gz \
-         "$wd"/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}*[0-9].fa.gz; do
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-megahit-concoct-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# upstream PROKKA ext.args optional flags
+prokka_args=""
+if [ "{config.prokka_with_compliance}" = "true" ]; then
+    prokka_args="--compliant"
+    if [ -n "{config.prokka_compliance_centre}" ]; then
+        prokka_args="$prokka_args --centre {config.prokka_compliance_centre}"
+    fi
+fi
+if [ "{config.prokka_fast_mode}" = "true" ]; then
+    prokka_args="$prokka_args --fast"
+fi
+bin_root="$wd/{config.out_dir}/GenomeBinning/CONCOCT"
+out_root="$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
+mkdir -p "$out_root"
+# clear stale rule-scoped outputs for this assembler/binner/sample
+for f in "$out_root"/MEGAHIT-CONCOCT-{sample}*; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+n_bins=0
+for f in "$bin_root"/bins/MEGAHIT-CONCOCT-{sample}*.fa.gz \\
+         "$bin_root"/unbinned/MEGAHIT-CONCOCT-{sample}*[0-9].fa.gz; do
     [ -e "$f" ] || continue
+    n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
     prefix=${prefix%.fa.gz}
     prefix=${prefix%.fasta.gz}
     prefix=${prefix%.fa}
     prefix=${prefix%.fasta}
     gunzip -c "$f" > "$prefix.fa"
-    prokka --metagenome --cpus {threads} --prefix "$prefix" "$prefix.fa"
-    mv $prefix/* "$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT/"
-    rm -rf $prefix "$prefix.fa"
+    [ -s "$prefix.fa" ] || { echo "prokka: empty input $f for MEGAHIT-CONCOCT-{sample}" 1>&2; exit 1; }
+    prokka --metagenome $prokka_args --cpus {threads} --prefix "$prefix" "$prefix.fa"
+    [ -d "$prefix" ] || { echo "prokka: missing output dir for $prefix" 1>&2; exit 1; }
+    [ -s "$prefix/$prefix.gff" ] || { echo "prokka: missing/empty GFF for $prefix" 1>&2; exit 1; }
+    rm -f "$prefix.fa"
 done
-cd "$wd"
-rm -rf .tmp/prokka_megahit_concoct_{sample}
+if [ "$n_bins" -gt 0 ]; then
+    for d in ./*/; do
+        [ -d "$d" ] || continue
+        mv "$d"* "$out_root/"
+    done
+else
+    echo "prokka: no bins matched for {sample} (MEGAHIT/CONCOCT); emitting no annotation files" 1>&2
+fi
 """
 
 [rules.resources]
@@ -1662,24 +2412,54 @@ output = ["{config.out_dir}/Annotation/Prokka/MEGAHIT"]
 depends_on = ["comebin_megahit"]
 description = "PROKKA annotation of the MEGAHIT COMEBin bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/prokka_megahit_comebin_{sample} && cd .tmp/prokka_megahit_comebin_{sample}
-mkdir -p "$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
-for f in "$wd"/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}*.fa.gz \
-         "$wd"/{config.out_dir}/GenomeBinning/COMEBin/unbinned/MEGAHIT-COMEBin-{sample}*[0-9].fa.gz; do
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-megahit-comebin-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# upstream PROKKA ext.args optional flags
+prokka_args=""
+if [ "{config.prokka_with_compliance}" = "true" ]; then
+    prokka_args="--compliant"
+    if [ -n "{config.prokka_compliance_centre}" ]; then
+        prokka_args="$prokka_args --centre {config.prokka_compliance_centre}"
+    fi
+fi
+if [ "{config.prokka_fast_mode}" = "true" ]; then
+    prokka_args="$prokka_args --fast"
+fi
+bin_root="$wd/{config.out_dir}/GenomeBinning/COMEBin"
+out_root="$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
+mkdir -p "$out_root"
+# clear stale rule-scoped outputs for this assembler/binner/sample
+for f in "$out_root"/MEGAHIT-COMEBin-{sample}*; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+n_bins=0
+for f in "$bin_root"/bins/MEGAHIT-COMEBin-{sample}*.fa.gz \\
+         "$bin_root"/unbinned/MEGAHIT-COMEBin-{sample}*[0-9].fa.gz; do
     [ -e "$f" ] || continue
+    n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
     prefix=${prefix%.fa.gz}
     prefix=${prefix%.fasta.gz}
     prefix=${prefix%.fa}
     prefix=${prefix%.fasta}
     gunzip -c "$f" > "$prefix.fa"
-    prokka --metagenome --cpus {threads} --prefix "$prefix" "$prefix.fa"
-    mv $prefix/* "$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT/"
-    rm -rf $prefix "$prefix.fa"
+    [ -s "$prefix.fa" ] || { echo "prokka: empty input $f for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
+    prokka --metagenome $prokka_args --cpus {threads} --prefix "$prefix" "$prefix.fa"
+    [ -d "$prefix" ] || { echo "prokka: missing output dir for $prefix" 1>&2; exit 1; }
+    [ -s "$prefix/$prefix.gff" ] || { echo "prokka: missing/empty GFF for $prefix" 1>&2; exit 1; }
+    rm -f "$prefix.fa"
 done
-cd "$wd"
-rm -rf .tmp/prokka_megahit_comebin_{sample}
+if [ "$n_bins" -gt 0 ]; then
+    for d in ./*/; do
+        [ -d "$d" ] || continue
+        mv "$d"* "$out_root/"
+    done
+else
+    echo "prokka: no bins matched for {sample} (MEGAHIT/COMEBin); emitting no annotation files" 1>&2
+fi
 """
 
 [rules.resources]
@@ -1700,24 +2480,54 @@ output = ["{config.out_dir}/Annotation/Prokka/MEGAHIT"]
 depends_on = ["metabinner_bins_megahit", "split_fasta_metabinner_megahit"]
 description = "PROKKA annotation of the MEGAHIT MetaBinner bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/prokka_megahit_metabinner_{sample} && cd .tmp/prokka_megahit_metabinner_{sample}
-mkdir -p "$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
-for f in "$wd"/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}*.fa.gz \
-         "$wd"/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}*[0-9].fa.gz; do
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-megahit-metabinner-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# upstream PROKKA ext.args optional flags
+prokka_args=""
+if [ "{config.prokka_with_compliance}" = "true" ]; then
+    prokka_args="--compliant"
+    if [ -n "{config.prokka_compliance_centre}" ]; then
+        prokka_args="$prokka_args --centre {config.prokka_compliance_centre}"
+    fi
+fi
+if [ "{config.prokka_fast_mode}" = "true" ]; then
+    prokka_args="$prokka_args --fast"
+fi
+bin_root="$wd/{config.out_dir}/GenomeBinning/MetaBinner"
+out_root="$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
+mkdir -p "$out_root"
+# clear stale rule-scoped outputs for this assembler/binner/sample
+for f in "$out_root"/MEGAHIT-MetaBinner-{sample}*; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+n_bins=0
+for f in "$bin_root"/bins/MEGAHIT-MetaBinner-{sample}*.fa.gz \\
+         "$bin_root"/unbinned/MEGAHIT-MetaBinner-{sample}*[0-9].fa.gz; do
     [ -e "$f" ] || continue
+    n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
     prefix=${prefix%.fa.gz}
     prefix=${prefix%.fasta.gz}
     prefix=${prefix%.fa}
     prefix=${prefix%.fasta}
     gunzip -c "$f" > "$prefix.fa"
-    prokka --metagenome --cpus {threads} --prefix "$prefix" "$prefix.fa"
-    mv $prefix/* "$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT/"
-    rm -rf $prefix "$prefix.fa"
+    [ -s "$prefix.fa" ] || { echo "prokka: empty input $f for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+    prokka --metagenome $prokka_args --cpus {threads} --prefix "$prefix" "$prefix.fa"
+    [ -d "$prefix" ] || { echo "prokka: missing output dir for $prefix" 1>&2; exit 1; }
+    [ -s "$prefix/$prefix.gff" ] || { echo "prokka: missing/empty GFF for $prefix" 1>&2; exit 1; }
+    rm -f "$prefix.fa"
 done
-cd "$wd"
-rm -rf .tmp/prokka_megahit_metabinner_{sample}
+if [ "$n_bins" -gt 0 ]; then
+    for d in ./*/; do
+        [ -d "$d" ] || continue
+        mv "$d"* "$out_root/"
+    done
+else
+    echo "prokka: no bins matched for {sample} (MEGAHIT/MetaBinner); emitting no annotation files" 1>&2
+fi
 """
 
 [rules.resources]
@@ -1738,24 +2548,54 @@ output = ["{config.out_dir}/Annotation/Prokka/MEGAHIT"]
 depends_on = ["semibin_megahit"]
 description = "PROKKA annotation of the MEGAHIT SemiBin2 bins and chunks (upstream PROKKA, one process per bin)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/prokka_megahit_semibin2_{sample} && cd .tmp/prokka_megahit_semibin2_{sample}
-mkdir -p "$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
-for f in "$wd"/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}*.fa.gz \
-         "$wd"/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}*[0-9].fa.gz; do
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-megahit-semibin2-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# upstream PROKKA ext.args optional flags
+prokka_args=""
+if [ "{config.prokka_with_compliance}" = "true" ]; then
+    prokka_args="--compliant"
+    if [ -n "{config.prokka_compliance_centre}" ]; then
+        prokka_args="$prokka_args --centre {config.prokka_compliance_centre}"
+    fi
+fi
+if [ "{config.prokka_fast_mode}" = "true" ]; then
+    prokka_args="$prokka_args --fast"
+fi
+bin_root="$wd/{config.out_dir}/GenomeBinning/SemiBin2"
+out_root="$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
+mkdir -p "$out_root"
+# clear stale rule-scoped outputs for this assembler/binner/sample
+for f in "$out_root"/MEGAHIT-SemiBin2-{sample}*; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+n_bins=0
+for f in "$bin_root"/bins/MEGAHIT-SemiBin2-{sample}*.fa.gz \\
+         "$bin_root"/unbinned/MEGAHIT-SemiBin2-{sample}*[0-9].fa.gz; do
     [ -e "$f" ] || continue
+    n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
     prefix=${prefix%.fa.gz}
     prefix=${prefix%.fasta.gz}
     prefix=${prefix%.fa}
     prefix=${prefix%.fasta}
     gunzip -c "$f" > "$prefix.fa"
-    prokka --metagenome --cpus {threads} --prefix "$prefix" "$prefix.fa"
-    mv $prefix/* "$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT/"
-    rm -rf $prefix "$prefix.fa"
+    [ -s "$prefix.fa" ] || { echo "prokka: empty input $f for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
+    prokka --metagenome $prokka_args --cpus {threads} --prefix "$prefix" "$prefix.fa"
+    [ -d "$prefix" ] || { echo "prokka: missing output dir for $prefix" 1>&2; exit 1; }
+    [ -s "$prefix/$prefix.gff" ] || { echo "prokka: missing/empty GFF for $prefix" 1>&2; exit 1; }
+    rm -f "$prefix.fa"
 done
-cd "$wd"
-rm -rf .tmp/prokka_megahit_semibin2_{sample}
+if [ "$n_bins" -gt 0 ]; then
+    for d in ./*/; do
+        [ -d "$d" ] || continue
+        mv "$d"* "$out_root/"
+    done
+else
+    echo "prokka: no bins matched for {sample} (MEGAHIT/SemiBin2); emitting no annotation files" 1>&2
+fi
 """
 
 [rules.resources]

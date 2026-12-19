@@ -46,10 +46,10 @@ Tool versions and resource requests (cpu/memory/time per process label) match th
 
 ### 1. Install oxo-flow
 
-This workflow requires **oxo-flow >= 0.17.0**. The release binary is recommended:
+This workflow requires **oxo-flow >= 0.17.0**; CI pins **v0.36.1**. The release binary is recommended:
 
 ```bash
-curl -fL -o oxo-flow.tar.gz https://github.com/Traitome/oxo-flow/releases/latest/download/oxo-flow-latest-x86_64-unknown-linux-gnu.tar.gz
+curl -fL -o oxo-flow.tar.gz https://github.com/Traitome/oxo-flow/releases/download/v0.36.1/oxo-flow-v0.36.1-x86_64-unknown-linux-gnu.tar.gz
 tar xzf oxo-flow.tar.gz && sudo mv oxo-flow /usr/local/bin/
 ```
 
@@ -77,7 +77,7 @@ Derived from the workflow's own inputs and `[rules.resources]`:
   - A GTDB-Tk reference database for the classification step: oxo-flow cannot download it mid-run, so you must download the release tarball (`gtdbtk_data.tar.gz`, ~100 GB) or unpack it to a directory and set `config.gtdb_db` (see [Usage](#usage)).
   - The phiX reference is already bundled in the repo (`assets/data/GCA_002596845.1_ASM259684v1_genomic.fna.gz`, the upstream default) — no download needed.
 - **Compute:** per-rule requests go up to 12 CPUs and 140 GB RAM — SPAdes requests 10 CPUs / 72 GB / 24 h, GTDB-Tk classifywf 2 CPUs / 140 GB / 12 h (defaults are 1 thread / 6 GB). A large-memory machine or cluster is expected for real datasets; the resource pool queues rules so the sum of parallel rules can exceed your machine.
-- **Tools:** delivered as **conda environments with pinned versions** — one `envs/*.yaml` per tool, pinning the exact package versions of the upstream nf-core module environments. You need conda (or mamba) installed; there is no container layer, so Docker/Singularity are not used.
+- **Tools:** delivered as **conda environments with pinned versions** — one `envs/*.yaml` per tool, pinning the exact package versions of the upstream nf-core module environments. You need conda (or mamba) installed; there is no container layer, so Docker/Singularity are not used. `test/env_pin_audit.py` enforces exact direct pins and rejects container/pip/VCS directives (the only documented exception is the source-build toolchain in `envs/ale.yaml`).
 - **CheckM data (first metabinner env creation):** the `metabinner` environment's checkm-genome package downloads the CheckM reference data (~1.1 GB, `data.ace.uq.edu.au`, sha256 `971ec469…`) when the env is first created — upstream bakes this into its containers at build time. If that host is slow for you, download `checkm_data_2015_01_16.tar.gz` yourself and re-create the env with `CHECKM_DATA_PATH=/path/to/checkm_data_2015_01_16.tar.gz` exported — checkm-genome's installer then copies the local file instead of downloading. The `--run_checkm` branch uses the same reference data via `envs/checkm.yaml` (same checkm-genome pin as the upstream module); point `config.checkm_db` at the local unpacked `checkm_data_2015_01_16` directory to skip the first-use download.
 - **Optional references (only when the matching branch is enabled):** a host genome FASTA for `config.host_fasta` (host read removal); a prebuilt bowtie2 index for `config.host_fasta_bowtie2index` (skips the build rule); Tiara downloads its model on first use of the `--bin_domain_classification` branch.
 - **Optional reference databases (per gated branch, all user-provided — the engine cannot download mid-run):** the CheckM2 database for `config.run_checkm2` (`checkm2 database --download`, ~10 GB .dmnd; the v4 database is md5-verified live); the GUNC reference database for `config.run_gunc` (`gunc download_db`, ~21 GB); the CAT-nr database for `config.cat_db` (`CAT_pack download` + `CAT_pack prepare`, ~35 GB, or the prepared archive/unpacked directory itself — the branch discovers the `db/` and `tax/` directories inside it); the geNomad database for `config.run_virus_identification` (`genomad download-database`, ~10 GB); the MMseqs database for `config.metaeuk_mmseqs_db` (`mmseqs databases` output, archive or unpacked directory) and/or a FASTA/HH-suite database path for `config.metaeuk_db` (MetaEuk branch). Each gated branch fails fast with a clear message when its database is not configured.
@@ -90,6 +90,8 @@ oxo-flow run main.oxoflow
 ```
 
 Samples are discovered from `config.input_dir` (default `test/fixtures/raw`) as `{sample}_R1.fastq.gz` / `{sample}_R2.fastq.gz`. The cohort (default `S1 S2`) controls which assemblies each sample is aligned against, exactly like the upstream `binning_map_mode = 'group'`.
+
+**Default paired-end cohort constraint:** the default-mode alignment rules declare the shipped cohort's per-assembly BAM outputs explicitly (`-S1.bam`/`-S2.bam`), so `config.cohort_samples` is constrained to `"S1 S2"` in default mode by the fail-fast `cohort_samples_guard` rule. Any other cohort shape/layout must use `reads_sheet` mode (see below), whose alignment rules loop over the configured cohort dynamically. This limitation is validated by dry-run and executed stub tests.
 
 ### Mixed-layout samplesheet (reads_sheet)
 
@@ -124,7 +126,7 @@ and set `gtdb_db = "gtdbtk_data.tar.gz"`, or unpack it and pass the directory. B
 
 ### Configuration
 
-All upstream `params` with their default values are exposed in the `[config]` section of [main.oxoflow](main.oxoflow): QC thresholds (`reads_minlength`, `fastp_qualified_quality`, ...), binning parameters (`bin_min_size`, `min_length_unbinned_contigs`, `max_unbinned_contigs`, CONCOCT chunk size/overlap, MetaBinner scale, SemiBin2 RNG seed/environment, MetaBAT2 RNG seed), GTDB-Tk thresholds (`gtdbtk_min_completeness`, `gtdbtk_max_contamination`, `gtdbtk_min_perc_aa`, `gtdbtk_min_af`, `gtdbtk_pplacer_cpus`) and the cohort. Unsupported upstream parameters are omitted (see the fidelity table).
+All upstream `params` with their default values are exposed in the `[config]` section of [main.oxoflow](main.oxoflow): QC thresholds (`reads_minlength`, `fastp_qualified_quality`, ...), binning parameters (`bin_min_size`, `min_length_unbinned_contigs`, `max_unbinned_contigs`, CONCOCT chunk size/overlap/`bin_concoct_donotconcatlast`, MetaBinner scale, SemiBin2 RNG seed/environment, MetaBAT2 RNG seed, `shortread_percentidentity`), GTDB-Tk thresholds/flags (`gtdbtk_min_completeness`, `gtdbtk_max_contamination`, `gtdbtk_min_perc_aa`, `gtdbtk_min_af`, `gtdbtk_pplacer_cpus`, `gtdbtk_use_full_tree`, `gtdbtk_place_species`), PROKKA options (`prokka_with_compliance`, `prokka_compliance_centre`, `prokka_fast_mode`) and the cohort. Unsupported upstream parameters are omitted (see the fidelity table).
 
 Override any config value on the command line with `KEY=VALUE` arguments (`oxo-flow run main.oxoflow clip_tool=trimmomatic`). The optional branches are switched on the same way: `host_fasta=path/to/host.fna`, `bbnorm=true`, `refine_bins_dastool=true`, `run_checkm=true`, `run_checkm2=true`, `run_gunc=true`, `bin_domain_classification=true`, `clip_tool=adapterremoval|trimmomatic`, `cat_db=path/to/cat_db.tar.gz`, `run_virus_identification=true` (each with its database, see [Requirements](#3-requirements)).
 
@@ -154,21 +156,26 @@ Override any config value on the command line with `KEY=VALUE` arguments (`oxo-f
 
 | Upstream | Port | Notes |
 |----------|------|-------|
-| Process-per-(assembler, binner) with `meta` tuples | One rule per (assembler, binner, ...) combination, names hard-coded | oxo-flow has no assembler/binner wildcard; `04_binning` has 50 rules, `05_binqc` 105, `06_taxonomy` 29, `07_refinement` 28, `08_domain` 39 (251 rules total) |
-| Nextflow task workdir per process | Shared workflow dir + per-rule `.tmp/` scratch dirs | Tools that write generic-named files (spades, megahit, busco, quast, prokka, gtdbtk) run inside a scratch subdir and move outputs out |
-| bash task scripts | `sh -c` executor | Process substitution (`2> >(tee ...)` in fastp) replaced with a plain redirect; brace expansion (`short_summary.*.{txt,json}`) split into two `mv` commands |
+| Process-per-(assembler, binner) with `meta` tuples | One rule per (assembler, binner, ...) combination, names hard-coded | oxo-flow has no assembler/binner wildcard; `04_binning` has 50 rules, `05_binqc` 105, `06_taxonomy` 29, `07_refinement` 28, `08_domain` 39 (371 rules total; 134 in the default plan) |
+| Nextflow task workdir per process | Shared workflow dir + per-rule scratch dirs | Hardened rules (binning tools, alignment, Prodigal, 05_binqc QC, depths, CONCOCT cutup) use `mktemp -d "${TMPDIR:-/tmp}/..."` + `EXIT` trap and stage outputs before all-or-nothing publish; tools that write generic-named files (spades, megahit, prokka, gtdbtk) run in named `.tmp/` scratch subdirs |
+| bash task scripts | `bash -c` executor (`sh -c` fallback) | Rule shells can use `set -euo pipefail`; process substitution (`2> >(tee ...)` in fastp) replaced with a plain redirect; brace expansion (`short_summary.*.{txt,json}`) split into two `mv` commands |
 | Two BUSCO/GTDB-Tk/QUAST_BINS/MAG_DEPTHS runs per group (bins + chunks) | One rule per group that runs the tool twice in separate scratch subdirs | The two upstream runs share output names (`S1-auto-busco.*`); they are kept apart by the publish dirs `...-unclassified-unrefined-{sample}/` and `...-unclassified-unrefined_unbinned-{sample}/` |
 | GTDB-Tk QC filter (Groovy) | `scripts/filter_bins_by_qc.py` | Same semantics: negative readings dropped, bins without metrics dropped, pass iff any reading clears both thresholds; BUSCO `Duplicated` is the contamination column |
 | `gtdbtk_single_job` option | Not ported | Off by default upstream |
-| `gtdbtk_use_full_tree` / `gtdbtk_place_species` | Config keys not exposed | Off by default upstream |
-| Empty bin groups crash upstream (BUSCO on no input) | Empty groups produce empty/touched outputs and skip downstream classification | The pipeline never fails on empty groups |
-| nf-core boilerplate (`versions.yml`) | engine-native export: `oxo-flow report --versions-yml <file> main.oxoflow` | oxo-flow ≥ 0.17.0 exports an nf-core-style `versions.yml` derived statically from the workflow declarations: one entry per rule (370 rules) with the pinned conda environment, or a `system` entry with an explicit "no software versions declared" note where no env is declared. Deviation: it is a standalone CI-diff artifact, not a per-process runtime capture — per-rule `versions.yml` emission inside every command is deliberately not replicated (it would change every rule's command while the default plan stays byte-identical). |
+| `gtdbtk_use_full_tree` / `gtdbtk_place_species` | Wired into `GTDBTK_CLASSIFYWF` as `-f` / `--place_species` | Off by default upstream; `-f` uses the unsplit bacterial tree and needs >320 GB RAM |
+| Empty bin groups crash upstream (BUSCO on no input) | Explicit verified zero-input / zero-bin paths emit empty artifacts; tool failures or missing outputs fail the rule closed | 05_binqc is strict (`set -euo pipefail`) with stale-output clearing, `mktemp` scratch + `EXIT` trap, non-empty required-output checks and staged all-or-nothing publish; BUSCO/QUAST only emit empty summaries when the input glob matched zero bins, and BUSCO's own `Run failed` marker is preserved |
+| nf-core boilerplate (`versions.yml`) | engine-native export: `oxo-flow report --versions-yml <file> main.oxoflow` | oxo-flow ≥ 0.17.0 exports an nf-core-style `versions.yml` derived statically from the workflow declarations: one entry per rule (371 rules) with the pinned conda environment, or a `system` entry with an explicit "no software versions declared" note where no env is declared. Deviation: it is a standalone CI-diff artifact, not a per-process runtime capture — per-rule `versions.yml` emission inside every command is deliberately not replicated (it would change every rule's command while the default plan stays byte-identical). |
 | nf-core boilerplate (pipeline_summary, methods_description) | Not ported | Not analysis output |
-| `*-busco.batch_summary.failed.txt` | Produced on failure | The port reproduces the upstream failure-only artifact: when BUSCO yields no `batch_summary.txt` the rule copies the empty summary to `*-busco.batch_summary.failed.txt` (upstream exits non-zero at process level; the port keeps the marker and lets consumers skip) |
+| `*-busco.batch_summary.failed.txt` | Produced only for BUSCO's explicit failure marker or a verified zero-input group | A nonzero BUSCO exit or missing `batch_summary.txt` now fails the rule closed; when BUSCO exits 0 with `Run failed; check logs` rows the empty filtered summary is paired with a non-empty `*.failed.txt` marker, and a verified zero-input group emits an empty summary plus an explanatory marker |
 | `results/GenomeBinning/QC/BUSCO/` flat short_summaries | Published into the same per-group dir as upstream | Same publish pattern `*{.txt,.json,.log}` |
 | Conda environments | `envs/*.yaml` with the same pins | `tar` added to `gunzip`/`gtdbtk_db_preparation` because there is no container layer; `split_fasta` and `mag_depths` pin `conda-forge::pandas=1.1.5` exactly like upstream (the other pins use the `bioconda::` channel prefix instead of `conda-forge::` — same package, same version) |
 | QUAST_BINS / BUSCO / GTDB-Tk file names | `{assembler}-{binner}-unclassified-unrefined-{sample}[-unbinned]-...` in summary names, QC dirs and input globs | Matches upstream meta naming (`domain=unclassified`, `refinement=unrefined`/`unrefined_unbinned`); the port previously omitted `{sample}` from QUAST summary names and used `-unclassified-unrefined-` in bin input globs, where the files are actually named `{assembler}-{binner}-{sample}*` — the globs matched nothing (fixed) |
-| METABAT2 `-m` clamp | `<1500` is clamped to `1500` in the rule shell | Upstream clamps in `conf/modules.config` (`ext.args`); port replicates it with a shell guard |
+| METABAT2 `-m` clamp | `<1500` is clamped to `1500` in the rule shell | Upstream clamps in `conf/modules.config` (`ext.args`); port replicates it with a shell guard. Strict shell + timeout failure now fails closed; only a verified zero-eligible-contig input emits empty artifacts (the undeclared/unconsumed `--saveCls` cluster-membership `$prefix.tsv.gz` was dropped with `--saveCls`) |
+| `bin_concoct_donotconcatlast` | Wired into `CONCOCT_CUTUPFASTA` rules | Omits `--merge_last` when true (upstream default false) |
+| `shortread_percentidentity` | Wired into the four JGI short-read depth rules | Adds `--percentIdentity <value>` when non-empty (upstream `METABAT2_JGISUMMARIZEBAMCONTIGDEPTHS_SHORTREAD` `ext.args`) |
+| `prokka_with_compliance` / `prokka_compliance_centre` / `prokka_fast_mode` | Wired into all 12 PROKKA rules | Adds `--compliant [--centre <centre>]` and `--fast`; `prokka_compliance_centre` is exposed with default empty (Prokka's own default centre applies when compliant without one) |
+| Default-mode cohort contract | `cohort_samples_guard` fail-fast rule + README constraint | Default paired-end alignment outputs are declared for the shipped `S1 S2` cohort; any other cohort must use `reads_sheet` mode (dynamic cohort loop). Executed guard test + dry-run gating test |
+| Bin/alignment/Prodigal/annotation fail-closed shells | all 50 `04_binning` rules, all 105 `05_binqc` rules, all 12 PROKKA + 12 GTDB-Tk rules, plus `03_binning_prep` alignment and `02_assembly` Prodigal rules | `set -euo pipefail`, stale rule-scoped output clearing, `mktemp` scratch + `EXIT` trap, non-empty/validated output checks before publish, all-or-nothing staging; MetaBAT2/MaxBin2 only take empty-artifact paths for verified zero-contig inputs; Bowtie2 validates BAM non-empty + `samtools quickcheck`; PROKKA validates a non-empty GFF and stops on tool failure; GTDB-Tk stages summaries/discard lists/Taxonomy outputs and requires classify summaries |
 | METABAT2 / METABINNER_BINS discarded bins | tooShort/lowDepth moved to `GenomeBinning/{binner}/discarded/`; METABINNER unbinned also copied to `GenomeBinning/MetaBinner/unbinned/` | Matches the upstream `publishDir` patterns; the lowDepth move is guarded because `create_metabinner_bins.py` never emits that file |
 | CONCOCT stats | clustering/merged CSV and coverage TSV copied to `GenomeBinning/CONCOCT/stats/` | Matches the upstream `*.{txt,csv,tsv}` publish pattern |
 | COMEBin | no `-s large` argument | Upstream `COMEBIN_RUNCOMEBIN` passes no `ext.args` (the `-s` scale flag belongs to MetaBinner, which does pass it) |
@@ -211,7 +218,7 @@ Override any config value on the command line with `KEY=VALUE` arguments (`oxo-f
 | CAT/BAT unbinned-contigs classification | `cat_db` + `cat_classify_unbinned = true` | 16 | second `CAT_pack` pass over the chunked contigs (`modules/09_catpack.oxoflow`) |
 | BIgMAG summary | `generate_bigmag_file = true` | 1 | `PREPARE_BIGMAG_SUMMARY` (`scripts/prepare_bigmag_summary.py`, pandas 1.4.3): joins `bin_summary.tsv` with the GUNC report into `GenomeBinning/BIgMAG/bigmag_summary.tsv`; upstream requires `--run_checkm2` + `--run_gunc` and no skipped BINQC/GTDB-Tk/QUAST/BUSCO — the port keeps BUSCO/QUAST/BINQC always on and the rule fails fast in-shell unless `run_checkm2`/`run_gunc`/`run_gtdbtk` are enabled |
 
-Each gate activates exactly its own branch: with the default config the executed plan (134 rules of 370 total) is identical to the pre-branch port, and toggling one key adds only that branch's rules (verified by `dry-run` per key).
+Each gate activates exactly its own branch: with the default config the executed plan (134 rules of 371 total) is identical to the pre-branch port, and toggling one key adds only that branch's rules (verified by `dry-run` per key).
 
 ### Branch notes (ported and non-goals)
 
@@ -229,12 +236,22 @@ Each gate activates exactly its own branch: with the default config the executed
 ## Test
 
 ```bash
-bash test/run.sh    # static acceptance: validate + lint + dry-run + debug
+bash test/run.sh    # offline: static checks + env audit + executed boundary/knob/mutation tests
 ```
 
-The acceptance test needs only `oxo-flow` (v0.17.0+) on `PATH` (override with `OXO=/path/to/oxo-flow`); no conda environments or databases are required for validation.
+The suite needs only `oxo-flow` on `PATH` (CI pins **v0.36.1**; override with `OXO=/path/to/oxo-flow`); no conda environments, databases or network are required.
 
-**Status: live-verified on bioinfo-wsx** (real metagenome reference data, `run_gtdbtk=false`; plus a full `run_gtdbtk=true` end-to-end run on 30 KB mock bins with the verified GTDB r232 tarball — 146 rules succeeded, 0 failed, summary tables produced). Live queue results:
+`test/run.sh` runs the static acceptance layer first (`validate`, `lint`, `dry-run`, `debug`, gated-plan flips for BigMAG / long-read QC / hybrid+pypolca / MetaEuk / lane merge), then `test/env_pin_audit.py`, then two executed boundary-stub suites that render the real rule shells through `oxo-flow debug` and run them under `bash` with deterministic stub tools. Executed vs static coverage is:
+
+| Surface | Evidence (2026-12-19 audit hardening) |
+|---------|----------------------------------------|
+| Executed boundary stubs (`test/boundary_tests.py`, `test/boundary_knobs.py`) | MetaBAT2, MaxBin2, COMEBin, SemiBin2, MetaBinner (kmer/tooshort/run/bins), seqkit stats, split_fasta, CONCOCT extract, Bowtie2 align (SPAdes + MEGAHIT default), Prodigal (SPAdes + MEGAHIT), BUSCO, QUAST, and the gated CheckM lineage_wf+qa, CheckM2, GUNC run+merge_checkm branches (minimal DB-path fixtures). Assertions cover normal success outputs non-empty/numeric, tool-failure injection exits nonzero with no stale/partial outputs, stale/rerun cleanup, verified zero-contig/zero-bin/zero-input honest paths, optional-output guards, scratch `EXIT`-trap cleanup, strict `pipefail` and BAM-header (`samtools quickcheck`) checks |
+| Executed knob/branch tests (`test/boundary_knobs.py`) | `bin_concoct_donotconcatlast` on/off, `shortread_percentidentity` on/off, `gtdbtk_use_full_tree` + `gtdbtk_place_species` on/off, `prokka_with_compliance` + `prokka_compliance_centre` + `prokka_fast_mode` on/off (plus PROKKA/GTDB-Tk fail-closed injection), `cohort_samples_guard` fail + dry-run skip/run gating, sheet-mode Bowtie2 PE (`-1/-2`) + single-read (`-U`) branches; plus `bash -n` over every rendered shell in default and all-knobs-on configs |
+| Executed mutation checks (`test/boundary_knobs.py`) | 7 revert-sensitive mutations: strict shell removed (MetaBAT2, MaxBin2, COMEBin, Prodigal), Bowtie2 `pipefail` removed, BUSCO scratch trap removed, guard fail exit removed; each mutant is caught by the corresponding boundary assertion |
+| Static / dry-run only | Remaining database-heavy gated branches (CAT/BAT/geNomad/MetaEuk/Tiara/DAS Tool/ancient DNA/long-read QC/host removal/bbnorm/adapterremoval/trimmomatic etc.) are verified by `validate`/`lint`/`dry-run` plan flips and rendered-shell syntax checks, not executed in CI |
+| Not executed | A full `oxo-flow run` end-to-end run with real conda environments/databases is not performed by CI or by this offline suite |
+
+**Historical live status (pre-audit, bioinfo-wsx):** real metagenome reference data, `run_gtdbtk=false`; plus a full `run_gtdbtk=true` end-to-end run on 30 KB mock bins with the verified GTDB r232 tarball — 146 rules succeeded, 0 failed, summary tables produced. These live runs predate the strict-shell/fail-closed audit fixes; the changed paths are covered by the executed boundary tests above, not by a fresh cluster re-run in this change. Live queue results:
 
 | Toggle | Result |
 |---|---|
@@ -246,7 +263,7 @@ The acceptance test needs only `oxo-flow` (v0.17.0+) on `PATH` (override with `O
 | `bin_domain_classification=true` | ✅ PASS (TIARA_TIARA per-contig + TIARA_CLASSIFY per bin set; zero-classified sets emit an empty tsv — live-verified guard, see commit b67191b) |
 | `run_checkm2=true` + `checkm2_db` | ✅ PASS (checkm2 predict on all bin sets + full run with the GTDB-Tk filter consuming the CheckM2 reports; PR #21 fixed the 0-byte-report aggregation) |
 
-The remaining when-gated branches are statically verified: `validate` + `lint` + `dry-run` confirm each gate activates exactly its own branch with the default plan unchanged (see the gated-branches table). Runtime behavior of the underlying tools is unchanged from upstream nf-core/mag.
+The remaining when-gated branches are statically verified: `validate` + `lint` + `dry-run` confirm each gate activates exactly its own branch with the default plan unchanged (see the gated-branches table). For the paths hardened in the 2026-12-19 audit (binning tools, alignment, Prodigal, BUSCO/QUAST/CheckM/GUNC/CheckM2 rule shells, wired config knobs), runtime branch behaviour is also covered by the executed boundary-stub suite above.
 
 **Live queue** — the branches ported in the catalog truthification wave (2026-08-27) needed real databases for live verification; results after the box-queue live-testing campaign (2026-09, bioinfo-wsx):
 

@@ -36,14 +36,31 @@ output = [
 depends_on = ["bowtie2_align_spades"]
 description = "Per-contig depths of the cohort bams against the SPAdes assembly (upstream METABAT2_JGISUMMARIZEBAMCONTIGDEPTHS_SHORTREAD)"
 shell = """
+set -euo pipefail
 export OMP_NUM_THREADS={threads}
-mkdir -p intermediates/binning/depths {config.out_dir}/GenomeBinning/depths/contigs
+wd=$(pwd)
+rm -f "$wd/intermediates/binning/depths/SPAdes-{sample}-depth.txt.gz" \\
+      "$wd/{config.out_dir}/GenomeBinning/depths/contigs/SPAdes-{sample}-depth.txt.gz"
+mkdir -p "$wd/intermediates/binning/depths" "$wd/{config.out_dir}/GenomeBinning/depths/contigs"
 # bams are globbed in sorted order so depth column order is deterministic
-bams=$(LC_ALL=C ls intermediates/binning/alignments/SPAdes/SPAdes-{sample}-*.bam)
-jgi_summarize_bam_contig_depths --outputDepth SPAdes-{sample}-depth.txt $bams
-bgzip --threads {threads} SPAdes-{sample}-depth.txt
-mv SPAdes-{sample}-depth.txt.gz intermediates/binning/depths/
-cp intermediates/binning/depths/SPAdes-{sample}-depth.txt.gz {config.out_dir}/GenomeBinning/depths/contigs/
+bams=$(LC_ALL=C ls "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-"*.bam) || {
+    echo "depths: no alignments for SPAdes-{sample}" 1>&2
+    exit 1
+}
+[ -n "$bams" ] || { echo "depths: no alignments for SPAdes-{sample}" 1>&2; exit 1; }
+pi_args=""
+if [ -n "{config.shortread_percentidentity}" ]; then
+    pi_args="--percentIdentity {config.shortread_percentidentity}"
+fi
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-depths-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+jgi_summarize_bam_contig_depths --outputDepth "SPAdes-{sample}-depth.txt" $pi_args $bams
+[ -s "SPAdes-{sample}-depth.txt" ] || { echo "depths: empty depth table for SPAdes-{sample}" 1>&2; exit 1; }
+bgzip --threads {threads} "SPAdes-{sample}-depth.txt"
+[ -s "SPAdes-{sample}-depth.txt.gz" ] || { echo "depths: missing compressed depth table for SPAdes-{sample}" 1>&2; exit 1; }
+mv "SPAdes-{sample}-depth.txt.gz" "$wd/intermediates/binning/depths/"
+cp "$wd/intermediates/binning/depths/SPAdes-{sample}-depth.txt.gz" "$wd/{config.out_dir}/GenomeBinning/depths/contigs/"
 """
 
 [rules.resources]
@@ -72,13 +89,31 @@ output = [
 depends_on = ["bowtie2_align_megahit"]
 description = "Per-contig depths of the cohort bams against the MEGAHIT assembly (upstream METABAT2_JGISUMMARIZEBAMCONTIGDEPTHS_SHORTREAD)"
 shell = """
+set -euo pipefail
 export OMP_NUM_THREADS={threads}
-mkdir -p intermediates/binning/depths {config.out_dir}/GenomeBinning/depths/contigs
-bams=$(LC_ALL=C ls intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-*.bam)
-jgi_summarize_bam_contig_depths --outputDepth MEGAHIT-{sample}-depth.txt $bams
-bgzip --threads {threads} MEGAHIT-{sample}-depth.txt
-mv MEGAHIT-{sample}-depth.txt.gz intermediates/binning/depths/
-cp intermediates/binning/depths/MEGAHIT-{sample}-depth.txt.gz {config.out_dir}/GenomeBinning/depths/contigs/
+wd=$(pwd)
+rm -f "$wd/intermediates/binning/depths/MEGAHIT-{sample}-depth.txt.gz" \\
+      "$wd/{config.out_dir}/GenomeBinning/depths/contigs/MEGAHIT-{sample}-depth.txt.gz"
+mkdir -p "$wd/intermediates/binning/depths" "$wd/{config.out_dir}/GenomeBinning/depths/contigs"
+# bams are globbed in sorted order so depth column order is deterministic
+bams=$(LC_ALL=C ls "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-"*.bam) || {
+    echo "depths: no alignments for MEGAHIT-{sample}" 1>&2
+    exit 1
+}
+[ -n "$bams" ] || { echo "depths: no alignments for MEGAHIT-{sample}" 1>&2; exit 1; }
+pi_args=""
+if [ -n "{config.shortread_percentidentity}" ]; then
+    pi_args="--percentIdentity {config.shortread_percentidentity}"
+fi
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-depths-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+jgi_summarize_bam_contig_depths --outputDepth "MEGAHIT-{sample}-depth.txt" $pi_args $bams
+[ -s "MEGAHIT-{sample}-depth.txt" ] || { echo "depths: empty depth table for MEGAHIT-{sample}" 1>&2; exit 1; }
+bgzip --threads {threads} "MEGAHIT-{sample}-depth.txt"
+[ -s "MEGAHIT-{sample}-depth.txt.gz" ] || { echo "depths: missing compressed depth table for MEGAHIT-{sample}" 1>&2; exit 1; }
+mv "MEGAHIT-{sample}-depth.txt.gz" "$wd/intermediates/binning/depths/"
+cp "$wd/intermediates/binning/depths/MEGAHIT-{sample}-depth.txt.gz" "$wd/{config.out_dir}/GenomeBinning/depths/contigs/"
 """
 
 [rules.resources]
@@ -100,12 +135,16 @@ output = ["intermediates/binning/maxbin2_abund/SPAdes"]
 depends_on = ["depths_spades"]
 description = "Split the SPAdes depth table into per-read-set abundance files for MaxBin2 (upstream CONVERT_DEPTHS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-# run in a per-sample scratch dir: the bioawk one-pass split writes generic
-# *.abund names, and with a shared working directory concurrent samples
-# would race on the unguarded `mv *.abund` (move each other's files / fail)
-mkdir -p .tmp/convert_depths_spades_{sample} && cd .tmp/convert_depths_spades_{sample}
-mkdir -p "$wd/intermediates/binning/maxbin2_abund/SPAdes"
+outdir="$wd/intermediates/binning/maxbin2_abund/SPAdes"
+mkdir -p "$outdir"
+for old in "$outdir"/SPAdes-{sample}-*.abund; do
+    if [ -e "$old" ]; then rm -f "$old"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-convert-depths-convert-depths-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 # upstream bioawk one-pass split; column headers are <assembler>-<id>-<readset>.bam
 gzip -cd "$wd/{input[0]}" | bioawk -t '
 NR == 1 {
@@ -123,11 +162,14 @@ NR == 1 {
     }
 }
 '
+n=0
 for f in SPAdes-{sample}-*.abund; do
-    [ -e "$f" ] && mv "$f" "$wd/intermediates/binning/maxbin2_abund/SPAdes/"
+    [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "convert_depths: empty abundance file $f for SPAdes-{sample}" 1>&2; exit 1; }
+    mv "$f" "$outdir/"
+    n=$((n + 1))
 done
-cd "$wd"
-rm -rf .tmp/convert_depths_spades_{sample}
+[ "$n" -gt 0 ] || { echo "convert_depths: no abundance files written for SPAdes-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -145,10 +187,17 @@ output = ["intermediates/binning/maxbin2_abund/MEGAHIT"]
 depends_on = ["depths_megahit"]
 description = "Split the MEGAHIT depth table into per-read-set abundance files for MaxBin2 (upstream CONVERT_DEPTHS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-# see convert_depths_spades
-mkdir -p .tmp/convert_depths_megahit_{sample} && cd .tmp/convert_depths_megahit_{sample}
-mkdir -p "$wd/intermediates/binning/maxbin2_abund/MEGAHIT"
+outdir="$wd/intermediates/binning/maxbin2_abund/MEGAHIT"
+mkdir -p "$outdir"
+for old in "$outdir"/MEGAHIT-{sample}-*.abund; do
+    if [ -e "$old" ]; then rm -f "$old"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-convert-depths-convert-depths-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+# upstream bioawk one-pass split; column headers are <assembler>-<id>-<readset>.bam
 gzip -cd "$wd/{input[0]}" | bioawk -t '
 NR == 1 {
     n_abund = int((NF - 3) / 2)
@@ -165,11 +214,14 @@ NR == 1 {
     }
 }
 '
+n=0
 for f in MEGAHIT-{sample}-*.abund; do
-    [ -e "$f" ] && mv "$f" "$wd/intermediates/binning/maxbin2_abund/MEGAHIT/"
+    [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "convert_depths: empty abundance file $f for MEGAHIT-{sample}" 1>&2; exit 1; }
+    mv "$f" "$outdir/"
+    n=$((n + 1))
 done
-cd "$wd"
-rm -rf .tmp/convert_depths_megahit_{sample}
+[ "$n" -gt 0 ] || { echo "convert_depths: no abundance files written for MEGAHIT-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -199,60 +251,73 @@ output = [
 depends_on = ["depths_spades"]
 description = "Binning of the SPAdes assembly with MetaBAT2 (upstream METABAT2_METABAT2)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/metabat2_spades_{sample} && cd .tmp/metabat2_spades_{sample}
+# Clear rule-scoped stale outputs before running so a failed or rerun
+# execution cannot reuse old bins or depths.
+rm -f "$wd/intermediates/binning/metabat2/{sample}/SPAdes-MetaBAT2-{sample}.unbinned.fa.gz"
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}."*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-{sample}."*.fa.gz; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-metabat2-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 mkdir input_bins
 ln -sf "$wd/{input[0]}" input_bins/SPAdes-{sample}.scaffolds.fa
 ln -sf "$wd/{input[1]}" depth.txt.gz
 gzip -d -f depth.txt.gz
+[ -s depth.txt ] || { echo "metabat2: empty depth table for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
 prefix=SPAdes-MetaBAT2-{sample}
 # upstream clamps -m to 1500 (conf/modules.config METABAT2_METABAT2 ext.args)
 mcs=$([ "{config.min_contig_size}" -lt 1500 ] && echo 1500 || echo "{config.min_contig_size}")
-# timeout-convert the pathological tiny-input spin: metabat2 2.17
-# loops forever inside its EM on small assemblies (live: multiple
-# engine runs at 99.9% CPU for hours while the identical command
-# completed instantly in a manual shell). 20 minutes is far beyond
-# what any real-sized input needs; on timeout the empty-bin
-# artifacts are emitted — the zero-result channel contract (this
-# community is below minClsSize and legitimately produces 0 bins).
-timeout 1200 metabat2 \\
-    -m $mcs \\
-    --unbinned \\
-    --seed {config.metabat_rng_seed} \\
-    -i input_bins \\
-    -a depth.txt \\
-    -t {threads} \\
-    -o $prefix || {
-    echo "metabat2 did not terminate within 20 min (tiny-input EM spin); emitting the empty-bin artifacts" 1>&2
-    : > $prefix.unbinned.fa
-    : > $prefix.tooShort.fa
-}
-gzip -cn $prefix > $prefix.tsv.gz
-find . -maxdepth 1 -name "*.fa" -type f | xargs -t -n 1 bgzip -@ {threads}
+# A verified zero-eligible-contig input is the only legitimate empty-bin
+# channel; any tool failure (including timeout) now fails the rule closed.
+eligible=$(awk -v min="$mcs" '
+    /^>/ { if (have && len >= min) ok = 1; have = 1; len = 0; next }
+    { len += length($0) }
+    END { if (have && len >= min) ok = 1; print ok + 0 }
+' input_bins/SPAdes-{sample}.scaffolds.fa)
+if [ "$eligible" -eq 0 ]; then
+    echo "metabat2: no contigs >= $mcs for SPAdes-MetaBAT2-{sample}; emitting verified zero-contig artifacts" 1>&2
+    : > "$prefix.unbinned.fa"
+    : > "$prefix.tooShort.fa"
+else
+    timeout 1200 metabat2 \\
+        -m $mcs \\
+        --unbinned \\
+        --seed {config.metabat_rng_seed} \\
+        -i input_bins \\
+        -a depth.txt \\
+        -t {threads} \\
+        -o $prefix
+    [ -e "$prefix.unbinned.fa" ] || { echo "metabat2: missing unbinned output for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
+fi
+for f in *.fa; do
+    if [ -e "$f" ]; then bgzip -@ {threads} "$f"; fi
+done
 mkdir -p "$wd/intermediates/binning/metabat2/{sample}" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins" \\
+         "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded"
 # upstream publishes tooShort/lowDepth to MetaBAT2/discarded/
-for f in $prefix.tooShort.fa.gz $prefix.lowDepth.fa.gz; do
-    [ -e "$f" ] && mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/"
+for f in "$prefix".tooShort.fa.gz "$prefix".lowDepth.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/"; fi
 done
-mv $prefix.unbinned.fa.gz "$wd/intermediates/binning/metabat2/{sample}/"
-mv $prefix.tsv.gz "$wd/intermediates/binning/metabat2/{sample}/"
-for f in $prefix.*.fa.gz; do
-    [ -e "$f" ] && mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/"
+[ -f "$prefix.unbinned.fa.gz" ] || { echo "metabat2: missing compressed unbinned output for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
+mv "$prefix.unbinned.fa.gz" "$wd/intermediates/binning/metabat2/{sample}/"
+for f in "$prefix".*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/"; fi
 done
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned"
-cd "$wd"
-rm -rf .tmp/metabat2_spades_{sample}
 """
 
 [rules.resources]
-# Live: metabat2 2.17 spins forever on tiny assemblies with -t 8 AND
-# with --saveCls (both reproduced manually across all four depth
-# matrices: RC=124 under timeout). -t 2 without --saveCls completes in
-# seconds. --saveCls only writes a debug artifact this port neither
-# declares nor consumes, so dropping it changes no results; the thread
-# reduction only affects wall-clock on real data.
+# Live: metabat2 2.17 spins on tiny assemblies with -t 8 AND with
+# --saveCls (reproduced manually across all four depth matrices: RC=124
+# under timeout). -t 2 without --saveCls completes in seconds. The
+# undeclared/unconsumed cluster-membership TSV (gzip -cn $prefix) was
+# dropped with --saveCls; the thread reduction only affects wall-clock
+# on real data. Tool failure/timeout now fails the rule closed.
 threads = 2
 memory = "20G"
 time_limit = "8h"
@@ -275,60 +340,73 @@ output = [
 depends_on = ["depths_megahit"]
 description = "Binning of the MEGAHIT assembly with MetaBAT2 (upstream METABAT2_METABAT2)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/metabat2_megahit_{sample} && cd .tmp/metabat2_megahit_{sample}
+# Clear rule-scoped stale outputs before running so a failed or rerun
+# execution cannot reuse old bins or depths.
+rm -f "$wd/intermediates/binning/metabat2/{sample}/MEGAHIT-MetaBAT2-{sample}.unbinned.fa.gz"
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}."*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/MEGAHIT-MetaBAT2-{sample}."*.fa.gz; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-metabat2-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 mkdir input_bins
 ln -sf "$wd/{input[0]}" input_bins/MEGAHIT-{sample}.contigs.fa
 ln -sf "$wd/{input[1]}" depth.txt.gz
 gzip -d -f depth.txt.gz
+[ -s depth.txt ] || { echo "metabat2: empty depth table for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
 prefix=MEGAHIT-MetaBAT2-{sample}
 # upstream clamps -m to 1500 (conf/modules.config METABAT2_METABAT2 ext.args)
 mcs=$([ "{config.min_contig_size}" -lt 1500 ] && echo 1500 || echo "{config.min_contig_size}")
-# timeout-convert the pathological tiny-input spin: metabat2 2.17
-# loops forever inside its EM on small assemblies (live: multiple
-# engine runs at 99.9% CPU for hours while the identical command
-# completed instantly in a manual shell). 20 minutes is far beyond
-# what any real-sized input needs; on timeout the empty-bin
-# artifacts are emitted — the zero-result channel contract (this
-# community is below minClsSize and legitimately produces 0 bins).
-timeout 1200 metabat2 \\
-    -m $mcs \\
-    --unbinned \\
-    --seed {config.metabat_rng_seed} \\
-    -i input_bins \\
-    -a depth.txt \\
-    -t {threads} \\
-    -o $prefix || {
-    echo "metabat2 did not terminate within 20 min (tiny-input EM spin); emitting the empty-bin artifacts" 1>&2
-    : > $prefix.unbinned.fa
-    : > $prefix.tooShort.fa
-}
-gzip -cn $prefix > $prefix.tsv.gz
-find . -maxdepth 1 -name "*.fa" -type f | xargs -t -n 1 bgzip -@ {threads}
+# A verified zero-eligible-contig input is the only legitimate empty-bin
+# channel; any tool failure (including timeout) now fails the rule closed.
+eligible=$(awk -v min="$mcs" '
+    /^>/ { if (have && len >= min) ok = 1; have = 1; len = 0; next }
+    { len += length($0) }
+    END { if (have && len >= min) ok = 1; print ok + 0 }
+' input_bins/MEGAHIT-{sample}.contigs.fa)
+if [ "$eligible" -eq 0 ]; then
+    echo "metabat2: no contigs >= $mcs for MEGAHIT-MetaBAT2-{sample}; emitting verified zero-contig artifacts" 1>&2
+    : > "$prefix.unbinned.fa"
+    : > "$prefix.tooShort.fa"
+else
+    timeout 1200 metabat2 \\
+        -m $mcs \\
+        --unbinned \\
+        --seed {config.metabat_rng_seed} \\
+        -i input_bins \\
+        -a depth.txt \\
+        -t {threads} \\
+        -o $prefix
+    [ -e "$prefix.unbinned.fa" ] || { echo "metabat2: missing unbinned output for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
+fi
+for f in *.fa; do
+    if [ -e "$f" ]; then bgzip -@ {threads} "$f"; fi
+done
 mkdir -p "$wd/intermediates/binning/metabat2/{sample}" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins" \\
+         "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded"
 # upstream publishes tooShort/lowDepth to MetaBAT2/discarded/
-for f in $prefix.tooShort.fa.gz $prefix.lowDepth.fa.gz; do
-    [ -e "$f" ] && mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/"
+for f in "$prefix".tooShort.fa.gz "$prefix".lowDepth.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/"; fi
 done
-mv $prefix.unbinned.fa.gz "$wd/intermediates/binning/metabat2/{sample}/"
-mv $prefix.tsv.gz "$wd/intermediates/binning/metabat2/{sample}/"
-for f in $prefix.*.fa.gz; do
-    [ -e "$f" ] && mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/"
+[ -f "$prefix.unbinned.fa.gz" ] || { echo "metabat2: missing compressed unbinned output for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
+mv "$prefix.unbinned.fa.gz" "$wd/intermediates/binning/metabat2/{sample}/"
+for f in "$prefix".*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/"; fi
 done
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned"
-cd "$wd"
-rm -rf .tmp/metabat2_megahit_{sample}
 """
 
 [rules.resources]
-# Live: metabat2 2.17 spins forever on tiny assemblies with -t 8 AND
-# with --saveCls (both reproduced manually across all four depth
-# matrices: RC=124 under timeout). -t 2 without --saveCls completes in
-# seconds. --saveCls only writes a debug artifact this port neither
-# declares nor consumes, so dropping it changes no results; the thread
-# reduction only affects wall-clock on real data.
+# Live: metabat2 2.17 spins on tiny assemblies with -t 8 AND with
+# --saveCls (reproduced manually across all four depth matrices: RC=124
+# under timeout). -t 2 without --saveCls completes in seconds. The
+# undeclared/unconsumed cluster-membership TSV (gzip -cn $prefix) was
+# dropped with --saveCls; the thread reduction only affects wall-clock
+# on real data. Tool failure/timeout now fails the rule closed.
 threads = 2
 memory = "20G"
 time_limit = "8h"
@@ -355,9 +433,18 @@ output = [
 depends_on = ["convert_depths_spades"]
 description = "Binning of the SPAdes assembly with MaxBin2 (upstream MAXBIN2)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/maxbin2_spades_{sample} && cd .tmp/maxbin2_spades_{sample}
-mkdir input/
+rm -f "$wd/intermediates/binning/maxbin2/{sample}/SPAdes-MaxBin2-{sample}.noclass.gz"
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}."*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded/SPAdes-MaxBin2-{sample}."*.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MaxBin2/SPAdes-MaxBin2-{sample}.summary"; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-maxbin2-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+mkdir input
 ln -sf "$wd/{input[0]}" input/SPAdes-{sample}.scaffolds.fa
 prefix=SPAdes-MaxBin2-{sample}
 # one -abund{n} arg per read set, in sorted (deterministic) order; the first
@@ -372,40 +459,57 @@ for f in $(LC_ALL=C ls "$wd/intermediates/binning/maxbin2_abund/SPAdes/SPAdes-{s
         abund_args="$abund_args -abund${n} $f"
     fi
 done
-run_MaxBin.pl \\
-    -contig input/SPAdes-{sample}.scaffolds.fa \\
-    $abund_args \\
-    -thread {threads} \\
-    -out $prefix
-# MaxBin2 stops without writing anything when its marker search finds
-# too few genes ("dataset cannot be binned") — a legitimate zero-bin
-# result channel; emit the empty artifacts so the declared-output
-# contract holds (live: the gene-less synthetic assembly hit exactly
-# this and the bare globs below died)
-if [ ! -f $prefix.noclass ]; then
-    echo "MaxBin2 produced no bins for SPAdes-{sample} (marker search failed); emitting the empty-bin artifacts" 1>&2
-    : > $prefix.noclass
-    : > $prefix.tooshort
-    : > $prefix.log
-    : > $prefix.marker
-    echo "MaxBin2: 0 bins (marker search could not bin the dataset)" > $prefix.summary
+[ "$n" -gt 0 ] || { echo "maxbin2: no abundance files for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
+# Only a verified zero-contig assembly may take the empty-artifact path; a
+# nonzero tool exit or missing expected output fails the rule closed.
+ncontigs=$(awk '/^>/{n++} END{print n+0}' input/SPAdes-{sample}.scaffolds.fa)
+if [ "$ncontigs" -eq 0 ]; then
+    echo "maxbin2: zero-contig assembly for SPAdes-MaxBin2-{sample}; emitting verified zero-contig artifacts" 1>&2
+    : > "$prefix.noclass"
+    : > "$prefix.tooshort"
+    : > "$prefix.log"
+    : > "$prefix.marker"
+    echo "MaxBin2: 0 bins (zero-contig input)" > "$prefix.summary"
+else
+    run_MaxBin.pl \\
+        -contig input/SPAdes-{sample}.scaffolds.fa \\
+        $abund_args \\
+        -thread {threads} \\
+        -out $prefix
+    for f in "$prefix.noclass" "$prefix.tooshort" "$prefix.log" "$prefix.marker" "$prefix.summary"; do
+        [ -f "$f" ] || { echo "maxbin2: missing expected output $f for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
+    done
+    [ -s "$prefix.summary" ] || { echo "maxbin2: empty summary for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
+    for f in "$prefix.log" "$prefix.marker"; do
+        [ -s "$f" ] || { echo "maxbin2: empty $f for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
+    done
+    for f in "$prefix".*.fasta; do
+        if [ -e "$f" ]; then
+            [ -s "$f" ] || { echo "maxbin2: empty bin $f for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
+        fi
+    done
 fi
-gzip *.fasta *.noclass *.tooshort *log *.marker 2>/dev/null || true
+for f in *.fasta; do
+    if [ -e "$f" ]; then gzip -f "$f"; fi
+done
+for f in "$prefix.noclass" "$prefix.tooshort" "$prefix.log" "$prefix.marker"; do
+    [ -f "$f" ] || { echo "maxbin2: missing expected output $f for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
+    gzip -f "$f"
+done
 for file in *.fasta.gz; do
-    mv "$file" "${file%.fasta.gz}.fa.gz"
+    if [ -e "$file" ]; then mv "$file" "${file%.fasta.gz}.fa.gz"; fi
 done
 mkdir -p "$wd/intermediates/binning/maxbin2/{sample}" \\
          "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins" \\
+         "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned" \\
          "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded"
-mv $prefix.noclass.gz "$wd/intermediates/binning/maxbin2/{sample}/"
-mv $prefix.tooshort.gz "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded/"
-mv $prefix.summary "$wd/{config.out_dir}/GenomeBinning/MaxBin2/"
-for f in $prefix.*.fa.gz; do
-    [ -e "$f" ] && mv "$f" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/"
+[ -f "$prefix.noclass.gz" ] || { echo "maxbin2: missing compressed noclass for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
+mv "$prefix.noclass.gz" "$wd/intermediates/binning/maxbin2/{sample}/"
+mv "$prefix.tooshort.gz" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded/"
+mv "$prefix.summary" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/"
+for f in "$prefix".*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/"; fi
 done
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned"
-cd "$wd"
-rm -rf .tmp/maxbin2_spades_{sample}
 """
 
 [rules.resources]
@@ -431,11 +535,22 @@ output = [
 depends_on = ["convert_depths_megahit"]
 description = "Binning of the MEGAHIT assembly with MaxBin2 (upstream MAXBIN2)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/maxbin2_megahit_{sample} && cd .tmp/maxbin2_megahit_{sample}
-mkdir input/
+rm -f "$wd/intermediates/binning/maxbin2/{sample}/MEGAHIT-MaxBin2-{sample}.noclass.gz"
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}."*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded/MEGAHIT-MaxBin2-{sample}."*.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MaxBin2/MEGAHIT-MaxBin2-{sample}.summary"; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-maxbin2-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+mkdir input
 ln -sf "$wd/{input[0]}" input/MEGAHIT-{sample}.contigs.fa
 prefix=MEGAHIT-MaxBin2-{sample}
+# one -abund{n} arg per read set, in sorted (deterministic) order; the first
+# gets the bare -abund form (upstream builds 1..n)
 abund_args=""
 n=0
 for f in $(LC_ALL=C ls "$wd/intermediates/binning/maxbin2_abund/MEGAHIT/MEGAHIT-{sample}-"*.abund); do
@@ -446,40 +561,57 @@ for f in $(LC_ALL=C ls "$wd/intermediates/binning/maxbin2_abund/MEGAHIT/MEGAHIT-
         abund_args="$abund_args -abund${n} $f"
     fi
 done
-run_MaxBin.pl \\
-    -contig input/MEGAHIT-{sample}.contigs.fa \\
-    $abund_args \\
-    -thread {threads} \\
-    -out $prefix
-# MaxBin2 stops without writing anything when its marker search finds
-# too few genes ("dataset cannot be binned") — a legitimate zero-bin
-# result channel; emit the empty artifacts so the declared-output
-# contract holds (live: the gene-less synthetic assembly hit exactly
-# this and the bare globs below died)
-if [ ! -f $prefix.noclass ]; then
-    echo "MaxBin2 produced no bins for MEGAHIT-{sample} (marker search failed); emitting the empty-bin artifacts" 1>&2
-    : > $prefix.noclass
-    : > $prefix.tooshort
-    : > $prefix.log
-    : > $prefix.marker
-    echo "MaxBin2: 0 bins (marker search could not bin the dataset)" > $prefix.summary
+[ "$n" -gt 0 ] || { echo "maxbin2: no abundance files for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
+# Only a verified zero-contig assembly may take the empty-artifact path; a
+# nonzero tool exit or missing expected output fails the rule closed.
+ncontigs=$(awk '/^>/{n++} END{print n+0}' input/MEGAHIT-{sample}.contigs.fa)
+if [ "$ncontigs" -eq 0 ]; then
+    echo "maxbin2: zero-contig assembly for MEGAHIT-MaxBin2-{sample}; emitting verified zero-contig artifacts" 1>&2
+    : > "$prefix.noclass"
+    : > "$prefix.tooshort"
+    : > "$prefix.log"
+    : > "$prefix.marker"
+    echo "MaxBin2: 0 bins (zero-contig input)" > "$prefix.summary"
+else
+    run_MaxBin.pl \\
+        -contig input/MEGAHIT-{sample}.contigs.fa \\
+        $abund_args \\
+        -thread {threads} \\
+        -out $prefix
+    for f in "$prefix.noclass" "$prefix.tooshort" "$prefix.log" "$prefix.marker" "$prefix.summary"; do
+        [ -f "$f" ] || { echo "maxbin2: missing expected output $f for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
+    done
+    [ -s "$prefix.summary" ] || { echo "maxbin2: empty summary for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
+    for f in "$prefix.log" "$prefix.marker"; do
+        [ -s "$f" ] || { echo "maxbin2: empty $f for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
+    done
+    for f in "$prefix".*.fasta; do
+        if [ -e "$f" ]; then
+            [ -s "$f" ] || { echo "maxbin2: empty bin $f for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
+        fi
+    done
 fi
-gzip *.fasta *.noclass *.tooshort *log *.marker 2>/dev/null || true
+for f in *.fasta; do
+    if [ -e "$f" ]; then gzip -f "$f"; fi
+done
+for f in "$prefix.noclass" "$prefix.tooshort" "$prefix.log" "$prefix.marker"; do
+    [ -f "$f" ] || { echo "maxbin2: missing expected output $f for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
+    gzip -f "$f"
+done
 for file in *.fasta.gz; do
-    mv "$file" "${file%.fasta.gz}.fa.gz"
+    if [ -e "$file" ]; then mv "$file" "${file%.fasta.gz}.fa.gz"; fi
 done
 mkdir -p "$wd/intermediates/binning/maxbin2/{sample}" \\
          "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins" \\
+         "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned" \\
          "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded"
-mv $prefix.noclass.gz "$wd/intermediates/binning/maxbin2/{sample}/"
-mv $prefix.tooshort.gz "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded/"
-mv $prefix.summary "$wd/{config.out_dir}/GenomeBinning/MaxBin2/"
-for f in $prefix.*.fa.gz; do
-    [ -e "$f" ] && mv "$f" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/"
+[ -f "$prefix.noclass.gz" ] || { echo "maxbin2: missing compressed noclass for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
+mv "$prefix.noclass.gz" "$wd/intermediates/binning/maxbin2/{sample}/"
+mv "$prefix.tooshort.gz" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded/"
+mv "$prefix.summary" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/"
+for f in "$prefix".*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/"; fi
 done
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned"
-cd "$wd"
-rm -rf .tmp/maxbin2_megahit_{sample}
 """
 
 [rules.resources]
@@ -503,15 +635,28 @@ output = [
 ]
 description = "Cut the SPAdes assembly into chunks (upstream CONCOCT_CUTUPFASTA)"
 shell = """
-mkdir -p intermediates/binning/concoct/{sample}
+set -euo pipefail
+wd=$(pwd)
+mkdir -p "$wd/intermediates/binning/concoct/{sample}"
+rm -f "$wd/intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}.fasta" \\
+      "$wd/intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}.bed"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-cutup-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+merge_last_args=""
+if [ "{config.bin_concoct_donotconcatlast}" != "true" ]; then
+    merge_last_args="--merge_last"
+fi
 cut_up_fasta.py \\
-    {input[0]} \\
+    "$wd/{input[0]}" \\
     -c {config.bin_concoct_chunksize} \\
     -o {config.bin_concoct_overlap} \\
-    --merge_last \\
+    $merge_last_args \\
     -b SPAdes-CONCOCT-{sample}.bed \\
     > SPAdes-CONCOCT-{sample}.fasta
-mv SPAdes-CONCOCT-{sample}.fasta SPAdes-CONCOCT-{sample}.bed intermediates/binning/concoct/{sample}/
+[ -s "SPAdes-CONCOCT-{sample}.fasta" ] || { echo "concoct cutup: empty fasta for SPAdes-{sample}" 1>&2; exit 1; }
+[ -s "SPAdes-CONCOCT-{sample}.bed" ] || { echo "concoct cutup: empty bed for SPAdes-{sample}" 1>&2; exit 1; }
+mv "SPAdes-CONCOCT-{sample}.fasta" "SPAdes-CONCOCT-{sample}.bed" "$wd/intermediates/binning/concoct/{sample}/"
 """
 
 [rules.resources]
@@ -531,15 +676,28 @@ output = [
 ]
 description = "Cut the MEGAHIT assembly into chunks (upstream CONCOCT_CUTUPFASTA)"
 shell = """
-mkdir -p intermediates/binning/concoct/{sample}
+set -euo pipefail
+wd=$(pwd)
+mkdir -p "$wd/intermediates/binning/concoct/{sample}"
+rm -f "$wd/intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}.fasta" \\
+      "$wd/intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}.bed"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-cutup-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+merge_last_args=""
+if [ "{config.bin_concoct_donotconcatlast}" != "true" ]; then
+    merge_last_args="--merge_last"
+fi
 cut_up_fasta.py \\
-    {input[0]} \\
+    "$wd/{input[0]}" \\
     -c {config.bin_concoct_chunksize} \\
     -o {config.bin_concoct_overlap} \\
-    --merge_last \\
+    $merge_last_args \\
     -b MEGAHIT-CONCOCT-{sample}.bed \\
     > MEGAHIT-CONCOCT-{sample}.fasta
-mv MEGAHIT-CONCOCT-{sample}.fasta MEGAHIT-CONCOCT-{sample}.bed intermediates/binning/concoct/{sample}/
+[ -s "MEGAHIT-CONCOCT-{sample}.fasta" ] || { echo "concoct cutup: empty fasta for MEGAHIT-{sample}" 1>&2; exit 1; }
+[ -s "MEGAHIT-CONCOCT-{sample}.bed" ] || { echo "concoct cutup: empty bed for MEGAHIT-{sample}" 1>&2; exit 1; }
+mv "MEGAHIT-CONCOCT-{sample}.fasta" "MEGAHIT-CONCOCT-{sample}.bed" "$wd/intermediates/binning/concoct/{sample}/"
 """
 
 [rules.resources]
@@ -561,12 +719,23 @@ output = ["intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}.tsv"]
 depends_on = ["concoct_cutup_spades", "bowtie2_align_spades"]
 description = "Coverage table of the cohort bams on the cut SPAdes contigs (upstream CONCOCT_CONCOCTCOVERAGETABLE)"
 shell = """
-bams=$(LC_ALL=C ls intermediates/binning/alignments/SPAdes/SPAdes-{sample}-*.bam)
-concoct_coverage_table.py \\
-    intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}.bed \\
-    $bams \\
-    > SPAdes-CONCOCT-{sample}.tsv
-mv SPAdes-CONCOCT-{sample}.tsv intermediates/binning/concoct/{sample}/
+set -euo pipefail
+wd=$(pwd)
+outdir="$wd/intermediates/binning/concoct/{sample}"
+out="$outdir/SPAdes-CONCOCT-{sample}.tsv"
+rm -f "$out"
+mkdir -p "$outdir"
+bams=$(LC_ALL=C ls "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-"*.bam) || {
+    echo "concoct table: no alignments for SPAdes-{sample}" 1>&2
+    exit 1
+}
+[ -n "$bams" ] || { echo "concoct table: no alignments for SPAdes-{sample}" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-table-concoct-table-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+concoct_coverage_table.py "$wd/{input[0]}" $bams > "SPAdes-CONCOCT-{sample}.tsv"
+[ -s "SPAdes-CONCOCT-{sample}.tsv" ] || { echo "concoct table: empty coverage table for SPAdes-{sample}" 1>&2; exit 1; }
+mv "SPAdes-CONCOCT-{sample}.tsv" "$out"
 """
 
 [rules.resources]
@@ -587,12 +756,23 @@ output = ["intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}.tsv"]
 depends_on = ["concoct_cutup_megahit", "bowtie2_align_megahit"]
 description = "Coverage table of the cohort bams on the cut MEGAHIT contigs (upstream CONCOCT_CONCOCTCOVERAGETABLE)"
 shell = """
-bams=$(LC_ALL=C ls intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-*.bam)
-concoct_coverage_table.py \\
-    intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}.bed \\
-    $bams \\
-    > MEGAHIT-CONCOCT-{sample}.tsv
-mv MEGAHIT-CONCOCT-{sample}.tsv intermediates/binning/concoct/{sample}/
+set -euo pipefail
+wd=$(pwd)
+outdir="$wd/intermediates/binning/concoct/{sample}"
+out="$outdir/MEGAHIT-CONCOCT-{sample}.tsv"
+rm -f "$out"
+mkdir -p "$outdir"
+bams=$(LC_ALL=C ls "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-"*.bam) || {
+    echo "concoct table: no alignments for MEGAHIT-{sample}" 1>&2
+    exit 1
+}
+[ -n "$bams" ] || { echo "concoct table: no alignments for MEGAHIT-{sample}" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-table-concoct-table-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+concoct_coverage_table.py "$wd/{input[0]}" $bams > "MEGAHIT-CONCOCT-{sample}.tsv"
+[ -s "MEGAHIT-CONCOCT-{sample}.tsv" ] || { echo "concoct table: empty coverage table for MEGAHIT-{sample}" 1>&2; exit 1; }
+mv "MEGAHIT-CONCOCT-{sample}.tsv" "$out"
 """
 
 [rules.resources]
@@ -614,12 +794,22 @@ output = ["intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}_cluste
 depends_on = ["concoct_table_spades"]
 description = "Clustering of the cut SPAdes contigs (upstream CONCOCT_CONCOCT)"
 shell = """
+set -euo pipefail
+wd=$(pwd)
+outdir="$wd/intermediates/binning/concoct/{sample}"
+out="$outdir/SPAdes-CONCOCT-{sample}_clustering_gt1000.csv"
+rm -f "$out"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-concoct-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 concoct \\
     --threads {threads} \\
-    --coverage_file intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}.tsv \\
-    --composition_file intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}.fasta \\
-    -b SPAdes-CONCOCT-{sample}
-mv SPAdes-CONCOCT-{sample}_clustering_gt1000.csv intermediates/binning/concoct/{sample}/
+    --coverage_file "$wd/{input[0]}" \\
+    --composition_file "$wd/{input[1]}" \\
+    -b "SPAdes-CONCOCT-{sample}"
+[ -s "SPAdes-CONCOCT-{sample}_clustering_gt1000.csv" ] || { echo "concoct: missing clustering for SPAdes-{sample}" 1>&2; exit 1; }
+mv "SPAdes-CONCOCT-{sample}_clustering_gt1000.csv" "$out"
 """
 
 [rules.resources]
@@ -640,12 +830,22 @@ output = ["intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}_clust
 depends_on = ["concoct_table_megahit"]
 description = "Clustering of the cut MEGAHIT contigs (upstream CONCOCT_CONCOCT)"
 shell = """
+set -euo pipefail
+wd=$(pwd)
+outdir="$wd/intermediates/binning/concoct/{sample}"
+out="$outdir/MEGAHIT-CONCOCT-{sample}_clustering_gt1000.csv"
+rm -f "$out"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-concoct-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 concoct \\
     --threads {threads} \\
-    --coverage_file intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}.tsv \\
-    --composition_file intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}.fasta \\
-    -b MEGAHIT-CONCOCT-{sample}
-mv MEGAHIT-CONCOCT-{sample}_clustering_gt1000.csv intermediates/binning/concoct/{sample}/
+    --coverage_file "$wd/{input[0]}" \\
+    --composition_file "$wd/{input[1]}" \\
+    -b "MEGAHIT-CONCOCT-{sample}"
+[ -s "MEGAHIT-CONCOCT-{sample}_clustering_gt1000.csv" ] || { echo "concoct: missing clustering for MEGAHIT-{sample}" 1>&2; exit 1; }
+mv "MEGAHIT-CONCOCT-{sample}_clustering_gt1000.csv" "$out"
 """
 
 [rules.resources]
@@ -667,16 +867,31 @@ output = [
 depends_on = ["concoct_spades"]
 description = "Merge the cut-up SPAdes clustering (upstream CONCOCT_MERGECUTUPCLUSTERING)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-merge_cutup_clustering.py \\
-    intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}_clustering_gt1000.csv \\
-    > SPAdes-CONCOCT-{sample}.csv
-mv SPAdes-CONCOCT-{sample}.csv intermediates/binning/concoct/{sample}/
+outdir="$wd/intermediates/binning/concoct/{sample}"
+out="$outdir/SPAdes-CONCOCT-{sample}.csv"
+rm -f "$out"
+for old in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/SPAdes-CONCOCT-{sample}"*; do
+    if [ -e "$old" ]; then rm -f "$old"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-merge-concoct-merge-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+merge_cutup_clustering.py "$wd/{input[0]}" > "SPAdes-CONCOCT-{sample}.csv"
+[ -s "SPAdes-CONCOCT-{sample}.csv" ] || { echo "concoct merge: empty merged clustering for SPAdes-{sample}" 1>&2; exit 1; }
+mv "SPAdes-CONCOCT-{sample}.csv" "$out"
 # upstream publishes every CONCOCT *.{txt,csv,tsv} artifact to CONCOCT/stats/
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats"
-for s in SPAdes-CONCOCT-{sample}_clustering_gt1000.csv SPAdes-CONCOCT-{sample}.csv SPAdes-CONCOCT-{sample}.tsv; do
-    [ -e "intermediates/binning/concoct/{sample}/$s" ] && cp "intermediates/binning/concoct/{sample}/$s" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/"
+for s in "SPAdes-CONCOCT-{sample}_clustering_gt1000.csv" "SPAdes-CONCOCT-{sample}.csv" "SPAdes-CONCOCT-{sample}.tsv"; do
+    if [ -e "$outdir/$s" ]; then
+        cp "$outdir/$s" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/"
+    fi
 done
+[ -s "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/SPAdes-CONCOCT-{sample}.csv" ] || {
+    echo "concoct merge: published stats missing for SPAdes-{sample}" 1>&2
+    exit 1
+}
 """
 
 [rules.resources]
@@ -697,16 +912,31 @@ output = [
 depends_on = ["concoct_megahit"]
 description = "Merge the cut-up MEGAHIT clustering (upstream CONCOCT_MERGECUTUPCLUSTERING)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-merge_cutup_clustering.py \\
-    intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}_clustering_gt1000.csv \\
-    > MEGAHIT-CONCOCT-{sample}.csv
-mv MEGAHIT-CONCOCT-{sample}.csv intermediates/binning/concoct/{sample}/
+outdir="$wd/intermediates/binning/concoct/{sample}"
+out="$outdir/MEGAHIT-CONCOCT-{sample}.csv"
+rm -f "$out"
+for old in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/MEGAHIT-CONCOCT-{sample}"*; do
+    if [ -e "$old" ]; then rm -f "$old"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-merge-concoct-merge-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+merge_cutup_clustering.py "$wd/{input[0]}" > "MEGAHIT-CONCOCT-{sample}.csv"
+[ -s "MEGAHIT-CONCOCT-{sample}.csv" ] || { echo "concoct merge: empty merged clustering for MEGAHIT-{sample}" 1>&2; exit 1; }
+mv "MEGAHIT-CONCOCT-{sample}.csv" "$out"
 # upstream publishes every CONCOCT *.{txt,csv,tsv} artifact to CONCOCT/stats/
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats"
-for s in MEGAHIT-CONCOCT-{sample}_clustering_gt1000.csv MEGAHIT-CONCOCT-{sample}.csv MEGAHIT-CONCOCT-{sample}.tsv; do
-    [ -e "intermediates/binning/concoct/{sample}/$s" ] && cp "intermediates/binning/concoct/{sample}/$s" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/"
+for s in "MEGAHIT-CONCOCT-{sample}_clustering_gt1000.csv" "MEGAHIT-CONCOCT-{sample}.csv" "MEGAHIT-CONCOCT-{sample}.tsv"; do
+    if [ -e "$outdir/$s" ]; then
+        cp "$outdir/$s" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/"
+    fi
 done
+[ -s "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/MEGAHIT-CONCOCT-{sample}.csv" ] || {
+    echo "concoct merge: published stats missing for MEGAHIT-{sample}" 1>&2
+    exit 1
+}
 """
 
 [rules.resources]
@@ -728,23 +958,39 @@ output = ["{config.out_dir}/GenomeBinning/CONCOCT/bins", "{config.out_dir}/Genom
 depends_on = ["concoct_merge_spades"]
 description = "Extract the SPAdes CONCOCT bins (upstream CONCOCT_EXTRACTFASTABINS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/concoct_spades_{sample} && cd .tmp/concoct_spades_{sample}
+for old in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"* \\
+           "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}"*; do
+    if [ -e "$old" ]; then rm -f "$old"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-extract-concoct-extract-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
 prefix=SPAdes-CONCOCT-{sample}
 extract_fasta_bins.py \\
     assembly.fa \\
-    "$wd/intermediates/binning/concoct/{sample}/$prefix.csv" \\
-    --output_path $prefix
-for i in $prefix/*.fa; do
-    mv "$i" "$(basename "$i")"
-    gzip "$(basename "$i")"
+    "$wd/{input[1]}" \\
+    --output_path "$prefix"
+[ -d "$prefix" ] || { echo "concoct extract: missing output dir for SPAdes-{sample}" 1>&2; exit 1; }
+n=0
+for f in "$prefix"/*.fa; do
+    [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "concoct extract: empty bin $f for SPAdes-{sample}" 1>&2; exit 1; }
+    gzip -f "$f"
+    n=$((n + 1))
 done
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins"
-mv ${prefix}_*.fa.gz "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned"
-cd "$wd"
-rm -rf .tmp/concoct_spades_{sample}
+[ "$n" -gt 0 ] || { echo "concoct extract: no bins produced for SPAdes-{sample}" 1>&2; exit 1; }
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins" \\
+         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned"
+for f in "$prefix"/*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"; fi
+done
+for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"*; do
+    [ -e "$f" ] || { echo "concoct extract: published bins missing for SPAdes-{sample}" 1>&2; exit 1; }
+    break
+done
 """
 
 [rules.resources]
@@ -765,23 +1011,39 @@ output = ["{config.out_dir}/GenomeBinning/CONCOCT/bins", "{config.out_dir}/Genom
 depends_on = ["concoct_merge_megahit"]
 description = "Extract the MEGAHIT CONCOCT bins (upstream CONCOCT_EXTRACTFASTABINS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/concoct_megahit_{sample} && cd .tmp/concoct_megahit_{sample}
+for old in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"* \\
+           "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}"*; do
+    if [ -e "$old" ]; then rm -f "$old"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-extract-concoct-extract-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
 prefix=MEGAHIT-CONCOCT-{sample}
 extract_fasta_bins.py \\
     assembly.fa \\
-    "$wd/intermediates/binning/concoct/{sample}/$prefix.csv" \\
-    --output_path $prefix
-for i in $prefix/*.fa; do
-    mv "$i" "$(basename "$i")"
-    gzip "$(basename "$i")"
+    "$wd/{input[1]}" \\
+    --output_path "$prefix"
+[ -d "$prefix" ] || { echo "concoct extract: missing output dir for MEGAHIT-{sample}" 1>&2; exit 1; }
+n=0
+for f in "$prefix"/*.fa; do
+    [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "concoct extract: empty bin $f for MEGAHIT-{sample}" 1>&2; exit 1; }
+    gzip -f "$f"
+    n=$((n + 1))
 done
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins"
-mv ${prefix}_*.fa.gz "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned"
-cd "$wd"
-rm -rf .tmp/concoct_megahit_{sample}
+[ "$n" -gt 0 ] || { echo "concoct extract: no bins produced for MEGAHIT-{sample}" 1>&2; exit 1; }
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins" \\
+         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned"
+for f in "$prefix"/*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"; fi
+done
+for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"*; do
+    [ -e "$f" ] || { echo "concoct extract: published bins missing for MEGAHIT-{sample}" 1>&2; exit 1; }
+    break
+done
 """
 
 [rules.resources]
@@ -810,12 +1072,22 @@ output = [
 depends_on = ["bowtie2_align_spades"]
 description = "Binning of the SPAdes assembly with COMEBin (upstream COMEBIN_RUNCOMEBIN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/comebin_spades_{sample} && cd .tmp/comebin_spades_{sample}
+for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}."*.fa.gz; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-comebin-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 cat "$wd/{input[0]}" > local_assembly.fasta
-mkdir bam/
-for b in "$wd"/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-*.bam; do
-    ln -sf "$b" bam/$(basename "$b")
+[ -s local_assembly.fasta ] || { echo "comebin: empty assembly for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
+mkdir bam
+bams=$(LC_ALL=C ls "$wd"/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-*.bam)
+[ -n "$bams" ] || { echo "comebin: no alignments for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
+for b in $bams; do
+    [ -s "$b" ] || { echo "comebin: empty alignment $b" 1>&2; exit 1; }
+    ln -sf "$b" "bam/$(basename "$b")"
 done
 prefix=SPAdes-COMEBin-{sample}
 run_comebin.sh \\
@@ -823,17 +1095,32 @@ run_comebin.sh \\
     -a local_assembly.fasta \\
     -p bam/ \\
     -o .
-mv comebin_res $prefix
-find $prefix/comebin_res_bins/*.fa -exec gzip {} +
-for filename in $prefix/comebin_res_bins/*.fa.gz; do
-    mv "$filename" "$prefix/comebin_res_bins/$prefix.$(basename "$filename")"
+[ -d comebin_res/comebin_res_bins ] || { echo "comebin: missing comebin_res_bins for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
+[ -s comebin_res/comebin_res.tsv ] || { echo "comebin: missing/empty comebin_res.tsv for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
+[ -s comebin_res/comebin.log ] || { echo "comebin: missing/empty comebin.log for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
+n_bins=0
+for f in comebin_res/comebin_res_bins/*.fa; do
+    [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "comebin: empty bin $f for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
+    gzip -f "$f"
+    n_bins=$((n_bins + 1))
 done
-rm local_assembly.fasta
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins" "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned" "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats"
-mv $prefix/comebin_res_bins/*.fa.gz "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/"
-mv $prefix/comebin_res.tsv $prefix/comebin.log "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats/"
-cd "$wd"
-rm -rf .tmp/comebin_spades_{sample}
+[ "$n_bins" -gt 0 ] || { echo "comebin: no bins produced for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
+mv comebin_res "$prefix"
+for filename in "$prefix"/comebin_res_bins/*.fa.gz; do
+    if [ -e "$filename" ]; then mv "$filename" "$prefix/comebin_res_bins/$prefix.$(basename "$filename")"; fi
+done
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins" \\
+         "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned" \\
+         "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats"
+for f in "$prefix"/comebin_res_bins/*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/"; fi
+done
+mv "$prefix/comebin_res.tsv" "$prefix/comebin.log" "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats/"
+for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}."*.fa.gz; do
+    [ -e "$f" ] || { echo "comebin: published bins missing for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
+    break
+done
 """
 
 [rules.resources]
@@ -858,12 +1145,22 @@ output = [
 depends_on = ["bowtie2_align_megahit"]
 description = "Binning of the MEGAHIT assembly with COMEBin (upstream COMEBIN_RUNCOMEBIN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/comebin_megahit_{sample} && cd .tmp/comebin_megahit_{sample}
+for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}."*.fa.gz; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-comebin-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 cat "$wd/{input[0]}" > local_assembly.fasta
-mkdir bam/
-for b in "$wd"/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-*.bam; do
-    ln -sf "$b" bam/$(basename "$b")
+[ -s local_assembly.fasta ] || { echo "comebin: empty assembly for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
+mkdir bam
+bams=$(LC_ALL=C ls "$wd"/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-*.bam)
+[ -n "$bams" ] || { echo "comebin: no alignments for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
+for b in $bams; do
+    [ -s "$b" ] || { echo "comebin: empty alignment $b" 1>&2; exit 1; }
+    ln -sf "$b" "bam/$(basename "$b")"
 done
 prefix=MEGAHIT-COMEBin-{sample}
 run_comebin.sh \\
@@ -871,17 +1168,32 @@ run_comebin.sh \\
     -a local_assembly.fasta \\
     -p bam/ \\
     -o .
-mv comebin_res $prefix
-find $prefix/comebin_res_bins/*.fa -exec gzip {} +
-for filename in $prefix/comebin_res_bins/*.fa.gz; do
-    mv "$filename" "$prefix/comebin_res_bins/$prefix.$(basename "$filename")"
+[ -d comebin_res/comebin_res_bins ] || { echo "comebin: missing comebin_res_bins for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
+[ -s comebin_res/comebin_res.tsv ] || { echo "comebin: missing/empty comebin_res.tsv for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
+[ -s comebin_res/comebin.log ] || { echo "comebin: missing/empty comebin.log for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
+n_bins=0
+for f in comebin_res/comebin_res_bins/*.fa; do
+    [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "comebin: empty bin $f for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
+    gzip -f "$f"
+    n_bins=$((n_bins + 1))
 done
-rm local_assembly.fasta
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins" "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned" "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats"
-mv $prefix/comebin_res_bins/*.fa.gz "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/"
-mv $prefix/comebin_res.tsv $prefix/comebin.log "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats/"
-cd "$wd"
-rm -rf .tmp/comebin_megahit_{sample}
+[ "$n_bins" -gt 0 ] || { echo "comebin: no bins produced for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
+mv comebin_res "$prefix"
+for filename in "$prefix"/comebin_res_bins/*.fa.gz; do
+    if [ -e "$filename" ]; then mv "$filename" "$prefix/comebin_res_bins/$prefix.$(basename "$filename")"; fi
+done
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins" \\
+         "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned" \\
+         "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats"
+for f in "$prefix"/comebin_res_bins/*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/"; fi
+done
+mv "$prefix/comebin_res.tsv" "$prefix/comebin.log" "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats/"
+for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}."*.fa.gz; do
+    [ -e "$f" ] || { echo "comebin: published bins missing for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
+    break
+done
 """
 
 [rules.resources]
@@ -902,16 +1214,22 @@ input = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa"]
 output = ["intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}_kmer_4_f{config.min_contig_size}.csv.gz"]
 description = "4-mer composition profile of the SPAdes assembly (upstream METABINNER_KMER)"
 shell = """
-mkdir -p intermediates/binning/metabinner/{sample}
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/mb_kmer_spades_{sample} && cd .tmp/mb_kmer_spades_{sample}
+out="$wd/intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}_kmer_4_f{config.min_contig_size}.csv.gz"
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mb-kmer-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
-metabinner_path=$(dirname $(which run_metabinner.sh))
-python $metabinner_path/scripts/gen_kmer.py assembly.fa {config.min_contig_size} 4
-gzip -cn assembly_kmer_4_f{config.min_contig_size}.csv > SPAdes-MetaBinner-{sample}_kmer_4_f{config.min_contig_size}.csv.gz
-mv SPAdes-MetaBinner-{sample}_kmer_4_f{config.min_contig_size}.csv.gz "$wd/intermediates/binning/metabinner/{sample}/"
-cd "$wd"
-rm -rf .tmp/mb_kmer_spades_{sample}
+metabinner_run=$(command -v run_metabinner.sh) || { echo "metabinner: run_metabinner.sh not found on PATH" 1>&2; exit 1; }
+metabinner_path=$(dirname "$metabinner_run")
+python "$metabinner_path/scripts/gen_kmer.py" assembly.fa {config.min_contig_size} 4
+[ -s "assembly_kmer_4_f{config.min_contig_size}.csv" ] || { echo "metabinner: gen_kmer produced no profile for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+gzip -cn "assembly_kmer_4_f{config.min_contig_size}.csv" > "SPAdes-MetaBinner-{sample}_kmer_4_f{config.min_contig_size}.csv.gz"
+[ -s "SPAdes-MetaBinner-{sample}_kmer_4_f{config.min_contig_size}.csv.gz" ] || { echo "metabinner: empty kmer profile for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/binning/metabinner/{sample}"
+mv "SPAdes-MetaBinner-{sample}_kmer_4_f{config.min_contig_size}.csv.gz" "$wd/intermediates/binning/metabinner/{sample}/"
 """
 
 [rules.resources]
@@ -928,16 +1246,22 @@ input = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa"]
 output = ["intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}_kmer_4_f{config.min_contig_size}.csv.gz"]
 description = "4-mer composition profile of the MEGAHIT assembly (upstream METABINNER_KMER)"
 shell = """
-mkdir -p intermediates/binning/metabinner/{sample}
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/mb_kmer_megahit_{sample} && cd .tmp/mb_kmer_megahit_{sample}
+out="$wd/intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}_kmer_4_f{config.min_contig_size}.csv.gz"
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mb-kmer-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
-metabinner_path=$(dirname $(which run_metabinner.sh))
-python $metabinner_path/scripts/gen_kmer.py assembly.fa {config.min_contig_size} 4
-gzip -cn assembly_kmer_4_f{config.min_contig_size}.csv > MEGAHIT-MetaBinner-{sample}_kmer_4_f{config.min_contig_size}.csv.gz
-mv MEGAHIT-MetaBinner-{sample}_kmer_4_f{config.min_contig_size}.csv.gz "$wd/intermediates/binning/metabinner/{sample}/"
-cd "$wd"
-rm -rf .tmp/mb_kmer_megahit_{sample}
+metabinner_run=$(command -v run_metabinner.sh) || { echo "metabinner: run_metabinner.sh not found on PATH" 1>&2; exit 1; }
+metabinner_path=$(dirname "$metabinner_run")
+python "$metabinner_path/scripts/gen_kmer.py" assembly.fa {config.min_contig_size} 4
+[ -s "assembly_kmer_4_f{config.min_contig_size}.csv" ] || { echo "metabinner: gen_kmer produced no profile for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+gzip -cn "assembly_kmer_4_f{config.min_contig_size}.csv" > "MEGAHIT-MetaBinner-{sample}_kmer_4_f{config.min_contig_size}.csv.gz"
+[ -s "MEGAHIT-MetaBinner-{sample}_kmer_4_f{config.min_contig_size}.csv.gz" ] || { echo "metabinner: empty kmer profile for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/binning/metabinner/{sample}"
+mv "MEGAHIT-MetaBinner-{sample}_kmer_4_f{config.min_contig_size}.csv.gz" "$wd/intermediates/binning/metabinner/{sample}/"
 """
 
 [rules.resources]
@@ -955,16 +1279,22 @@ input = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa"]
 output = ["intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}.{config.min_contig_size}.fa"]
 description = "Remove too-short contigs from the SPAdes assembly (upstream METABINNER_TOOSHORT)"
 shell = """
-mkdir -p intermediates/binning/metabinner/{sample}
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/mb_tooshort_spades_{sample} && cd .tmp/mb_tooshort_spades_{sample}
+out="$wd/intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}.{config.min_contig_size}.fa"
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mb-tooshort-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
-metabinner_path=$(dirname $(which run_metabinner.sh))
-python $metabinner_path/scripts/Filter_tooshort.py assembly.fa {config.min_contig_size}
-mv assembly_{config.min_contig_size}.fa SPAdes-MetaBinner-{sample}.{config.min_contig_size}.fa
-mv SPAdes-MetaBinner-{sample}.{config.min_contig_size}.fa "$wd/intermediates/binning/metabinner/{sample}/"
-cd "$wd"
-rm -rf .tmp/mb_tooshort_spades_{sample}
+metabinner_run=$(command -v run_metabinner.sh) || { echo "metabinner: run_metabinner.sh not found on PATH" 1>&2; exit 1; }
+metabinner_path=$(dirname "$metabinner_run")
+python "$metabinner_path/scripts/Filter_tooshort.py" assembly.fa {config.min_contig_size}
+[ -s "assembly_{config.min_contig_size}.fa" ] || { echo "metabinner: Filter_tooshort produced no contigs for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+mv "assembly_{config.min_contig_size}.fa" "SPAdes-MetaBinner-{sample}.{config.min_contig_size}.fa"
+[ -s "SPAdes-MetaBinner-{sample}.{config.min_contig_size}.fa" ] || { echo "metabinner: empty filtered assembly for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/binning/metabinner/{sample}"
+mv "SPAdes-MetaBinner-{sample}.{config.min_contig_size}.fa" "$wd/intermediates/binning/metabinner/{sample}/"
 """
 
 [rules.resources]
@@ -981,16 +1311,22 @@ input = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa"]
 output = ["intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}.{config.min_contig_size}.fa"]
 description = "Remove too-short contigs from the MEGAHIT assembly (upstream METABINNER_TOOSHORT)"
 shell = """
-mkdir -p intermediates/binning/metabinner/{sample}
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/mb_tooshort_megahit_{sample} && cd .tmp/mb_tooshort_megahit_{sample}
+out="$wd/intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}.{config.min_contig_size}.fa"
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mb-tooshort-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
-metabinner_path=$(dirname $(which run_metabinner.sh))
-python $metabinner_path/scripts/Filter_tooshort.py assembly.fa {config.min_contig_size}
-mv assembly_{config.min_contig_size}.fa MEGAHIT-MetaBinner-{sample}.{config.min_contig_size}.fa
-mv MEGAHIT-MetaBinner-{sample}.{config.min_contig_size}.fa "$wd/intermediates/binning/metabinner/{sample}/"
-cd "$wd"
-rm -rf .tmp/mb_tooshort_megahit_{sample}
+metabinner_run=$(command -v run_metabinner.sh) || { echo "metabinner: run_metabinner.sh not found on PATH" 1>&2; exit 1; }
+metabinner_path=$(dirname "$metabinner_run")
+python "$metabinner_path/scripts/Filter_tooshort.py" assembly.fa {config.min_contig_size}
+[ -s "assembly_{config.min_contig_size}.fa" ] || { echo "metabinner: Filter_tooshort produced no contigs for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+mv "assembly_{config.min_contig_size}.fa" "MEGAHIT-MetaBinner-{sample}.{config.min_contig_size}.fa"
+[ -s "MEGAHIT-MetaBinner-{sample}.{config.min_contig_size}.fa" ] || { echo "metabinner: empty filtered assembly for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/binning/metabinner/{sample}"
+mv "MEGAHIT-MetaBinner-{sample}.{config.min_contig_size}.fa" "$wd/intermediates/binning/metabinner/{sample}/"
 """
 
 [rules.resources]
@@ -1016,33 +1352,38 @@ output = [
 depends_on = ["metabinner_kmer_spades", "metabinner_tooshort_spades", "depths_spades"]
 description = "Run MetaBinner on the SPAdes assembly (upstream METABINNER_METABINNER)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/metabinner/{sample}
-mkdir -p .tmp/mb_run_spades_{sample} && cd .tmp/mb_run_spades_{sample}
+rm -f "$wd/intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}.tsv.gz" \\
+      "$wd/intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}.metabinner.log.gz"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mb-run-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/{input[0]}" filtered.fa
 ln -sf "$wd/{input[1]}" kmer.csv.gz
 ln -sf "$wd/{input[2]}" depth.txt.gz
-# unzip kmer file
 zcat kmer.csv.gz > kmer_profile.csv
-# create coverage profile in MetaBinner format (contigs >= min_contig_size)
+[ -s kmer_profile.csv ] || { echo "metabinner: empty kmer profile for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
 zcat depth.txt.gz | awk '{if ($2>{config.min_contig_size}) print $0 }' | cut -f -1,4- > coverage_profile.tsv
-# requires absolute paths
-metabinner_path=$(dirname $(which run_metabinner.sh))
+[ -s coverage_profile.tsv ] || { echo "metabinner: empty coverage profile for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+metabinner_run=$(command -v run_metabinner.sh) || { echo "metabinner: run_metabinner.sh not found on PATH" 1>&2; exit 1; }
+metabinner_path=$(dirname "$metabinner_run")
 prefix=SPAdes-MetaBinner-{sample}
-bash run_metabinner.sh \\
+bash "$metabinner_run" \\
     -a "$wd/{input[0]}" \\
-    -o "$wd/.tmp/mb_run_spades_{sample}/$prefix" \\
-    -d "$wd/.tmp/mb_run_spades_{sample}/coverage_profile.tsv" \\
-    -k "$wd/.tmp/mb_run_spades_{sample}/kmer_profile.csv" \\
+    -o "$scratch/$prefix" \\
+    -d "$scratch/coverage_profile.tsv" \\
+    -k "$scratch/kmer_profile.csv" \\
     -t {threads} \\
-    -p $metabinner_path \\
+    -p "$metabinner_path" \\
     -s {config.bin_metabinner_scale}
-rm kmer_profile.csv
-gzip -cn $prefix/metabinner_res/metabinner_result.tsv > $prefix.tsv.gz
-gzip -cn $prefix/metabinner_res/result.log > $prefix.metabinner.log.gz
-mv $prefix.tsv.gz $prefix.metabinner.log.gz "$wd/intermediates/binning/metabinner/{sample}/"
-cd "$wd"
-rm -rf .tmp/mb_run_spades_{sample}
+[ -s "$prefix/metabinner_res/metabinner_result.tsv" ] || { echo "metabinner: missing/empty result TSV for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+[ -s "$prefix/metabinner_res/result.log" ] || { echo "metabinner: missing/empty result log for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+gzip -cn "$prefix/metabinner_res/metabinner_result.tsv" > "$prefix.tsv.gz"
+gzip -cn "$prefix/metabinner_res/result.log" > "$prefix.metabinner.log.gz"
+[ -s "$prefix.tsv.gz" ] && [ -s "$prefix.metabinner.log.gz" ] || { echo "metabinner: empty compressed outputs for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/binning/metabinner/{sample}"
+mv "$prefix.tsv.gz" "$prefix.metabinner.log.gz" "$wd/intermediates/binning/metabinner/{sample}/"
 """
 
 [rules.resources]
@@ -1067,30 +1408,38 @@ output = [
 depends_on = ["metabinner_kmer_megahit", "metabinner_tooshort_megahit", "depths_megahit"]
 description = "Run MetaBinner on the MEGAHIT assembly (upstream METABINNER_METABINNER)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/metabinner/{sample}
-mkdir -p .tmp/mb_run_megahit_{sample} && cd .tmp/mb_run_megahit_{sample}
+rm -f "$wd/intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}.tsv.gz" \\
+      "$wd/intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}.metabinner.log.gz"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mb-run-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/{input[0]}" filtered.fa
 ln -sf "$wd/{input[1]}" kmer.csv.gz
 ln -sf "$wd/{input[2]}" depth.txt.gz
 zcat kmer.csv.gz > kmer_profile.csv
+[ -s kmer_profile.csv ] || { echo "metabinner: empty kmer profile for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
 zcat depth.txt.gz | awk '{if ($2>{config.min_contig_size}) print $0 }' | cut -f -1,4- > coverage_profile.tsv
-metabinner_path=$(dirname $(which run_metabinner.sh))
+[ -s coverage_profile.tsv ] || { echo "metabinner: empty coverage profile for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+metabinner_run=$(command -v run_metabinner.sh) || { echo "metabinner: run_metabinner.sh not found on PATH" 1>&2; exit 1; }
+metabinner_path=$(dirname "$metabinner_run")
 prefix=MEGAHIT-MetaBinner-{sample}
-bash run_metabinner.sh \\
+bash "$metabinner_run" \\
     -a "$wd/{input[0]}" \\
-    -o "$wd/.tmp/mb_run_megahit_{sample}/$prefix" \\
-    -d "$wd/.tmp/mb_run_megahit_{sample}/coverage_profile.tsv" \\
-    -k "$wd/.tmp/mb_run_megahit_{sample}/kmer_profile.csv" \\
+    -o "$scratch/$prefix" \\
+    -d "$scratch/coverage_profile.tsv" \\
+    -k "$scratch/kmer_profile.csv" \\
     -t {threads} \\
-    -p $metabinner_path \\
+    -p "$metabinner_path" \\
     -s {config.bin_metabinner_scale}
-rm kmer_profile.csv
-gzip -cn $prefix/metabinner_res/metabinner_result.tsv > $prefix.tsv.gz
-gzip -cn $prefix/metabinner_res/result.log > $prefix.metabinner.log.gz
-mv $prefix.tsv.gz $prefix.metabinner.log.gz "$wd/intermediates/binning/metabinner/{sample}/"
-cd "$wd"
-rm -rf .tmp/mb_run_megahit_{sample}
+[ -s "$prefix/metabinner_res/metabinner_result.tsv" ] || { echo "metabinner: missing/empty result TSV for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+[ -s "$prefix/metabinner_res/result.log" ] || { echo "metabinner: missing/empty result log for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+gzip -cn "$prefix/metabinner_res/metabinner_result.tsv" > "$prefix.tsv.gz"
+gzip -cn "$prefix/metabinner_res/result.log" > "$prefix.metabinner.log.gz"
+[ -s "$prefix.tsv.gz" ] && [ -s "$prefix.metabinner.log.gz" ] || { echo "metabinner: empty compressed outputs for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/binning/metabinner/{sample}"
+mv "$prefix.tsv.gz" "$prefix.metabinner.log.gz" "$wd/intermediates/binning/metabinner/{sample}/"
 """
 
 [rules.resources]
@@ -1117,28 +1466,56 @@ output = [
 depends_on = ["metabinner_run_spades"]
 description = "Extract the SPAdes MetaBinner bins (upstream METABINNER_BINS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/mb_bins_spades_{sample} && cd .tmp/mb_bins_spades_{sample}
+rm -f "$wd/intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}.unbinned.fa.gz"
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}."*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/SPAdes-MetaBinner-{sample}."*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}."*.fa.gz; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mb-bins-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
 zcat "$wd/{input[1]}" > membership.tsv
+[ -s membership.tsv ] || { echo "metabinner: empty membership for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
 prefix=SPAdes-MetaBinner-{sample}
-python "$wd/scripts/create_metabinner_bins.py" membership.tsv assembly.fa ./bins $prefix {config.min_contig_size}
+python "$wd/scripts/create_metabinner_bins.py" membership.tsv assembly.fa ./bins "$prefix" {config.min_contig_size}
+n_bins=0
+for f in bins/*.fa.gz; do
+    [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "metabinner: empty bin archive $f for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+    gzip -dc "$f" > "$f.uncompressed"
+    [ -s "$f.uncompressed" ] || { echo "metabinner: empty bin $f for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+    rm -f "$f.uncompressed"
+    n_bins=$((n_bins + 1))
+done
+[ "$n_bins" -gt 0 ] || { echo "metabinner: no bins produced for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+# upstream emits *.unbinned.fa.gz only when some contigs are unbinned; an
+# explicit empty archive keeps the port's declared-output contract honest.
+if [ ! -f "$prefix.unbinned.fa.gz" ]; then
+    echo "metabinner: no unbinned contigs for SPAdes-MetaBinner-{sample}; emitting empty unbinned archive" 1>&2
+    : | gzip -cn > "$prefix.unbinned.fa.gz"
+fi
+gzip -t "$prefix.unbinned.fa.gz" || { echo "metabinner: corrupt unbinned archive for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded" \\
          "$wd/intermediates/binning/metabinner/{sample}"
 # upstream METABINNER_BINS publishes tooShort/lowDepth to MetaBinner/discarded
-# and unbinned to MetaBinner/unbinned; create_metabinner_bins.py never emits a
-# lowDepth file, so that move is guarded
-[ -e $prefix.tooShort.fa.gz ] && mv $prefix.tooShort.fa.gz "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/"
-[ -e $prefix.lowDepth.fa.gz ] && mv $prefix.lowDepth.fa.gz "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/"
-mv $prefix.unbinned.fa.gz "$wd/intermediates/binning/metabinner/{sample}/"
+for f in "$prefix".tooShort.fa.gz "$prefix".lowDepth.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/"; fi
+done
+mv "$prefix.unbinned.fa.gz" "$wd/intermediates/binning/metabinner/{sample}/"
 cp "$wd/intermediates/binning/metabinner/{sample}/$prefix.unbinned.fa.gz" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/"
-if ls bins/*.fa.gz >/dev/null 2>&1; then
-    mv bins/*.fa.gz "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/"
-fi
-cd "$wd"
-rm -rf .tmp/mb_bins_spades_{sample}
+for f in bins/*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/"; fi
+done
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}."*.fa.gz; do
+    [ -e "$f" ] || { echo "metabinner: published bins missing for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+    break
+done
 """
 
 [rules.resources]
@@ -1164,28 +1541,56 @@ output = [
 depends_on = ["metabinner_run_megahit"]
 description = "Extract the MEGAHIT MetaBinner bins (upstream METABINNER_BINS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/mb_bins_megahit_{sample} && cd .tmp/mb_bins_megahit_{sample}
+rm -f "$wd/intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}.unbinned.fa.gz"
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}."*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/MEGAHIT-MetaBinner-{sample}."*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}."*.fa.gz; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mb-bins-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
 zcat "$wd/{input[1]}" > membership.tsv
+[ -s membership.tsv ] || { echo "metabinner: empty membership for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
 prefix=MEGAHIT-MetaBinner-{sample}
-python "$wd/scripts/create_metabinner_bins.py" membership.tsv assembly.fa ./bins $prefix {config.min_contig_size}
+python "$wd/scripts/create_metabinner_bins.py" membership.tsv assembly.fa ./bins "$prefix" {config.min_contig_size}
+n_bins=0
+for f in bins/*.fa.gz; do
+    [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "metabinner: empty bin archive $f for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+    gzip -dc "$f" > "$f.uncompressed"
+    [ -s "$f.uncompressed" ] || { echo "metabinner: empty bin $f for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+    rm -f "$f.uncompressed"
+    n_bins=$((n_bins + 1))
+done
+[ "$n_bins" -gt 0 ] || { echo "metabinner: no bins produced for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+# upstream emits *.unbinned.fa.gz only when some contigs are unbinned; an
+# explicit empty archive keeps the port's declared-output contract honest.
+if [ ! -f "$prefix.unbinned.fa.gz" ]; then
+    echo "metabinner: no unbinned contigs for MEGAHIT-MetaBinner-{sample}; emitting empty unbinned archive" 1>&2
+    : | gzip -cn > "$prefix.unbinned.fa.gz"
+fi
+gzip -t "$prefix.unbinned.fa.gz" || { echo "metabinner: corrupt unbinned archive for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded" \\
          "$wd/intermediates/binning/metabinner/{sample}"
 # upstream METABINNER_BINS publishes tooShort/lowDepth to MetaBinner/discarded
-# and unbinned to MetaBinner/unbinned; create_metabinner_bins.py never emits a
-# lowDepth file, so that move is guarded
-[ -e $prefix.tooShort.fa.gz ] && mv $prefix.tooShort.fa.gz "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/"
-[ -e $prefix.lowDepth.fa.gz ] && mv $prefix.lowDepth.fa.gz "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/"
-mv $prefix.unbinned.fa.gz "$wd/intermediates/binning/metabinner/{sample}/"
+for f in "$prefix".tooShort.fa.gz "$prefix".lowDepth.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/"; fi
+done
+mv "$prefix.unbinned.fa.gz" "$wd/intermediates/binning/metabinner/{sample}/"
 cp "$wd/intermediates/binning/metabinner/{sample}/$prefix.unbinned.fa.gz" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/"
-if ls bins/*.fa.gz >/dev/null 2>&1; then
-    mv bins/*.fa.gz "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/"
-fi
-cd "$wd"
-rm -rf .tmp/mb_bins_megahit_{sample}
+for f in bins/*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/"; fi
+done
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}."*.fa.gz; do
+    [ -e "$f" ] || { echo "metabinner: published bins missing for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+    break
+done
 """
 
 [rules.resources]
@@ -1214,10 +1619,22 @@ output = [
 depends_on = ["bowtie2_align_spades"]
 description = "Binning of the SPAdes assembly with SemiBin2 (upstream SEMIBIN_SINGLEEASYBIN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/semibin_spades_{sample} && cd .tmp/semibin_spades_{sample}
+for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}"*.fa.gz; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+rm -f "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/SPAdes-SemiBin2-{sample}.SemiBinRun.log"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-semibin-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
 bams=$(LC_ALL=C ls "$wd"/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-*.bam)
+[ -n "$bams" ] || { echo "semibin: no alignments for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
+for b in $bams; do
+    [ -s "$b" ] || { echo "semibin: empty alignment $b" 1>&2; exit 1; }
+done
 prefix=SPAdes-SemiBin2-{sample}
 # upstream passes --environment only for single-sample cohorts
 env_args=""
@@ -1237,19 +1654,36 @@ SemiBin2 \\
     --engine cpu \\
     --sequencing-type short_reads \\
     $env_args
-mv ./$prefix/output_bins/ bins/
-mv ./$prefix/SemiBinRun.log $prefix.SemiBinRun.log
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log"
+[ -d "$prefix/output_bins" ] || { echo "semibin: missing output_bins for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
+[ -s "$prefix/SemiBinRun.log" ] || { echo "semibin: missing/empty SemiBinRun.log for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
+n_out=0
+for f in "$prefix"/output_bins/*.fa.gz; do
+    [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "semibin: empty archive $f for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
+    gzip -dc "$f" > "$f.uncompressed"
+    [ -s "$f.uncompressed" ] || { echo "semibin: empty bin $f for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
+    rm -f "$f.uncompressed"
+    n_out=$((n_out + 1))
+done
+[ "$n_out" -gt 0 ] || { echo "semibin: no bins produced for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
+mv "$prefix/output_bins/" bins
+mv "$prefix/SemiBinRun.log" "$prefix.SemiBinRun.log"
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" \\
+         "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned" \\
+         "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log"
 # Unbinned contigs feed the BUSCO/QUAST "unclassified" QC inputs.
-if ls bins/*unbinned*.fa.gz >/dev/null 2>&1; then
-    mv bins/*unbinned*.fa.gz "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/"
-fi
-if ls bins/*.fa.gz >/dev/null 2>&1; then
-    mv bins/*.fa.gz "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/"
-fi
-mv $prefix.SemiBinRun.log "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/"
-cd "$wd"
-rm -rf .tmp/semibin_spades_{sample}
+for f in bins/*unbinned*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/"; fi
+done
+for f in bins/*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/"; fi
+done
+mv "$prefix.SemiBinRun.log" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/"
+for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}"*.fa.gz; do
+    [ -e "$f" ] || { echo "semibin: published outputs missing for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
+    break
+done
 """
 
 [rules.resources]
@@ -1274,10 +1708,22 @@ output = [
 depends_on = ["bowtie2_align_megahit"]
 description = "Binning of the MEGAHIT assembly with SemiBin2 (upstream SEMIBIN_SINGLEEASYBIN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/semibin_megahit_{sample} && cd .tmp/semibin_megahit_{sample}
+for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}"*.fa.gz; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+rm -f "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/MEGAHIT-SemiBin2-{sample}.SemiBinRun.log"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-semibin-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
 bams=$(LC_ALL=C ls "$wd"/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-*.bam)
+[ -n "$bams" ] || { echo "semibin: no alignments for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
+for b in $bams; do
+    [ -s "$b" ] || { echo "semibin: empty alignment $b" 1>&2; exit 1; }
+done
 prefix=MEGAHIT-SemiBin2-{sample}
 # upstream passes --environment only for single-sample cohorts
 env_args=""
@@ -1297,19 +1743,36 @@ SemiBin2 \\
     --engine cpu \\
     --sequencing-type short_reads \\
     $env_args
-mv ./$prefix/output_bins/ bins/
-mv ./$prefix/SemiBinRun.log $prefix.SemiBinRun.log
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log"
+[ -d "$prefix/output_bins" ] || { echo "semibin: missing output_bins for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
+[ -s "$prefix/SemiBinRun.log" ] || { echo "semibin: missing/empty SemiBinRun.log for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
+n_out=0
+for f in "$prefix"/output_bins/*.fa.gz; do
+    [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "semibin: empty archive $f for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
+    gzip -dc "$f" > "$f.uncompressed"
+    [ -s "$f.uncompressed" ] || { echo "semibin: empty bin $f for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
+    rm -f "$f.uncompressed"
+    n_out=$((n_out + 1))
+done
+[ "$n_out" -gt 0 ] || { echo "semibin: no bins produced for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
+mv "$prefix/output_bins/" bins
+mv "$prefix/SemiBinRun.log" "$prefix.SemiBinRun.log"
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" \\
+         "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned" \\
+         "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log"
 # Unbinned contigs feed the BUSCO/QUAST "unclassified" QC inputs.
-if ls bins/*unbinned*.fa.gz >/dev/null 2>&1; then
-    mv bins/*unbinned*.fa.gz "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/"
-fi
-if ls bins/*.fa.gz >/dev/null 2>&1; then
-    mv bins/*.fa.gz "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/"
-fi
-mv $prefix.SemiBinRun.log "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/"
-cd "$wd"
-rm -rf .tmp/semibin_megahit_{sample}
+for f in bins/*unbinned*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/"; fi
+done
+for f in bins/*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/"; fi
+done
+mv "$prefix.SemiBinRun.log" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/"
+for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}"*.fa.gz; do
+    [ -e "$f" ] || { echo "semibin: published outputs missing for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
+    break
+done
 """
 
 [rules.resources]
@@ -1335,15 +1798,30 @@ output = ["intermediates/binning/seqkit/SPAdes-MetaBAT2-{sample}.tsv"]
 depends_on = ["metabat2_spades"]
 description = "Bin length stats of the SPAdes MetaBAT2 bins (upstream SEQKIT_STATS)"
 shell = """
-mkdir -p intermediates/binning/seqkit
-if ls {config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}*.fa.gz >/dev/null 2>&1; then
-    seqkit stats --tabular --threads {threads} \\
-        {config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}*.fa.gz \\
-        > SPAdes-MetaBAT2-{sample}.tsv
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/binning/seqkit/SPAdes-MetaBAT2-{sample}.tsv"
+rm -f "$out"
+mkdir -p "$wd/intermediates/binning/seqkit"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-seqkit-seqkit-spades-metabat2-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+files=""
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}"*.fa.gz; do
+    if [ -e "$f" ]; then
+        files="$files $f"
+        n=$((n + 1))
+    fi
+done
+if [ "$n" -gt 0 ]; then
+    seqkit stats --tabular --threads {threads} $files > "SPAdes-MetaBAT2-{sample}.tsv"
+    [ -s "SPAdes-MetaBAT2-{sample}.tsv" ] || { echo "seqkit: empty stats for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
 else
-    touch SPAdes-MetaBAT2-{sample}.tsv
+    echo "seqkit: no bins matched for SPAdes-MetaBAT2-{sample}; emitting explicit zero-bin empty table" 1>&2
+    : > "SPAdes-MetaBAT2-{sample}.tsv"
 fi
-mv SPAdes-MetaBAT2-{sample}.tsv intermediates/binning/seqkit/
+mv "SPAdes-MetaBAT2-{sample}.tsv" "$out"
 """
 
 [rules.resources]
@@ -1361,15 +1839,30 @@ output = ["intermediates/binning/seqkit/MEGAHIT-MetaBAT2-{sample}.tsv"]
 depends_on = ["metabat2_megahit"]
 description = "Bin length stats of the MEGAHIT MetaBAT2 bins (upstream SEQKIT_STATS)"
 shell = """
-mkdir -p intermediates/binning/seqkit
-if ls {config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}*.fa.gz >/dev/null 2>&1; then
-    seqkit stats --tabular --threads {threads} \\
-        {config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}*.fa.gz \\
-        > MEGAHIT-MetaBAT2-{sample}.tsv
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/binning/seqkit/MEGAHIT-MetaBAT2-{sample}.tsv"
+rm -f "$out"
+mkdir -p "$wd/intermediates/binning/seqkit"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-seqkit-seqkit-megahit-metabat2-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+files=""
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}"*.fa.gz; do
+    if [ -e "$f" ]; then
+        files="$files $f"
+        n=$((n + 1))
+    fi
+done
+if [ "$n" -gt 0 ]; then
+    seqkit stats --tabular --threads {threads} $files > "MEGAHIT-MetaBAT2-{sample}.tsv"
+    [ -s "MEGAHIT-MetaBAT2-{sample}.tsv" ] || { echo "seqkit: empty stats for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
 else
-    touch MEGAHIT-MetaBAT2-{sample}.tsv
+    echo "seqkit: no bins matched for MEGAHIT-MetaBAT2-{sample}; emitting explicit zero-bin empty table" 1>&2
+    : > "MEGAHIT-MetaBAT2-{sample}.tsv"
 fi
-mv MEGAHIT-MetaBAT2-{sample}.tsv intermediates/binning/seqkit/
+mv "MEGAHIT-MetaBAT2-{sample}.tsv" "$out"
 """
 
 [rules.resources]
@@ -1388,15 +1881,30 @@ output = ["intermediates/binning/seqkit/SPAdes-MaxBin2-{sample}.tsv"]
 depends_on = ["maxbin2_spades"]
 description = "Bin length stats of the SPAdes MaxBin2 bins (upstream SEQKIT_STATS)"
 shell = """
-mkdir -p intermediates/binning/seqkit
-if ls {config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}*.fa.gz >/dev/null 2>&1; then
-    seqkit stats --tabular --threads {threads} \\
-        {config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}*.fa.gz \\
-        > SPAdes-MaxBin2-{sample}.tsv
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/binning/seqkit/SPAdes-MaxBin2-{sample}.tsv"
+rm -f "$out"
+mkdir -p "$wd/intermediates/binning/seqkit"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-seqkit-seqkit-spades-maxbin2-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+files=""
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}"*.fa.gz; do
+    if [ -e "$f" ]; then
+        files="$files $f"
+        n=$((n + 1))
+    fi
+done
+if [ "$n" -gt 0 ]; then
+    seqkit stats --tabular --threads {threads} $files > "SPAdes-MaxBin2-{sample}.tsv"
+    [ -s "SPAdes-MaxBin2-{sample}.tsv" ] || { echo "seqkit: empty stats for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
 else
-    touch SPAdes-MaxBin2-{sample}.tsv
+    echo "seqkit: no bins matched for SPAdes-MaxBin2-{sample}; emitting explicit zero-bin empty table" 1>&2
+    : > "SPAdes-MaxBin2-{sample}.tsv"
 fi
-mv SPAdes-MaxBin2-{sample}.tsv intermediates/binning/seqkit/
+mv "SPAdes-MaxBin2-{sample}.tsv" "$out"
 """
 
 [rules.resources]
@@ -1414,15 +1922,30 @@ output = ["intermediates/binning/seqkit/MEGAHIT-MaxBin2-{sample}.tsv"]
 depends_on = ["maxbin2_megahit"]
 description = "Bin length stats of the MEGAHIT MaxBin2 bins (upstream SEQKIT_STATS)"
 shell = """
-mkdir -p intermediates/binning/seqkit
-if ls {config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}*.fa.gz >/dev/null 2>&1; then
-    seqkit stats --tabular --threads {threads} \\
-        {config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}*.fa.gz \\
-        > MEGAHIT-MaxBin2-{sample}.tsv
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/binning/seqkit/MEGAHIT-MaxBin2-{sample}.tsv"
+rm -f "$out"
+mkdir -p "$wd/intermediates/binning/seqkit"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-seqkit-seqkit-megahit-maxbin2-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+files=""
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}"*.fa.gz; do
+    if [ -e "$f" ]; then
+        files="$files $f"
+        n=$((n + 1))
+    fi
+done
+if [ "$n" -gt 0 ]; then
+    seqkit stats --tabular --threads {threads} $files > "MEGAHIT-MaxBin2-{sample}.tsv"
+    [ -s "MEGAHIT-MaxBin2-{sample}.tsv" ] || { echo "seqkit: empty stats for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
 else
-    touch MEGAHIT-MaxBin2-{sample}.tsv
+    echo "seqkit: no bins matched for MEGAHIT-MaxBin2-{sample}; emitting explicit zero-bin empty table" 1>&2
+    : > "MEGAHIT-MaxBin2-{sample}.tsv"
 fi
-mv MEGAHIT-MaxBin2-{sample}.tsv intermediates/binning/seqkit/
+mv "MEGAHIT-MaxBin2-{sample}.tsv" "$out"
 """
 
 [rules.resources]
@@ -1441,15 +1964,30 @@ output = ["intermediates/binning/seqkit/SPAdes-CONCOCT-{sample}.tsv"]
 depends_on = ["concoct_extract_spades"]
 description = "Bin length stats of the SPAdes CONCOCT bins (upstream SEQKIT_STATS)"
 shell = """
-mkdir -p intermediates/binning/seqkit
-if ls {config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}*.fa.gz >/dev/null 2>&1; then
-    seqkit stats --tabular --threads {threads} \\
-        {config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}*.fa.gz \\
-        > SPAdes-CONCOCT-{sample}.tsv
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/binning/seqkit/SPAdes-CONCOCT-{sample}.tsv"
+rm -f "$out"
+mkdir -p "$wd/intermediates/binning/seqkit"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-seqkit-seqkit-spades-concoct-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+files=""
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"*.fa.gz; do
+    if [ -e "$f" ]; then
+        files="$files $f"
+        n=$((n + 1))
+    fi
+done
+if [ "$n" -gt 0 ]; then
+    seqkit stats --tabular --threads {threads} $files > "SPAdes-CONCOCT-{sample}.tsv"
+    [ -s "SPAdes-CONCOCT-{sample}.tsv" ] || { echo "seqkit: empty stats for SPAdes-CONCOCT-{sample}" 1>&2; exit 1; }
 else
-    touch SPAdes-CONCOCT-{sample}.tsv
+    echo "seqkit: no bins matched for SPAdes-CONCOCT-{sample}; emitting explicit zero-bin empty table" 1>&2
+    : > "SPAdes-CONCOCT-{sample}.tsv"
 fi
-mv SPAdes-CONCOCT-{sample}.tsv intermediates/binning/seqkit/
+mv "SPAdes-CONCOCT-{sample}.tsv" "$out"
 """
 
 [rules.resources]
@@ -1467,15 +2005,30 @@ output = ["intermediates/binning/seqkit/MEGAHIT-CONCOCT-{sample}.tsv"]
 depends_on = ["concoct_extract_megahit"]
 description = "Bin length stats of the MEGAHIT CONCOCT bins (upstream SEQKIT_STATS)"
 shell = """
-mkdir -p intermediates/binning/seqkit
-if ls {config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}*.fa.gz >/dev/null 2>&1; then
-    seqkit stats --tabular --threads {threads} \\
-        {config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}*.fa.gz \\
-        > MEGAHIT-CONCOCT-{sample}.tsv
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/binning/seqkit/MEGAHIT-CONCOCT-{sample}.tsv"
+rm -f "$out"
+mkdir -p "$wd/intermediates/binning/seqkit"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-seqkit-seqkit-megahit-concoct-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+files=""
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"*.fa.gz; do
+    if [ -e "$f" ]; then
+        files="$files $f"
+        n=$((n + 1))
+    fi
+done
+if [ "$n" -gt 0 ]; then
+    seqkit stats --tabular --threads {threads} $files > "MEGAHIT-CONCOCT-{sample}.tsv"
+    [ -s "MEGAHIT-CONCOCT-{sample}.tsv" ] || { echo "seqkit: empty stats for MEGAHIT-CONCOCT-{sample}" 1>&2; exit 1; }
 else
-    touch MEGAHIT-CONCOCT-{sample}.tsv
+    echo "seqkit: no bins matched for MEGAHIT-CONCOCT-{sample}; emitting explicit zero-bin empty table" 1>&2
+    : > "MEGAHIT-CONCOCT-{sample}.tsv"
 fi
-mv MEGAHIT-CONCOCT-{sample}.tsv intermediates/binning/seqkit/
+mv "MEGAHIT-CONCOCT-{sample}.tsv" "$out"
 """
 
 [rules.resources]
@@ -1494,15 +2047,30 @@ output = ["intermediates/binning/seqkit/SPAdes-COMEBin-{sample}.tsv"]
 depends_on = ["comebin_spades"]
 description = "Bin length stats of the SPAdes COMEBin bins (upstream SEQKIT_STATS)"
 shell = """
-mkdir -p intermediates/binning/seqkit
-if ls {config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}*.fa.gz >/dev/null 2>&1; then
-    seqkit stats --tabular --threads {threads} \\
-        {config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}*.fa.gz \\
-        > SPAdes-COMEBin-{sample}.tsv
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/binning/seqkit/SPAdes-COMEBin-{sample}.tsv"
+rm -f "$out"
+mkdir -p "$wd/intermediates/binning/seqkit"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-seqkit-seqkit-spades-comebin-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+files=""
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}"*.fa.gz; do
+    if [ -e "$f" ]; then
+        files="$files $f"
+        n=$((n + 1))
+    fi
+done
+if [ "$n" -gt 0 ]; then
+    seqkit stats --tabular --threads {threads} $files > "SPAdes-COMEBin-{sample}.tsv"
+    [ -s "SPAdes-COMEBin-{sample}.tsv" ] || { echo "seqkit: empty stats for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
 else
-    touch SPAdes-COMEBin-{sample}.tsv
+    echo "seqkit: no bins matched for SPAdes-COMEBin-{sample}; emitting explicit zero-bin empty table" 1>&2
+    : > "SPAdes-COMEBin-{sample}.tsv"
 fi
-mv SPAdes-COMEBin-{sample}.tsv intermediates/binning/seqkit/
+mv "SPAdes-COMEBin-{sample}.tsv" "$out"
 """
 
 [rules.resources]
@@ -1520,15 +2088,30 @@ output = ["intermediates/binning/seqkit/MEGAHIT-COMEBin-{sample}.tsv"]
 depends_on = ["comebin_megahit"]
 description = "Bin length stats of the MEGAHIT COMEBin bins (upstream SEQKIT_STATS)"
 shell = """
-mkdir -p intermediates/binning/seqkit
-if ls {config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}*.fa.gz >/dev/null 2>&1; then
-    seqkit stats --tabular --threads {threads} \\
-        {config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}*.fa.gz \\
-        > MEGAHIT-COMEBin-{sample}.tsv
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/binning/seqkit/MEGAHIT-COMEBin-{sample}.tsv"
+rm -f "$out"
+mkdir -p "$wd/intermediates/binning/seqkit"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-seqkit-seqkit-megahit-comebin-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+files=""
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}"*.fa.gz; do
+    if [ -e "$f" ]; then
+        files="$files $f"
+        n=$((n + 1))
+    fi
+done
+if [ "$n" -gt 0 ]; then
+    seqkit stats --tabular --threads {threads} $files > "MEGAHIT-COMEBin-{sample}.tsv"
+    [ -s "MEGAHIT-COMEBin-{sample}.tsv" ] || { echo "seqkit: empty stats for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
 else
-    touch MEGAHIT-COMEBin-{sample}.tsv
+    echo "seqkit: no bins matched for MEGAHIT-COMEBin-{sample}; emitting explicit zero-bin empty table" 1>&2
+    : > "MEGAHIT-COMEBin-{sample}.tsv"
 fi
-mv MEGAHIT-COMEBin-{sample}.tsv intermediates/binning/seqkit/
+mv "MEGAHIT-COMEBin-{sample}.tsv" "$out"
 """
 
 [rules.resources]
@@ -1547,15 +2130,30 @@ output = ["intermediates/binning/seqkit/SPAdes-MetaBinner-{sample}.tsv"]
 depends_on = ["metabinner_bins_spades"]
 description = "Bin length stats of the SPAdes MetaBinner bins (upstream SEQKIT_STATS)"
 shell = """
-mkdir -p intermediates/binning/seqkit
-if ls {config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}*.fa.gz >/dev/null 2>&1; then
-    seqkit stats --tabular --threads {threads} \\
-        {config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}*.fa.gz \\
-        > SPAdes-MetaBinner-{sample}.tsv
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/binning/seqkit/SPAdes-MetaBinner-{sample}.tsv"
+rm -f "$out"
+mkdir -p "$wd/intermediates/binning/seqkit"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-seqkit-seqkit-spades-metabinner-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+files=""
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}"*.fa.gz; do
+    if [ -e "$f" ]; then
+        files="$files $f"
+        n=$((n + 1))
+    fi
+done
+if [ "$n" -gt 0 ]; then
+    seqkit stats --tabular --threads {threads} $files > "SPAdes-MetaBinner-{sample}.tsv"
+    [ -s "SPAdes-MetaBinner-{sample}.tsv" ] || { echo "seqkit: empty stats for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
 else
-    touch SPAdes-MetaBinner-{sample}.tsv
+    echo "seqkit: no bins matched for SPAdes-MetaBinner-{sample}; emitting explicit zero-bin empty table" 1>&2
+    : > "SPAdes-MetaBinner-{sample}.tsv"
 fi
-mv SPAdes-MetaBinner-{sample}.tsv intermediates/binning/seqkit/
+mv "SPAdes-MetaBinner-{sample}.tsv" "$out"
 """
 
 [rules.resources]
@@ -1573,15 +2171,30 @@ output = ["intermediates/binning/seqkit/MEGAHIT-MetaBinner-{sample}.tsv"]
 depends_on = ["metabinner_bins_megahit"]
 description = "Bin length stats of the MEGAHIT MetaBinner bins (upstream SEQKIT_STATS)"
 shell = """
-mkdir -p intermediates/binning/seqkit
-if ls {config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}*.fa.gz >/dev/null 2>&1; then
-    seqkit stats --tabular --threads {threads} \\
-        {config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}*.fa.gz \\
-        > MEGAHIT-MetaBinner-{sample}.tsv
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/binning/seqkit/MEGAHIT-MetaBinner-{sample}.tsv"
+rm -f "$out"
+mkdir -p "$wd/intermediates/binning/seqkit"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-seqkit-seqkit-megahit-metabinner-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+files=""
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}"*.fa.gz; do
+    if [ -e "$f" ]; then
+        files="$files $f"
+        n=$((n + 1))
+    fi
+done
+if [ "$n" -gt 0 ]; then
+    seqkit stats --tabular --threads {threads} $files > "MEGAHIT-MetaBinner-{sample}.tsv"
+    [ -s "MEGAHIT-MetaBinner-{sample}.tsv" ] || { echo "seqkit: empty stats for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
 else
-    touch MEGAHIT-MetaBinner-{sample}.tsv
+    echo "seqkit: no bins matched for MEGAHIT-MetaBinner-{sample}; emitting explicit zero-bin empty table" 1>&2
+    : > "MEGAHIT-MetaBinner-{sample}.tsv"
 fi
-mv MEGAHIT-MetaBinner-{sample}.tsv intermediates/binning/seqkit/
+mv "MEGAHIT-MetaBinner-{sample}.tsv" "$out"
 """
 
 [rules.resources]
@@ -1600,15 +2213,30 @@ output = ["intermediates/binning/seqkit/SPAdes-SemiBin2-{sample}.tsv"]
 depends_on = ["semibin_spades"]
 description = "Bin length stats of the SPAdes SemiBin2 bins (upstream SEQKIT_STATS)"
 shell = """
-mkdir -p intermediates/binning/seqkit
-if ls {config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}*.fa.gz >/dev/null 2>&1; then
-    seqkit stats --tabular --threads {threads} \\
-        {config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}*.fa.gz \\
-        > SPAdes-SemiBin2-{sample}.tsv
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/binning/seqkit/SPAdes-SemiBin2-{sample}.tsv"
+rm -f "$out"
+mkdir -p "$wd/intermediates/binning/seqkit"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-seqkit-seqkit-spades-semibin-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+files=""
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"*.fa.gz; do
+    if [ -e "$f" ]; then
+        files="$files $f"
+        n=$((n + 1))
+    fi
+done
+if [ "$n" -gt 0 ]; then
+    seqkit stats --tabular --threads {threads} $files > "SPAdes-SemiBin2-{sample}.tsv"
+    [ -s "SPAdes-SemiBin2-{sample}.tsv" ] || { echo "seqkit: empty stats for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
 else
-    touch SPAdes-SemiBin2-{sample}.tsv
+    echo "seqkit: no bins matched for SPAdes-SemiBin2-{sample}; emitting explicit zero-bin empty table" 1>&2
+    : > "SPAdes-SemiBin2-{sample}.tsv"
 fi
-mv SPAdes-SemiBin2-{sample}.tsv intermediates/binning/seqkit/
+mv "SPAdes-SemiBin2-{sample}.tsv" "$out"
 """
 
 [rules.resources]
@@ -1626,15 +2254,30 @@ output = ["intermediates/binning/seqkit/MEGAHIT-SemiBin2-{sample}.tsv"]
 depends_on = ["semibin_megahit"]
 description = "Bin length stats of the MEGAHIT SemiBin2 bins (upstream SEQKIT_STATS)"
 shell = """
-mkdir -p intermediates/binning/seqkit
-if ls {config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}*.fa.gz >/dev/null 2>&1; then
-    seqkit stats --tabular --threads {threads} \\
-        {config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}*.fa.gz \\
-        > MEGAHIT-SemiBin2-{sample}.tsv
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/binning/seqkit/MEGAHIT-SemiBin2-{sample}.tsv"
+rm -f "$out"
+mkdir -p "$wd/intermediates/binning/seqkit"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-seqkit-seqkit-megahit-semibin-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+files=""
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"*.fa.gz; do
+    if [ -e "$f" ]; then
+        files="$files $f"
+        n=$((n + 1))
+    fi
+done
+if [ "$n" -gt 0 ]; then
+    seqkit stats --tabular --threads {threads} $files > "MEGAHIT-SemiBin2-{sample}.tsv"
+    [ -s "MEGAHIT-SemiBin2-{sample}.tsv" ] || { echo "seqkit: empty stats for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
 else
-    touch MEGAHIT-SemiBin2-{sample}.tsv
+    echo "seqkit: no bins matched for MEGAHIT-SemiBin2-{sample}; emitting explicit zero-bin empty table" 1>&2
+    : > "MEGAHIT-SemiBin2-{sample}.tsv"
 fi
-mv MEGAHIT-SemiBin2-{sample}.tsv intermediates/binning/seqkit/
+mv "MEGAHIT-SemiBin2-{sample}.tsv" "$out"
 """
 
 [rules.resources]
@@ -1664,22 +2307,35 @@ output = [
 depends_on = ["metabat2_spades"]
 description = "Split the SPAdes MetaBAT2 unbinned contigs into chunks (upstream SPLIT_FASTA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/split_mb2_spades_{sample} && cd .tmp/split_mb2_spades_{sample}
-ln -sf "$wd/{input[0]}" SPAdes-MetaBAT2-{sample}.unbinned.fa.gz
+base="SPAdes-MetaBAT2-{sample}.unbinned"
+for old in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/${base}".* \\
+           "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/discarded/${base}".*; do
+    if [ -e "$old" ]; then rm -f "$old"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-split-fasta-split-fasta-metabat2-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+ln -sf "$wd/{input[0]}" "SPAdes-MetaBAT2-{sample}.unbinned.fa.gz"
 python "$wd/scripts/split_fasta.py" \\
-    SPAdes-MetaBAT2-{sample}.unbinned.fa.gz \\
+    "SPAdes-MetaBAT2-{sample}.unbinned.fa.gz" \\
     {config.min_length_unbinned_contigs} \\
     {config.max_unbinned_contigs} \\
     {config.min_contig_size}
-gzip *.fa
+for f in *.pooled.fa *.remaining.fa; do
+    [ -f "$f" ] || { echo "split_fasta: missing expected output $f for SPAdes-MetaBAT2-{sample}.unbinned" 1>&2; exit 1; }
+done
+for f in *.fa; do
+    if [ -e "$f" ]; then gzip -f "$f"; fi
+done
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/discarded"
 for f in *.pooled.fa.gz *.remaining.fa.gz; do
-    [ -e "$f" ] && mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/discarded/"
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/discarded/"; fi
 done
-mv SPAdes-MetaBAT2-{sample}.unbinned.*.fa.gz "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/"
-cd "$wd"
-rm -rf .tmp/split_mb2_spades_{sample}
+for f in "${base}".*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/"; fi
+done
 """
 
 [rules.resources]
@@ -1700,22 +2356,35 @@ output = [
 depends_on = ["metabat2_megahit"]
 description = "Split the MEGAHIT MetaBAT2 unbinned contigs into chunks (upstream SPLIT_FASTA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/split_mb2_megahit_{sample} && cd .tmp/split_mb2_megahit_{sample}
-ln -sf "$wd/{input[0]}" MEGAHIT-MetaBAT2-{sample}.unbinned.fa.gz
+base="MEGAHIT-MetaBAT2-{sample}.unbinned"
+for old in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/${base}".* \\
+           "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/discarded/${base}".*; do
+    if [ -e "$old" ]; then rm -f "$old"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-split-fasta-split-fasta-metabat2-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+ln -sf "$wd/{input[0]}" "MEGAHIT-MetaBAT2-{sample}.unbinned.fa.gz"
 python "$wd/scripts/split_fasta.py" \\
-    MEGAHIT-MetaBAT2-{sample}.unbinned.fa.gz \\
+    "MEGAHIT-MetaBAT2-{sample}.unbinned.fa.gz" \\
     {config.min_length_unbinned_contigs} \\
     {config.max_unbinned_contigs} \\
     {config.min_contig_size}
-gzip *.fa
+for f in *.pooled.fa *.remaining.fa; do
+    [ -f "$f" ] || { echo "split_fasta: missing expected output $f for MEGAHIT-MetaBAT2-{sample}.unbinned" 1>&2; exit 1; }
+done
+for f in *.fa; do
+    if [ -e "$f" ]; then gzip -f "$f"; fi
+done
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/discarded"
 for f in *.pooled.fa.gz *.remaining.fa.gz; do
-    [ -e "$f" ] && mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/discarded/"
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/discarded/"; fi
 done
-mv MEGAHIT-MetaBAT2-{sample}.unbinned.*.fa.gz "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/"
-cd "$wd"
-rm -rf .tmp/split_mb2_megahit_{sample}
+for f in "${base}".*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/"; fi
+done
 """
 
 [rules.resources]
@@ -1737,22 +2406,35 @@ output = [
 depends_on = ["maxbin2_spades"]
 description = "Split the SPAdes MaxBin2 unclassified contigs into chunks (upstream SPLIT_FASTA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/split_mxb2_spades_{sample} && cd .tmp/split_mxb2_spades_{sample}
-ln -sf "$wd/{input[0]}" SPAdes-MaxBin2-{sample}.noclass.gz
+base="SPAdes-MaxBin2-{sample}.noclass"
+for old in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/${base}".* \\
+           "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/discarded/${base}".*; do
+    if [ -e "$old" ]; then rm -f "$old"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-split-fasta-split-fasta-maxbin2-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+ln -sf "$wd/{input[0]}" "SPAdes-MaxBin2-{sample}.noclass.fa.gz"
 python "$wd/scripts/split_fasta.py" \\
-    SPAdes-MaxBin2-{sample}.noclass.gz \\
+    "SPAdes-MaxBin2-{sample}.noclass.fa.gz" \\
     {config.min_length_unbinned_contigs} \\
     {config.max_unbinned_contigs} \\
     {config.min_contig_size}
-gzip *.fa
+for f in *.pooled.fa *.remaining.fa; do
+    [ -f "$f" ] || { echo "split_fasta: missing expected output $f for SPAdes-MaxBin2-{sample}.noclass" 1>&2; exit 1; }
+done
+for f in *.fa; do
+    if [ -e "$f" ]; then gzip -f "$f"; fi
+done
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/discarded"
 for f in *.pooled.fa.gz *.remaining.fa.gz; do
-    [ -e "$f" ] && mv "$f" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/discarded/"
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/discarded/"; fi
 done
-mv SPAdes-MaxBin2-{sample}.noclass.*.fa.gz "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/"
-cd "$wd"
-rm -rf .tmp/split_mxb2_spades_{sample}
+for f in "${base}".*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/"; fi
+done
 """
 
 [rules.resources]
@@ -1773,22 +2455,35 @@ output = [
 depends_on = ["maxbin2_megahit"]
 description = "Split the MEGAHIT MaxBin2 unclassified contigs into chunks (upstream SPLIT_FASTA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/split_mxb2_megahit_{sample} && cd .tmp/split_mxb2_megahit_{sample}
-ln -sf "$wd/{input[0]}" MEGAHIT-MaxBin2-{sample}.noclass.gz
+base="MEGAHIT-MaxBin2-{sample}.noclass"
+for old in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/${base}".* \\
+           "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/discarded/${base}".*; do
+    if [ -e "$old" ]; then rm -f "$old"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-split-fasta-split-fasta-maxbin2-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+ln -sf "$wd/{input[0]}" "MEGAHIT-MaxBin2-{sample}.noclass.fa.gz"
 python "$wd/scripts/split_fasta.py" \\
-    MEGAHIT-MaxBin2-{sample}.noclass.gz \\
+    "MEGAHIT-MaxBin2-{sample}.noclass.fa.gz" \\
     {config.min_length_unbinned_contigs} \\
     {config.max_unbinned_contigs} \\
     {config.min_contig_size}
-gzip *.fa
+for f in *.pooled.fa *.remaining.fa; do
+    [ -f "$f" ] || { echo "split_fasta: missing expected output $f for MEGAHIT-MaxBin2-{sample}.noclass" 1>&2; exit 1; }
+done
+for f in *.fa; do
+    if [ -e "$f" ]; then gzip -f "$f"; fi
+done
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/discarded"
 for f in *.pooled.fa.gz *.remaining.fa.gz; do
-    [ -e "$f" ] && mv "$f" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/discarded/"
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/discarded/"; fi
 done
-mv MEGAHIT-MaxBin2-{sample}.noclass.*.fa.gz "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/"
-cd "$wd"
-rm -rf .tmp/split_mxb2_megahit_{sample}
+for f in "${base}".*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/"; fi
+done
 """
 
 [rules.resources]
@@ -1810,22 +2505,35 @@ output = [
 depends_on = ["metabinner_bins_spades"]
 description = "Split the SPAdes MetaBinner unbinned contigs into chunks (upstream SPLIT_FASTA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/split_mbin_spades_{sample} && cd .tmp/split_mbin_spades_{sample}
-ln -sf "$wd/{input[0]}" SPAdes-MetaBinner-{sample}.unbinned.fa.gz
+base="SPAdes-MetaBinner-{sample}.unbinned"
+for old in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/${base}".* \\
+           "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/discarded/${base}".*; do
+    if [ -e "$old" ]; then rm -f "$old"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-split-fasta-split-fasta-metabinner-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+ln -sf "$wd/{input[0]}" "SPAdes-MetaBinner-{sample}.unbinned.fa.gz"
 python "$wd/scripts/split_fasta.py" \\
-    SPAdes-MetaBinner-{sample}.unbinned.fa.gz \\
+    "SPAdes-MetaBinner-{sample}.unbinned.fa.gz" \\
     {config.min_length_unbinned_contigs} \\
     {config.max_unbinned_contigs} \\
     {config.min_contig_size}
-gzip *.fa
+for f in *.pooled.fa *.remaining.fa; do
+    [ -f "$f" ] || { echo "split_fasta: missing expected output $f for SPAdes-MetaBinner-{sample}.unbinned" 1>&2; exit 1; }
+done
+for f in *.fa; do
+    if [ -e "$f" ]; then gzip -f "$f"; fi
+done
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/discarded"
 for f in *.pooled.fa.gz *.remaining.fa.gz; do
-    [ -e "$f" ] && mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/discarded/"
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/discarded/"; fi
 done
-mv SPAdes-MetaBinner-{sample}.unbinned.*.fa.gz "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/"
-cd "$wd"
-rm -rf .tmp/split_mbin_spades_{sample}
+for f in "${base}".*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/"; fi
+done
 """
 
 [rules.resources]
@@ -1846,22 +2554,35 @@ output = [
 depends_on = ["metabinner_bins_megahit"]
 description = "Split the MEGAHIT MetaBinner unbinned contigs into chunks (upstream SPLIT_FASTA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/split_mbin_megahit_{sample} && cd .tmp/split_mbin_megahit_{sample}
-ln -sf "$wd/{input[0]}" MEGAHIT-MetaBinner-{sample}.unbinned.fa.gz
+base="MEGAHIT-MetaBinner-{sample}.unbinned"
+for old in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/${base}".* \\
+           "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/discarded/${base}".*; do
+    if [ -e "$old" ]; then rm -f "$old"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-split-fasta-split-fasta-metabinner-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+ln -sf "$wd/{input[0]}" "MEGAHIT-MetaBinner-{sample}.unbinned.fa.gz"
 python "$wd/scripts/split_fasta.py" \\
-    MEGAHIT-MetaBinner-{sample}.unbinned.fa.gz \\
+    "MEGAHIT-MetaBinner-{sample}.unbinned.fa.gz" \\
     {config.min_length_unbinned_contigs} \\
     {config.max_unbinned_contigs} \\
     {config.min_contig_size}
-gzip *.fa
+for f in *.pooled.fa *.remaining.fa; do
+    [ -f "$f" ] || { echo "split_fasta: missing expected output $f for MEGAHIT-MetaBinner-{sample}.unbinned" 1>&2; exit 1; }
+done
+for f in *.fa; do
+    if [ -e "$f" ]; then gzip -f "$f"; fi
+done
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/discarded"
 for f in *.pooled.fa.gz *.remaining.fa.gz; do
-    [ -e "$f" ] && mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/discarded/"
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/discarded/"; fi
 done
-mv MEGAHIT-MetaBinner-{sample}.unbinned.*.fa.gz "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/"
-cd "$wd"
-rm -rf .tmp/split_mbin_megahit_{sample}
+for f in "${base}".*.fa.gz; do
+    if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/"; fi
+done
 """
 
 [rules.resources]
@@ -1887,13 +2608,31 @@ output = [
 depends_on = ["bowtie2_align_spades_sheet"]
 description = "Per-contig depths of the cohort bams against the SPAdes assembly from the reads sheet (upstream METABAT2_JGISUMMARIZEBAMCONTIGDEPTHS_SHORTREAD)"
 shell = """
+set -euo pipefail
 export OMP_NUM_THREADS={threads}
-mkdir -p intermediates/binning/depths {config.out_dir}/GenomeBinning/depths/contigs
-bams=$(LC_ALL=C ls intermediates/binning/alignments/SPAdes/SPAdes-{sample}-*.bam)
-jgi_summarize_bam_contig_depths --outputDepth SPAdes-{sample}-depth.txt $bams
-bgzip --threads {threads} SPAdes-{sample}-depth.txt
-mv SPAdes-{sample}-depth.txt.gz intermediates/binning/depths/
-cp intermediates/binning/depths/SPAdes-{sample}-depth.txt.gz {config.out_dir}/GenomeBinning/depths/contigs/
+wd=$(pwd)
+rm -f "$wd/intermediates/binning/depths/SPAdes-{sample}-depth.txt.gz" \\
+      "$wd/{config.out_dir}/GenomeBinning/depths/contigs/SPAdes-{sample}-depth.txt.gz"
+mkdir -p "$wd/intermediates/binning/depths" "$wd/{config.out_dir}/GenomeBinning/depths/contigs"
+# bams are globbed in sorted order so depth column order is deterministic
+bams=$(LC_ALL=C ls "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-"*.bam) || {
+    echo "depths: no alignments for SPAdes-{sample}" 1>&2
+    exit 1
+}
+[ -n "$bams" ] || { echo "depths: no alignments for SPAdes-{sample}" 1>&2; exit 1; }
+pi_args=""
+if [ -n "{config.shortread_percentidentity}" ]; then
+    pi_args="--percentIdentity {config.shortread_percentidentity}"
+fi
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-depths-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+jgi_summarize_bam_contig_depths --outputDepth "SPAdes-{sample}-depth.txt" $pi_args $bams
+[ -s "SPAdes-{sample}-depth.txt" ] || { echo "depths: empty depth table for SPAdes-{sample}" 1>&2; exit 1; }
+bgzip --threads {threads} "SPAdes-{sample}-depth.txt"
+[ -s "SPAdes-{sample}-depth.txt.gz" ] || { echo "depths: missing compressed depth table for SPAdes-{sample}" 1>&2; exit 1; }
+mv "SPAdes-{sample}-depth.txt.gz" "$wd/intermediates/binning/depths/"
+cp "$wd/intermediates/binning/depths/SPAdes-{sample}-depth.txt.gz" "$wd/{config.out_dir}/GenomeBinning/depths/contigs/"
 """
 
 [rules.resources]
@@ -1919,13 +2658,31 @@ output = [
 depends_on = ["bowtie2_align_megahit_sheet"]
 description = "Per-contig depths of the cohort bams against the MEGAHIT assembly from the reads sheet (upstream METABAT2_JGISUMMARIZEBAMCONTIGDEPTHS_SHORTREAD)"
 shell = """
+set -euo pipefail
 export OMP_NUM_THREADS={threads}
-mkdir -p intermediates/binning/depths {config.out_dir}/GenomeBinning/depths/contigs
-bams=$(LC_ALL=C ls intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-*.bam)
-jgi_summarize_bam_contig_depths --outputDepth MEGAHIT-{sample}-depth.txt $bams
-bgzip --threads {threads} MEGAHIT-{sample}-depth.txt
-mv MEGAHIT-{sample}-depth.txt.gz intermediates/binning/depths/
-cp intermediates/binning/depths/MEGAHIT-{sample}-depth.txt.gz {config.out_dir}/GenomeBinning/depths/contigs/
+wd=$(pwd)
+rm -f "$wd/intermediates/binning/depths/MEGAHIT-{sample}-depth.txt.gz" \\
+      "$wd/{config.out_dir}/GenomeBinning/depths/contigs/MEGAHIT-{sample}-depth.txt.gz"
+mkdir -p "$wd/intermediates/binning/depths" "$wd/{config.out_dir}/GenomeBinning/depths/contigs"
+# bams are globbed in sorted order so depth column order is deterministic
+bams=$(LC_ALL=C ls "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-"*.bam) || {
+    echo "depths: no alignments for MEGAHIT-{sample}" 1>&2
+    exit 1
+}
+[ -n "$bams" ] || { echo "depths: no alignments for MEGAHIT-{sample}" 1>&2; exit 1; }
+pi_args=""
+if [ -n "{config.shortread_percentidentity}" ]; then
+    pi_args="--percentIdentity {config.shortread_percentidentity}"
+fi
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-depths-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+jgi_summarize_bam_contig_depths --outputDepth "MEGAHIT-{sample}-depth.txt" $pi_args $bams
+[ -s "MEGAHIT-{sample}-depth.txt" ] || { echo "depths: empty depth table for MEGAHIT-{sample}" 1>&2; exit 1; }
+bgzip --threads {threads} "MEGAHIT-{sample}-depth.txt"
+[ -s "MEGAHIT-{sample}-depth.txt.gz" ] || { echo "depths: missing compressed depth table for MEGAHIT-{sample}" 1>&2; exit 1; }
+mv "MEGAHIT-{sample}-depth.txt.gz" "$wd/intermediates/binning/depths/"
+cp "$wd/intermediates/binning/depths/MEGAHIT-{sample}-depth.txt.gz" "$wd/{config.out_dir}/GenomeBinning/depths/contigs/"
 """
 
 [rules.resources]
