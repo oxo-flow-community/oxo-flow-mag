@@ -181,6 +181,9 @@ rm -f .lane-merge-test-tmp.oxoflow
 trap - EXIT
 echo "  concat_lane_mate{1,2} instantiate for lane-named sheet ids; off by default"
 
+echo "==> fixture integrity (FASTQ pairs/lanes/interleaving, markers, sheet, reproducibility)"
+python3 -B test/fixture_integrity.py
+
 echo "==> env-pin and container-directive audit"
 python3 -B test/env_pin_audit.py
 
@@ -190,4 +193,4 @@ python3 -B test/boundary_tests.py
 echo "==> executed knob / sheet-branch / mutation tests and rendered-shell syntax"
 python3 -B test/boundary_knobs.py
 
-echo "PASS (static acceptance + gated flips + executed boundary/knob/mutation tests + env-pin audit)"
+echo "PASS (static acceptance + gated flips + fixture integrity + executed boundary/knob/mutation tests + env-pin audit)"

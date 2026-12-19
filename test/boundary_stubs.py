@@ -21,6 +21,8 @@ sys.exit(p.returncode)
     write_stub(bindir, "bgzip", r"""
 import gzip, os, sys
 args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("bgzip " + " ".join(args) + "\n")
 files = [a for a in args if not a.startswith("-") and not a.isdigit()]
 for path in files:
     data = open(path, "rb").read()
@@ -44,12 +46,42 @@ mode = os.environ.get("METABAT2_STUB_MODE", "success")
 if mode == "forbid":
     sys.exit(77)
 prefix = args[args.index("-o") + 1]
+inf = args[args.index("-i") + 1]
+if os.path.isdir(inf):
+    sys.stderr.write("metabat2 stub: -i must be a FASTA file, got directory " + inf + "\n")
+    sys.exit(98)
 if mode == "fail_no_output":
     sys.exit(1)
-if mode == "zero_bins":
-    with open(prefix + ".unbinned.fa", "w") as fh:
-        fh.write(">unb\nTTTT\n")
+ids = []
+with open(inf) as fh:
+    for line in fh:
+        if line.startswith(">"):
+            ids.append(line[1:].split()[0])
+def write_fa(path, names):
+    with open(path, "w") as fh:
+        for name in names:
+            fh.write(">" + name + "\nTTTT\n")
+if mode == "zero_bins_drop":
+    write_fa(prefix + ".unbinned.fa", ids[:1])
     open(prefix + ".tooShort.fa", "w").close()
+    sys.exit(0)
+if mode == "zero_bins_duplicate":
+    write_fa(prefix + ".unbinned.fa", (ids[:1] * 2))
+    open(prefix + ".tooShort.fa", "w").close()
+    sys.exit(0)
+if mode == "zero_bins_tooshort":
+    open(prefix + ".unbinned.fa", "w").close()
+    write_fa(prefix + ".tooShort.fa", ids)
+    sys.exit(0)
+if mode == "zero_bins":
+    write_fa(prefix + ".unbinned.fa", ids)
+    open(prefix + ".tooShort.fa", "w").close()
+    sys.exit(0)
+if mode == "zero_bins_interleaved":
+    # Deliberately split IDs across files so per-file sorted concatenation
+    # is not globally sorted; input order is [NODE_9, NODE_3, NODE_15].
+    write_fa(prefix + ".unbinned.fa", [ids[i] for i in (0, 2) if i < len(ids)])
+    write_fa(prefix + ".tooShort.fa", ids[1:2])
     sys.exit(0)
 if mode == "zero_bins_empty":
     open(prefix + ".unbinned.fa", "w").close()
@@ -57,8 +89,7 @@ if mode == "zero_bins_empty":
     sys.exit(0)
 if mode == "empty_bin":
     open(prefix + ".1.fa", "w").close()
-    with open(prefix + ".unbinned.fa", "w") as fh:
-        fh.write(">unb\nTTTT\n")
+    write_fa(prefix + ".unbinned.fa", ids)
     open(prefix + ".tooShort.fa", "w").close()
     sys.exit(0)
 with open(prefix + ".1.fa", "w") as fh:
@@ -101,7 +132,11 @@ if mode.startswith("unbinnable_"):
     if mode != "unbinnable_no_log":
         with open(prefix + ".log", "w") as fh:
             fh.write(msg + "\n")
-    open(prefix + ".tooshort", "w").close()
+    if mode == "unbinnable_tooshort":
+        with open(prefix + ".tooshort", "w") as fh:
+            fh.write(">short\nA\n")
+    else:
+        open(prefix + ".tooshort", "w").close()
     if mode == "unbinnable_partial_bin":
         with open(prefix + ".001.fasta", "w") as fh:
             fh.write(">partial\nACGT\n")
@@ -258,18 +293,47 @@ elif script == "Filter_tooshort.py":
 elif script == "create_metabinner_bins.py":
     membership, assembly, bins, prefix, min_len = args[:5]
     os.makedirs(bins, exist_ok=True)
+    ids = []
+    with open(assembly) as fh:
+        for line in fh:
+            if line.startswith(">"):
+                ids.append(line[1:].split()[0])
+    def write_bin(names, fh):
+        for name in names:
+            fh.write((">" + name + "\nACGTACGT\n").encode())
+    def write_gz(path, names):
+        with gzip.open(path, "wb") as fh:
+            write_bin(names, fh)
     if mode == "empty_bin":
         with gzip.open(os.path.join(bins, prefix + ".001.fa.gz"), "wb") as fh:
             fh.write(b"")
-    elif mode not in ("no_bins", "no_bins_no_artifacts"):
-        with gzip.open(os.path.join(bins, prefix + ".001.fa.gz"), "wb") as fh:
-            fh.write(b">c1\nACGTACGT\n")
-    if mode not in ("no_unbinned", "no_bins", "no_bins_no_artifacts"):
-        with gzip.open(prefix + ".unbinned.fa.gz", "wb") as fh:
-            fh.write(b">u1\nTTTT\n")
-    if mode != "no_bins_no_artifacts":
-        with gzip.open(prefix + ".tooShort.fa.gz", "wb") as fh:
-            fh.write(b">s1\nA\n")
+    elif mode in ("success", "fail_after_output"):
+        write_gz(os.path.join(bins, prefix + ".001.fa.gz"), ids[:1])
+        if len(ids) > 1:
+            write_gz(prefix + ".unbinned.fa.gz", ids[1:])
+    elif mode == "no_unbinned":
+        write_gz(os.path.join(bins, prefix + ".001.fa.gz"), ids)
+    elif mode == "success_interleaved":
+        # Input IDs [NODE_9, NODE_3, NODE_15]: put one in each of
+        # bin/tooShort/unbinned so per-file sorted concatenation is not
+        # globally sorted and the rule's global LC_ALL=C sort is required.
+        write_gz(os.path.join(bins, prefix + ".001.fa.gz"), ids[:1])
+        if len(ids) > 1:
+            write_gz(prefix + ".tooShort.fa.gz", ids[1:2])
+        if len(ids) > 2:
+            write_gz(prefix + ".unbinned.fa.gz", ids[2:3])
+    elif mode == "no_bins":
+        write_gz(prefix + ".tooShort.fa.gz", ids)
+    elif mode == "no_bins_unbinned_only":
+        write_gz(prefix + ".unbinned.fa.gz", ids)
+    elif mode == "no_bins_drop":
+        write_gz(prefix + ".unbinned.fa.gz", ids[:1])
+    elif mode == "no_bins_duplicate":
+        write_gz(prefix + ".unbinned.fa.gz", ids[:1] * 2)
+    elif mode == "no_bins_no_artifacts":
+        pass
+    else:
+        sys.exit(5)
     if mode == "fail_after_output":
         sys.exit(1)
 else:
