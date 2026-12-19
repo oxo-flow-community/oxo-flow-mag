@@ -300,17 +300,21 @@ for f in "$prefix".*.fa; do
     n_bins=$((n_bins + 1))
 done
 if [ "$n_bins" -eq 0 ]; then
-    n_unbinned=$(awk '/^>/{n++} END{print n+0}' "$prefix.unbinned.fa")
-    n_tooshort=$(awk '/^>/{n++} END{print n+0}' "$prefix.tooShort.fa")
-    n_lowdepth=0
-    if [ -f "$prefix.lowDepth.fa" ]; then
-        n_lowdepth=$(awk '/^>/{n++} END{print n+0}' "$prefix.lowDepth.fa")
-    fi
-    n_accounted=$((n_unbinned + n_tooshort + n_lowdepth))
-    [ "$n_accounted" -eq "$n_input" ] || {
-        echo "metabat2: zero-bin outputs account for $n_accounted of $n_input input contigs for SPAdes-MetaBAT2-{sample}" 1>&2
-        exit 1
+    [ -f "$prefix.unbinned.fa" ] || { echo "metabat2: missing unbinned FASTA for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
+    [ -f "$prefix.tooShort.fa" ] || { echo "metabat2: missing tooShort FASTA for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
+    contig_ids() {
+        awk '/^>/{id=substr($0,2); sub(/[ \t].*/,"",id); print id}' "$@" | LC_ALL=C sort
     }
+    contig_ids assembly.fa > input_ids.txt
+    {
+        contig_ids "$prefix.unbinned.fa"
+        contig_ids "$prefix.tooShort.fa"
+        if [ -f "$prefix.lowDepth.fa" ]; then contig_ids "$prefix.lowDepth.fa"; fi
+    } > accounted_ids.txt
+    if ! cmp -s input_ids.txt accounted_ids.txt; then
+        echo "metabat2: zero-bin outputs do not account for input contig names for SPAdes-MetaBAT2-{sample} (input $(wc -l < input_ids.txt), accounted $(wc -l < accounted_ids.txt))" 1>&2
+        exit 1
+    fi
 fi
 for f in *.fa; do
     if [ -e "$f" ]; then bgzip -@ {threads} "$f"; fi
@@ -437,17 +441,21 @@ for f in "$prefix".*.fa; do
     n_bins=$((n_bins + 1))
 done
 if [ "$n_bins" -eq 0 ]; then
-    n_unbinned=$(awk '/^>/{n++} END{print n+0}' "$prefix.unbinned.fa")
-    n_tooshort=$(awk '/^>/{n++} END{print n+0}' "$prefix.tooShort.fa")
-    n_lowdepth=0
-    if [ -f "$prefix.lowDepth.fa" ]; then
-        n_lowdepth=$(awk '/^>/{n++} END{print n+0}' "$prefix.lowDepth.fa")
-    fi
-    n_accounted=$((n_unbinned + n_tooshort + n_lowdepth))
-    [ "$n_accounted" -eq "$n_input" ] || {
-        echo "metabat2: zero-bin outputs account for $n_accounted of $n_input input contigs for MEGAHIT-MetaBAT2-{sample}" 1>&2
-        exit 1
+    [ -f "$prefix.unbinned.fa" ] || { echo "metabat2: missing unbinned FASTA for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
+    [ -f "$prefix.tooShort.fa" ] || { echo "metabat2: missing tooShort FASTA for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
+    contig_ids() {
+        awk '/^>/{id=substr($0,2); sub(/[ \t].*/,"",id); print id}' "$@" | LC_ALL=C sort
     }
+    contig_ids assembly.fa > input_ids.txt
+    {
+        contig_ids "$prefix.unbinned.fa"
+        contig_ids "$prefix.tooShort.fa"
+        if [ -f "$prefix.lowDepth.fa" ]; then contig_ids "$prefix.lowDepth.fa"; fi
+    } > accounted_ids.txt
+    if ! cmp -s input_ids.txt accounted_ids.txt; then
+        echo "metabat2: zero-bin outputs do not account for input contig names for MEGAHIT-MetaBAT2-{sample} (input $(wc -l < input_ids.txt), accounted $(wc -l < accounted_ids.txt))" 1>&2
+        exit 1
+    fi
 fi
 for f in *.fa; do
     if [ -e "$f" ]; then bgzip -@ {threads} "$f"; fi
@@ -1254,6 +1262,8 @@ for old in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{samp
            "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"[0-9]*.fa; do
     if [ -e "$old" ]; then rm -f "$old"; fi
 done
+# Clear the pre-upgrade undeclared stats/ zero-bin marker from earlier runs.
+rm -f "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/SPAdes-CONCOCT-{sample}.zero_bins.txt"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-extract-concoct-extract-spades-{sample}-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
@@ -1363,6 +1373,8 @@ for old in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sam
            "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"[0-9]*.fa; do
     if [ -e "$old" ]; then rm -f "$old"; fi
 done
+# Clear the pre-upgrade undeclared stats/ zero-bin marker from earlier runs.
+rm -f "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/MEGAHIT-CONCOCT-{sample}.zero_bins.txt"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-extract-concoct-extract-megahit-{sample}-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
@@ -2052,31 +2064,42 @@ for f in bins/*.fa.gz; do
     rm -f "$f.uncompressed"
     n_bins=$((n_bins + 1))
 done
-# Count contigs the helper placed in unbinned/tooShort. A zero-bin helper
-# run is legitimate only when it actually accounted for input contigs.
-n_records=0
-for f in "$prefix.unbinned.fa.gz" "$prefix.tooShort.fa.gz"; do
-    if [ -f "$f" ]; then
-        gzip -t "$f" || { echo "metabinner: corrupt archive $f for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
-        recs=$(gzip -dc "$f" | awk '/^>/{n++} END{print n+0}')
-        n_records=$((n_records + recs))
-    fi
-done
 # upstream emits *.unbinned.fa.gz only when some contigs are unbinned; an
 # explicit empty archive keeps the port's declared-output contract honest.
 if [ ! -f "$prefix.unbinned.fa.gz" ]; then
     echo "metabinner: no unbinned contigs for SPAdes-MetaBinner-{sample}; emitting empty unbinned archive" 1>&2
     : | gzip -cn > "$prefix.unbinned.fa.gz"
 fi
-gzip -t "$prefix.unbinned.fa.gz" || { echo "metabinner: corrupt unbinned archive for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+# Full name-set accounting: every input contig id must appear exactly once
+# across bins + tooShort/lowDepth + unbinned (sorted multiset compare, so
+# order is irrelevant but dropped or duplicated names fail closed).
+contig_ids() {
+    awk '/^>/{id=substr($0,2); sub(/[ \t].*/,"",id); print id}' "$@" | LC_ALL=C sort
+}
+gzip_ids() {
+    gzip -dc "$1" | awk '/^>/{id=substr($0,2); sub(/[ \t].*/,"",id); print id}' | LC_ALL=C sort
+}
+contig_ids assembly.fa > input_ids.txt
+[ -s input_ids.txt ] || { echo "metabinner: empty input assembly for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+: > accounted_ids.txt
+for f in bins/*.fa.gz; do
+    if [ -e "$f" ]; then gzip_ids "$f" >> accounted_ids.txt; fi
+done
+for f in "$prefix.tooShort.fa.gz" "$prefix.lowDepth.fa.gz" "$prefix.unbinned.fa.gz"; do
+    if [ -f "$f" ]; then
+        gzip -t "$f" || { echo "metabinner: corrupt archive $f for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+        gzip_ids "$f" >> accounted_ids.txt
+    fi
+done
+LC_ALL=C sort -o accounted_ids.txt accounted_ids.txt
+if ! cmp -s input_ids.txt accounted_ids.txt; then
+    echo "metabinner: outputs do not account for input contig names for SPAdes-MetaBinner-{sample} (input $(wc -l < input_ids.txt), accounted $(wc -l < accounted_ids.txt))" 1>&2
+    exit 1
+fi
 zero_bins=0
 if [ "$n_bins" -eq 0 ]; then
-    [ "$n_records" -gt 0 ] || {
-        echo "metabinner: zero bins and no unbinned/tooShort contigs for SPAdes-MetaBinner-{sample}" 1>&2
-        exit 1
-    }
     zero_bins=1
-    echo "metabinner: verified zero-bin outcome for SPAdes-MetaBinner-{sample} (helper exited 0; all contigs unbinned/tooShort)" 1>&2
+    echo "metabinner: verified zero-bin outcome for SPAdes-MetaBinner-{sample} (helper exited 0; all input contigs accounted for in unbinned/tooShort)" 1>&2
 fi
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned" \\
@@ -2168,31 +2191,42 @@ for f in bins/*.fa.gz; do
     rm -f "$f.uncompressed"
     n_bins=$((n_bins + 1))
 done
-# Count contigs the helper placed in unbinned/tooShort. A zero-bin helper
-# run is legitimate only when it actually accounted for input contigs.
-n_records=0
-for f in "$prefix.unbinned.fa.gz" "$prefix.tooShort.fa.gz"; do
-    if [ -f "$f" ]; then
-        gzip -t "$f" || { echo "metabinner: corrupt archive $f for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
-        recs=$(gzip -dc "$f" | awk '/^>/{n++} END{print n+0}')
-        n_records=$((n_records + recs))
-    fi
-done
 # upstream emits *.unbinned.fa.gz only when some contigs are unbinned; an
 # explicit empty archive keeps the port's declared-output contract honest.
 if [ ! -f "$prefix.unbinned.fa.gz" ]; then
     echo "metabinner: no unbinned contigs for MEGAHIT-MetaBinner-{sample}; emitting empty unbinned archive" 1>&2
     : | gzip -cn > "$prefix.unbinned.fa.gz"
 fi
-gzip -t "$prefix.unbinned.fa.gz" || { echo "metabinner: corrupt unbinned archive for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+# Full name-set accounting: every input contig id must appear exactly once
+# across bins + tooShort/lowDepth + unbinned (sorted multiset compare, so
+# order is irrelevant but dropped or duplicated names fail closed).
+contig_ids() {
+    awk '/^>/{id=substr($0,2); sub(/[ \t].*/,"",id); print id}' "$@" | LC_ALL=C sort
+}
+gzip_ids() {
+    gzip -dc "$1" | awk '/^>/{id=substr($0,2); sub(/[ \t].*/,"",id); print id}' | LC_ALL=C sort
+}
+contig_ids assembly.fa > input_ids.txt
+[ -s input_ids.txt ] || { echo "metabinner: empty input assembly for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+: > accounted_ids.txt
+for f in bins/*.fa.gz; do
+    if [ -e "$f" ]; then gzip_ids "$f" >> accounted_ids.txt; fi
+done
+for f in "$prefix.tooShort.fa.gz" "$prefix.lowDepth.fa.gz" "$prefix.unbinned.fa.gz"; do
+    if [ -f "$f" ]; then
+        gzip -t "$f" || { echo "metabinner: corrupt archive $f for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+        gzip_ids "$f" >> accounted_ids.txt
+    fi
+done
+LC_ALL=C sort -o accounted_ids.txt accounted_ids.txt
+if ! cmp -s input_ids.txt accounted_ids.txt; then
+    echo "metabinner: outputs do not account for input contig names for MEGAHIT-MetaBinner-{sample} (input $(wc -l < input_ids.txt), accounted $(wc -l < accounted_ids.txt))" 1>&2
+    exit 1
+fi
 zero_bins=0
 if [ "$n_bins" -eq 0 ]; then
-    [ "$n_records" -gt 0 ] || {
-        echo "metabinner: zero bins and no unbinned/tooShort contigs for MEGAHIT-MetaBinner-{sample}" 1>&2
-        exit 1
-    }
     zero_bins=1
-    echo "metabinner: verified zero-bin outcome for MEGAHIT-MetaBinner-{sample} (helper exited 0; all contigs unbinned/tooShort)" 1>&2
+    echo "metabinner: verified zero-bin outcome for MEGAHIT-MetaBinner-{sample} (helper exited 0; all input contigs accounted for in unbinned/tooShort)" 1>&2
 fi
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned" \\

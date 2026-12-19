@@ -661,10 +661,11 @@ def test_mutations():
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    # MetaBAT2 zero-bin contig accounting: dropping a contig must fail.
+    # MetaBAT2 zero-bin name-set accounting: a duplicate name replacing a
+    # missing contig (same count) must fail.
     mut_mb2_acct, _ = _mutated(
         "modules/04_binning.oxoflow", "metabat2_spades",
-        '[ "$n_accounted" -eq "$n_input" ] || {', "true || {",
+        "cmp -s input_ids.txt accounted_ids.txt", "true",
         "metabat2_spades")
 
     def metabat2_acct_scenario(shell):
@@ -677,15 +678,42 @@ def test_mutations():
                        ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n")
             write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
                           "contigName\tcontigLen\ttotalAvgDepth\nc1\t2400\t5\nc2\t2400\t5\n")
-            p = run_shell(shell, root, {"METABAT2_STUB_MODE": "zero_bins_drop"})
+            p = run_shell(shell, root, {"METABAT2_STUB_MODE": "zero_bins_duplicate"})
             return p.returncode, p.stderr
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
     rc, err = metabat2_acct_scenario(fixed_metabat2)
-    check(rc != 0, f"fixed metabat2 did not reject dropped contigs: rc={rc} {err}")
+    check(rc != 0, f"fixed metabat2 did not reject duplicate/missing contig names: rc={rc} {err}")
     rc, err = metabat2_acct_scenario(mut_mb2_acct)
-    check(rc == 0, "metabat2 contig-accounting mutation was not caught")
+    check(rc == 0, "metabat2 name-set accounting mutation was not caught")
+
+    # MetaBinner bins name-set accounting: same-count duplicate must fail.
+    fixed_mb = shell_for(default_shells(), "metabinner_bins_spades")
+    mut_mb_acct, _ = _mutated(
+        "modules/04_binning.oxoflow", "metabinner_bins_spades",
+        "cmp -s input_ids.txt accounted_ids.txt", "true",
+        "metabinner_bins_spades")
+
+    def metabinner_acct_scenario(shell):
+        tmp = tempfile.mkdtemp(prefix="oxo-mut-mbacct-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_metabinner(root / "stubs")
+            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+                       ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n")
+            write_file_gz(root, "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.tsv.gz", "")
+            p = run_shell(shell, root, {"METABINNER_STUB_MODE": "no_bins_duplicate"})
+            marker = root / "results/GenomeBinning/MetaBinner/discarded/SPAdes-MetaBinner-S1.zero_bins.txt"
+            return p.returncode, marker.exists(), p.stderr
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    rc, marker, err = metabinner_acct_scenario(fixed_mb)
+    check(rc != 0 and not marker,
+          f"fixed metabinner did not reject duplicate/missing contig names: rc={rc} marker={marker} {err}")
+    rc, marker, err = metabinner_acct_scenario(mut_mb_acct)
+    check(rc == 0 and marker, "metabinner name-set accounting mutation was not caught")
 
     fixed_bw = shell_for(default_shells(), "bowtie2_align_spades")
     mut_bw, _ = _mutated("modules/03_binning_prep.oxoflow", "bowtie2_align_spades",
@@ -907,20 +935,31 @@ def test_mutations():
             write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n")
             write_file(root, "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.csv",
                        "contig_id,cluster_id\n")
+            write_file(root, "results/GenomeBinning/CONCOCT/stats/SPAdes-CONCOCT-S1.zero_bins.txt",
+                       "legacy\n")
             p = run_shell(shell, root)
             marker = root / "results/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-S1.zero_bins.txt"
-            return p.returncode, marker.exists(), p.stderr
+            legacy = root / "results/GenomeBinning/CONCOCT/stats/SPAdes-CONCOCT-S1.zero_bins.txt"
+            return p.returncode, marker.exists(), legacy.exists(), p.stderr
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
     fixed_cx = shell_for(default_shells(), "concoct_extract_spades")
-    rc, marker, err = concoct_extract_zero_scenario(fixed_cx)
-    check(rc == 0 and marker, f"fixed concoct_extract zero-row failed: rc={rc} {err}")
+    rc, marker, legacy, err = concoct_extract_zero_scenario(fixed_cx)
+    check(rc == 0 and marker and not legacy,
+          f"fixed concoct_extract zero-row failed: rc={rc} marker={marker} legacy={legacy} {err}")
     mut_cx_rows, _ = _mutated(
         "modules/04_binning.oxoflow", "concoct_extract_spades",
         'if [ "$n_rows" -ne 0 ]; then', "if true; then", "concoct_extract_spades")
-    rc, marker, err = concoct_extract_zero_scenario(mut_cx_rows)
+    rc, marker, legacy, err = concoct_extract_zero_scenario(mut_cx_rows)
     check(rc != 0, "concoct_extract zero-row guard mutation was not caught")
+    mut_cx_legacy, _ = _mutated(
+        "modules/04_binning.oxoflow", "concoct_extract_spades",
+        'rm -f "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/SPAdes-CONCOCT-{sample}.zero_bins.txt"',
+        "# MUTATED no legacy zero-marker cleanup", "concoct_extract_spades")
+    rc, marker, legacy, err = concoct_extract_zero_scenario(mut_cx_legacy)
+    check(rc == 0 and marker and legacy,
+          "concoct_extract legacy stats zero-marker cleanup mutation was not caught")
 
     # --- B2: GUNC zero-mapping fallback removal ---------------------------
     gated = gated_shells()

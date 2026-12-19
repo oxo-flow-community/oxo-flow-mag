@@ -50,19 +50,29 @@ if os.path.isdir(inf):
     sys.exit(98)
 if mode == "fail_no_output":
     sys.exit(1)
+ids = []
+with open(inf) as fh:
+    for line in fh:
+        if line.startswith(">"):
+            ids.append(line[1:].split()[0])
+def write_fa(path, names):
+    with open(path, "w") as fh:
+        for name in names:
+            fh.write(">" + name + "\nTTTT\n")
 if mode == "zero_bins_drop":
-    with open(prefix + ".unbinned.fa", "w") as fh:
-        fh.write(">unb\nTTTT\n")
+    write_fa(prefix + ".unbinned.fa", ids[:1])
+    open(prefix + ".tooShort.fa", "w").close()
+    sys.exit(0)
+if mode == "zero_bins_duplicate":
+    write_fa(prefix + ".unbinned.fa", (ids[:1] * 2))
     open(prefix + ".tooShort.fa", "w").close()
     sys.exit(0)
 if mode == "zero_bins_tooshort":
     open(prefix + ".unbinned.fa", "w").close()
-    with open(prefix + ".tooShort.fa", "w") as fh:
-        fh.write(">short\nA\n")
+    write_fa(prefix + ".tooShort.fa", ids)
     sys.exit(0)
 if mode == "zero_bins":
-    with open(prefix + ".unbinned.fa", "w") as fh:
-        fh.write(">unb\nTTTT\n")
+    write_fa(prefix + ".unbinned.fa", ids)
     open(prefix + ".tooShort.fa", "w").close()
     sys.exit(0)
 if mode == "zero_bins_empty":
@@ -71,8 +81,7 @@ if mode == "zero_bins_empty":
     sys.exit(0)
 if mode == "empty_bin":
     open(prefix + ".1.fa", "w").close()
-    with open(prefix + ".unbinned.fa", "w") as fh:
-        fh.write(">unb\nTTTT\n")
+    write_fa(prefix + ".unbinned.fa", ids)
     open(prefix + ".tooShort.fa", "w").close()
     sys.exit(0)
 with open(prefix + ".1.fa", "w") as fh:
@@ -276,19 +285,38 @@ elif script == "Filter_tooshort.py":
 elif script == "create_metabinner_bins.py":
     membership, assembly, bins, prefix, min_len = args[:5]
     os.makedirs(bins, exist_ok=True)
-    zero_modes = ("no_bins", "no_bins_unbinned_only", "no_bins_no_artifacts")
+    ids = []
+    with open(assembly) as fh:
+        for line in fh:
+            if line.startswith(">"):
+                ids.append(line[1:].split()[0])
+    def write_bin(names, fh):
+        for name in names:
+            fh.write((">" + name + "\nACGTACGT\n").encode())
+    def write_gz(path, names):
+        with gzip.open(path, "wb") as fh:
+            write_bin(names, fh)
     if mode == "empty_bin":
         with gzip.open(os.path.join(bins, prefix + ".001.fa.gz"), "wb") as fh:
             fh.write(b"")
-    elif mode not in zero_modes:
-        with gzip.open(os.path.join(bins, prefix + ".001.fa.gz"), "wb") as fh:
-            fh.write(b">c1\nACGTACGT\n")
-    if mode == "no_bins_unbinned_only" or mode not in ("no_unbinned",) + zero_modes:
-        with gzip.open(prefix + ".unbinned.fa.gz", "wb") as fh:
-            fh.write(b">u1\nTTTT\n")
-    if mode != "no_bins_no_artifacts" and mode != "no_bins_unbinned_only":
-        with gzip.open(prefix + ".tooShort.fa.gz", "wb") as fh:
-            fh.write(b">s1\nA\n")
+    elif mode in ("success", "fail_after_output"):
+        write_gz(os.path.join(bins, prefix + ".001.fa.gz"), ids[:1])
+        if len(ids) > 1:
+            write_gz(prefix + ".unbinned.fa.gz", ids[1:])
+    elif mode == "no_unbinned":
+        write_gz(os.path.join(bins, prefix + ".001.fa.gz"), ids)
+    elif mode == "no_bins":
+        write_gz(prefix + ".tooShort.fa.gz", ids)
+    elif mode == "no_bins_unbinned_only":
+        write_gz(prefix + ".unbinned.fa.gz", ids)
+    elif mode == "no_bins_drop":
+        write_gz(prefix + ".unbinned.fa.gz", ids[:1])
+    elif mode == "no_bins_duplicate":
+        write_gz(prefix + ".unbinned.fa.gz", ids[:1] * 2)
+    elif mode == "no_bins_no_artifacts":
+        pass
+    else:
+        sys.exit(5)
     if mode == "fail_after_output":
         sys.exit(1)
 else:

@@ -24,24 +24,27 @@ Why 105 contigs, a 4.2 kb fragment, and real marker genes:
 - MetaBinner runs CheckM on component bins (SEL_MIN_COMP=50%); random
   sequence has no bacterial marker genes, so seeds/bins were absent. Each
   genome therefore embeds intact, translatable marker CDS for 37-38
-  COMEBin bacar-marker models plus enough public CheckM marker genes to
-  cover 45/58 bacterial marker sets (~70% CheckM completeness), separated
-  by species-GC random spacers. Marker CDS are read from the committed
-  fixture data `marker_genes.fasta` (public RefSeq genomes: S. aureus N315
-  NC_002745.2, E. coli K-12 MG1655 NC_000913.3, P. aeruginosa PAO1
-  NC_002516.2; fixture data only, not a runtime reference database).
+  COMEBin bacar-marker models plus public CheckM marker genes covering
+  45/58 bacterial marker sets (77.6% of the 58 marker sets; host-measured
+  weighted CheckM completeness was 69.5%, which is not offline
+  reproducible), separated by species-GC random spacers. Marker CDS are
+  read from the committed fixture data `marker_genes.fasta` (public RefSeq
+  genomes: S. aureus N315 NC_002745.2, E. coli K-12 MG1655 NC_000913.3,
+  P. aeruginosa PAO1 NC_002516.2; fixture data only, not a runtime
+  reference database).
 - Every fragment (>=1935 bp) keeps the selected marker genes intact (max CDS
   length 1800 bp) while giving MetaBAT2/COMEBin/CONCOCT/SemiBin2 real
   composition and coverage signal. Total community size is 210 kb, but
   each 70 kb genome cluster is below MetaBAT2's min bin size and COMEBin's
   filter_small_bins (200 kb), so they legitimately report zero bins;
-  MetaBinner outputs real bins when CheckM completeness allows. All contigs
+  MetaBinner outputs tool-emitted bins when CheckM completeness allows. All contigs
   exceed the 1500 bp minimum (MetaBAT2/MetaBinner/SemiBin2).
 - No contaminants beyond the three genomes, so phiX removal is a no-op
   (exercises the rule without eating reads).
 
-Regenerate with:  python3 test/fixtures/generate_fixtures.py
-Then rebuild the sheet-derived fixtures (interleaved/lane FASTQs).
+Regenerate with:
+  python3 test/fixtures/generate_fixtures.py
+  bash test/make_sheet_fixtures.sh   # rebuild interleaved/lane + relative sheet
 """
 import gzip
 import os
@@ -71,33 +74,34 @@ PACK_MARGIN = 90
 MIN_GAP = 100
 
 
-def load_marker_genes():
+def load_marker_genes(path=MARKERS):
     """Read fixture marker CDS grouped by G1/G2/G3, preserving FASTA order."""
     groups = {"G1": [], "G2": [], "G3": []}
     name, buf = None, []
     def flush():
         if name:
             groups[name.split("|", 1)[0]].append("".join(buf))
-    for line in open(MARKERS):
-        line = line.strip()
-        if not line or line.startswith(";"):
-            continue
-        if line.startswith("#"):
-            continue
-        if line.startswith(">"):
-            flush()
-            name = line[1:].strip()
-            buf = []
-        else:
-            buf.append(line)
+    with open(path) as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith(";"):
+                continue
+            if line.startswith("#"):
+                continue
+            if line.startswith(">"):
+                flush()
+                name = line[1:].strip()
+                buf = []
+            else:
+                buf.append(line)
     flush()
     for g, genes in groups.items():
         if not genes:
-            raise SystemExit(f"no marker genes for {g} in {MARKERS}")
+            raise SystemExit(f"no marker genes for {g} in {path}")
         for seq in genes:
             if len(seq) > 1800 or len(seq) % 3 or seq[:3] not in ("ATG", "GTG", "TTG") \
                     or seq[-3:] not in ("TAA", "TAG", "TGA"):
-                raise SystemExit(f"invalid marker CDS in {MARKERS} for {g}")
+                raise SystemExit(f"invalid marker CDS in {path} for {g}")
     return groups
 
 
@@ -129,8 +133,9 @@ def pack_genes(genes):
     return bins
 
 
-def build_genomes():
-    markers = load_marker_genes()
+def build_genomes(markers=None):
+    if markers is None:
+        markers = load_marker_genes()
     genomes = {}
     for name, gc, _, _ in SPECIES:
         bins = pack_genes(markers[name])
@@ -193,7 +198,14 @@ def make_reads(fragment, n_pairs, rng):
     return out1, out2
 
 
-def write_sample(sample, genomes, abundances, rng):
+def write_gzip_text(path, text):
+    """Write deterministic gzip (mtime=0, no embedded filename)."""
+    data = text.encode("ascii")
+    with open(path, "wb") as fh:
+        fh.write(gzip.compress(data, compresslevel=9, mtime=0))
+
+
+def write_sample(sample, genomes, abundances, rng, raw_dir=RAW):
     r1, r2 = [], []
     pair_id = 0
     total_len = sum(FRAGMENT_LENGTHS)
@@ -222,18 +234,25 @@ def write_sample(sample, genomes, abundances, rng):
     r1 = [r1[i] for i in order]
     r2 = [r2[i] for i in order]
     for suffix, reads in (("R1", r1), ("R2", r2)):
-        with gzip.open(os.path.join(RAW, f"{sample}_{suffix}.fastq.gz"), "wt") as fh:
-            fh.write("\n".join(reads) + "\n")
+        write_gzip_text(os.path.join(raw_dir, f"{sample}_{suffix}.fastq.gz"),
+                        "\n".join(reads) + "\n")
     return pair_id
 
 
-def main():
-    os.makedirs(RAW, exist_ok=True)
+def generate(raw_dir=RAW, marker_path=MARKERS):
+    os.makedirs(raw_dir, exist_ok=True)
     rng = random.Random(SEED)
-    genomes = build_genomes()
+    genomes = build_genomes(load_marker_genes(marker_path))
+    counts = {}
     for sample in ("S1", "S2"):
         ab = {name: (a if sample == "S1" else b) for name, _, a, b in SPECIES}
-        n = write_sample(sample, genomes, ab, rng)
+        counts[sample] = write_sample(sample, genomes, ab, rng, raw_dir=raw_dir)
+    return counts
+
+
+def main():
+    counts = generate()
+    for sample, n in counts.items():
         print(f"{sample}: {n} pairs")
     print(f"mag fixtures regenerated: 3x{GENOME_LEN // 1000}kb marker-bearing community, "
           f"{3 * FRAGMENTS} fragments, 150bp PE, differential abundance")
