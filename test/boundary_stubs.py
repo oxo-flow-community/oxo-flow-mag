@@ -46,6 +46,21 @@ if mode == "forbid":
 prefix = args[args.index("-o") + 1]
 if mode == "fail_no_output":
     sys.exit(1)
+if mode == "zero_bins":
+    with open(prefix + ".unbinned.fa", "w") as fh:
+        fh.write(">unb\nTTTT\n")
+    open(prefix + ".tooShort.fa", "w").close()
+    sys.exit(0)
+if mode == "zero_bins_empty":
+    open(prefix + ".unbinned.fa", "w").close()
+    open(prefix + ".tooShort.fa", "w").close()
+    sys.exit(0)
+if mode == "empty_bin":
+    open(prefix + ".1.fa", "w").close()
+    with open(prefix + ".unbinned.fa", "w") as fh:
+        fh.write(">unb\nTTTT\n")
+    open(prefix + ".tooShort.fa", "w").close()
+    sys.exit(0)
 with open(prefix + ".1.fa", "w") as fh:
     fh.write(">bin1\nACGTACGT\n")
 with open(prefix + ".unbinned.fa", "w") as fh:
@@ -72,6 +87,38 @@ if mode == "forbid":
 prefix = args[args.index("-out") + 1]
 if mode == "fail_no_output":
     sys.exit(1)
+UNBINNABLE = "Marker gene search reveals that the dataset cannot be binned (the medium of marker gene number <= 1). Program stop."
+if mode.startswith("unbinnable_"):
+    rc = 127
+    if mode.endswith("_255"):
+        rc = 255
+    elif mode.endswith("_rc1"):
+        rc = 1
+    msg = UNBINNABLE
+    if mode == "unbinnable_wrong_message":
+        msg = "Marker gene search shows this dataset cannot be binned. Program stop."
+    print(msg)
+    if mode != "unbinnable_no_log":
+        with open(prefix + ".log", "w") as fh:
+            fh.write(msg + "\n")
+    open(prefix + ".tooshort", "w").close()
+    if mode == "unbinnable_partial_bin":
+        with open(prefix + ".001.fasta", "w") as fh:
+            fh.write(">partial\nACGT\n")
+    if mode == "unbinnable_partial_summary":
+        with open(prefix + ".summary", "w") as fh:
+            fh.write("partial summary\n")
+    sys.exit(rc)
+if mode == "zero_bins_rc0":
+    with open(prefix + ".summary", "w") as fh:
+        fh.write("MaxBin2 summary: 0 bins\n")
+    with open(prefix + ".log", "w") as fh:
+        fh.write("maxbin log: zero bins\n")
+    with open(prefix + ".marker", "w") as fh:
+        fh.write("marker\tcontig\n")
+    open(prefix + ".noclass", "w").close()
+    open(prefix + ".tooshort", "w").close()
+    sys.exit(0)
 if mode != "missing_summary":
     with open(prefix + ".summary", "w") as fh:
         fh.write("MaxBin2 summary\n")
@@ -83,8 +130,9 @@ with open(prefix + ".log", "w") as fh:
     fh.write("maxbin log\n")
 with open(prefix + ".marker", "w") as fh:
     fh.write("marker\tcontig\n")
-with open(prefix + ".001.fasta", "w") as fh:
-    fh.write(">bin1\nACGTACGT\n")
+if mode != "missing_bin":
+    with open(prefix + ".001.fasta", "w") as fh:
+        fh.write(">bin1\nACGTACGT\n")
 if mode == "fail_after_output":
     sys.exit(1)
 sys.exit(0)
@@ -102,8 +150,24 @@ if mode == "forbid":
     sys.exit(77)
 if mode == "fail_no_output":
     sys.exit(1)
+if mode == "no_outputs":
+    print("Missing quality table for weight_seed_kmeans_k_0_result.tsv.")
+    sys.exit(0)
 os.makedirs("comebin_res/comebin_res_bins", exist_ok=True)
-if mode != "no_bins":
+if mode == "no_bins":
+    open("comebin_res/comebin_res.tsv", "w").close()
+    with open("comebin_res/comebin.log", "w") as fh:
+        fh.write("comebin run log: zero bins (all clusters filtered)\n")
+    sys.exit(0)
+if mode == "partial_tsv_no_bins":
+    with open("comebin_res/comebin_res.tsv", "w") as fh:
+        fh.write("contig\tbin\nc1\tbin1\n")
+    with open("comebin_res/comebin.log", "w") as fh:
+        fh.write("comebin run log\n")
+    sys.exit(0)
+if mode == "empty_bin":
+    open("comebin_res/comebin_res_bins/1.fa", "w").close()
+else:
     with open("comebin_res/comebin_res_bins/1.fa", "w") as fh:
         fh.write(">bin1\nACGTACGT\n")
 with open("comebin_res/comebin_res.tsv", "w") as fh:
@@ -129,9 +193,33 @@ if mode == "fail_no_output":
     sys.exit(1)
 out = args[args.index("--output") + 1]
 tag = args[args.index("--tag-output") + 1]
+ZERO_LOG = (
+    "[2026-12-19 09:13:21,026] INFO: Number of bins prior to reclustering: 0\n"
+    "[2026-12-19 09:13:21,027] WARNING: No bins were created. Please check your input data.\n"
+    "[2026-12-19 09:13:21,027] INFO: Number of bins after reclustering: 0\n"
+    "[2026-12-19 09:13:21,029] INFO: Binning finished\n"
+)
+zero_modes = (
+    "zero_bins", "zero_bins_no_log_evidence",
+    "zero_bins_missing_output_bins", "zero_bins_unexpected_file",
+)
+if mode in zero_modes:
+    os.makedirs(out, exist_ok=True)
+    if mode != "zero_bins_missing_output_bins":
+        os.makedirs(out + "/output_bins", exist_ok=True)
+    if mode == "zero_bins_unexpected_file":
+        with open(out + "/output_bins/notes.txt", "w") as fh:
+            fh.write("unexpected\n")
+    with open(out + "/SemiBinRun.log", "w") as fh:
+        fh.write("SemiBin run log\n" if mode == "zero_bins_no_log_evidence" else ZERO_LOG)
+    sys.exit(0)
 os.makedirs(out + "/output_bins", exist_ok=True)
-with gzip.open(out + "/output_bins/" + tag + "_SemiBin_0.fa.gz", "wb") as fh:
-    fh.write(b">bin1\nACGTACGT\n")
+if mode == "empty_bin":
+    with gzip.open(out + "/output_bins/" + tag + "_SemiBin_0.fa.gz", "wb") as fh:
+        fh.write(b"")
+else:
+    with gzip.open(out + "/output_bins/" + tag + "_SemiBin_0.fa.gz", "wb") as fh:
+        fh.write(b">bin1\nACGTACGT\n")
 with gzip.open(out + "/output_bins/" + tag + "_unbinned.fa.gz", "wb") as fh:
     fh.write(b">unb\nTTTT\n")
 with open(out + "/SemiBinRun.log", "w") as fh:
@@ -170,14 +258,18 @@ elif script == "Filter_tooshort.py":
 elif script == "create_metabinner_bins.py":
     membership, assembly, bins, prefix, min_len = args[:5]
     os.makedirs(bins, exist_ok=True)
-    if mode != "no_bins":
+    if mode == "empty_bin":
+        with gzip.open(os.path.join(bins, prefix + ".001.fa.gz"), "wb") as fh:
+            fh.write(b"")
+    elif mode not in ("no_bins", "no_bins_no_artifacts"):
         with gzip.open(os.path.join(bins, prefix + ".001.fa.gz"), "wb") as fh:
             fh.write(b">c1\nACGTACGT\n")
-    if mode not in ("no_unbinned", "no_bins"):
+    if mode not in ("no_unbinned", "no_bins", "no_bins_no_artifacts"):
         with gzip.open(prefix + ".unbinned.fa.gz", "wb") as fh:
             fh.write(b">u1\nTTTT\n")
-    with gzip.open(prefix + ".tooShort.fa.gz", "wb") as fh:
-        fh.write(b">s1\nA\n")
+    if mode != "no_bins_no_artifacts":
+        with gzip.open(prefix + ".tooShort.fa.gz", "wb") as fh:
+            fh.write(b">s1\nA\n")
     if mode == "fail_after_output":
         sys.exit(1)
 else:
@@ -198,6 +290,12 @@ mode="${METABINNER_RUN_STUB_MODE:-success}"
 if [ "$mode" = "forbid" ]; then exit 77; fi
 if [ "$mode" = "fail_no_output" ]; then exit 1; fi
 mkdir -p "$out/metabinner_res"
+if [ "$mode" = "zero_bins" ] || [ "$mode" = "empty_no_finished" ]; then
+    : > "$out/metabinner_res/metabinner_result.tsv"
+    printf 'metabinner log\n' > "$out/metabinner_res/result.log"
+    if [ "$mode" = "zero_bins" ]; then echo "Binning Finished!"; fi
+    exit 0
+fi
 printf 'contig\tbin\nc1\tb1\n' > "$out/metabinner_res/metabinner_result.tsv"
 printf 'metabinner log\n' > "$out/metabinner_res/result.log"
 if [ "$mode" = "fail_after_output" ]; then exit 1; fi
@@ -405,7 +503,19 @@ import os, sys
 args = sys.argv[1:]
 with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
     fh.write("cut_up_fasta.py " + " ".join(args) + "\n")
+mode = os.environ.get("CUTUP_STUB_MODE", "success")
+if mode == "fail_no_output":
+    sys.exit(1)
 bed = args[args.index("-b") + 1]
+with open(args[0]) as fh:
+    has_record = any(line.startswith(">") for line in fh)
+if mode == "force_output":
+    has_record = True
+if mode == "empty_output":
+    has_record = False
+if not has_record:
+    open(bed, "w").close()
+    sys.exit(0)
 with open(bed, "w") as fh:
     fh.write("contig\tstart\tend\n")
 sys.stdout.write(">chunk1\nACGTACGT\n")

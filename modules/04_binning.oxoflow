@@ -256,6 +256,7 @@ wd=$(pwd)
 # Clear rule-scoped stale outputs before running so a failed or rerun
 # execution cannot reuse old bins or depths.
 rm -f "$wd/intermediates/binning/metabat2/{sample}/SPAdes-MetaBAT2-{sample}.unbinned.fa.gz"
+rm -f "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-{sample}.zero_bins.txt"
 for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}."*.fa.gz \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-{sample}."*.fa.gz; do
     if [ -e "$f" ]; then rm -f "$f"; fi
@@ -293,6 +294,22 @@ else
         -o $prefix
     [ -e "$prefix.unbinned.fa" ] || { echo "metabat2: missing unbinned output for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
 fi
+n_bins=0
+for f in "$prefix".*.fa; do
+    [ -e "$f" ] || continue
+    case "$f" in
+        "$prefix.unbinned.fa"|"$prefix.tooShort.fa"|"$prefix.lowDepth.fa") continue ;;
+    esac
+    [ -s "$f" ] || { echo "metabat2: empty bin $f for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
+    n_bins=$((n_bins + 1))
+done
+if [ "$n_bins" -eq 0 ] && [ "$eligible" -gt 0 ]; then
+    any_data=0
+    for f in "$prefix.unbinned.fa" "$prefix.tooShort.fa" "$prefix.lowDepth.fa"; do
+        if [ -s "$f" ]; then any_data=1; fi
+    done
+    [ "$any_data" -eq 1 ] || { echo "metabat2: zero bins with no unbinned/discarded contigs for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
+fi
 for f in *.fa; do
     if [ -e "$f" ]; then bgzip -@ {threads} "$f"; fi
 done
@@ -304,11 +321,40 @@ mkdir -p "$wd/intermediates/binning/metabat2/{sample}" \\
 for f in "$prefix".tooShort.fa.gz "$prefix".lowDepth.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/"; fi
 done
+if [ "$n_bins" -eq 0 ]; then
+    if [ "$eligible" -eq 0 ]; then
+        printf '%s\\n' "MetaBAT2: 0 bins (verified zero-eligible-contig input; no contig >= -m $mcs)" > "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-{sample}.zero_bins.txt"
+    else
+        printf '%s\\n' "MetaBAT2: 0 bins (tool exited 0; no bin FASTA produced; unbinned/discarded artifacts record eligible contigs)" > "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-{sample}.zero_bins.txt"
+    fi
+fi
 [ -f "$prefix.unbinned.fa.gz" ] || { echo "metabat2: missing compressed unbinned output for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
 mv "$prefix.unbinned.fa.gz" "$wd/intermediates/binning/metabat2/{sample}/"
 for f in "$prefix".*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/"; fi
 done
+if [ "$n_bins" -eq 0 ]; then
+    [ -s "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-{sample}.zero_bins.txt" ] || {
+        echo "metabat2: zero-bin marker missing for SPAdes-MetaBAT2-{sample}" 1>&2
+        exit 1
+    }
+    for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}."*.fa.gz; do
+        if [ -e "$f" ]; then
+            echo "metabat2: zero-bin path published bin $f for SPAdes-MetaBAT2-{sample}" 1>&2
+            exit 1
+        fi
+    done
+else
+    n_pub=0
+    for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}."*.fa.gz; do
+        if [ -e "$f" ]; then
+            [ -s "$f" ] || { echo "metabat2: empty published bin $f for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
+            n_pub=$((n_pub + 1))
+        fi
+    done
+    [ "$n_pub" -ge 1 ] || { echo "metabat2: published bins missing for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
+fi
+
 """
 
 [rules.resources]
@@ -345,6 +391,7 @@ wd=$(pwd)
 # Clear rule-scoped stale outputs before running so a failed or rerun
 # execution cannot reuse old bins or depths.
 rm -f "$wd/intermediates/binning/metabat2/{sample}/MEGAHIT-MetaBAT2-{sample}.unbinned.fa.gz"
+rm -f "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/MEGAHIT-MetaBAT2-{sample}.zero_bins.txt"
 for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}."*.fa.gz \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/MEGAHIT-MetaBAT2-{sample}."*.fa.gz; do
     if [ -e "$f" ]; then rm -f "$f"; fi
@@ -382,6 +429,22 @@ else
         -o $prefix
     [ -e "$prefix.unbinned.fa" ] || { echo "metabat2: missing unbinned output for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
 fi
+n_bins=0
+for f in "$prefix".*.fa; do
+    [ -e "$f" ] || continue
+    case "$f" in
+        "$prefix.unbinned.fa"|"$prefix.tooShort.fa"|"$prefix.lowDepth.fa") continue ;;
+    esac
+    [ -s "$f" ] || { echo "metabat2: empty bin $f for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
+    n_bins=$((n_bins + 1))
+done
+if [ "$n_bins" -eq 0 ] && [ "$eligible" -gt 0 ]; then
+    any_data=0
+    for f in "$prefix.unbinned.fa" "$prefix.tooShort.fa" "$prefix.lowDepth.fa"; do
+        if [ -s "$f" ]; then any_data=1; fi
+    done
+    [ "$any_data" -eq 1 ] || { echo "metabat2: zero bins with no unbinned/discarded contigs for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
+fi
 for f in *.fa; do
     if [ -e "$f" ]; then bgzip -@ {threads} "$f"; fi
 done
@@ -393,11 +456,40 @@ mkdir -p "$wd/intermediates/binning/metabat2/{sample}" \\
 for f in "$prefix".tooShort.fa.gz "$prefix".lowDepth.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/"; fi
 done
+if [ "$n_bins" -eq 0 ]; then
+    if [ "$eligible" -eq 0 ]; then
+        printf '%s\\n' "MetaBAT2: 0 bins (verified zero-eligible-contig input; no contig >= -m $mcs)" > "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/MEGAHIT-MetaBAT2-{sample}.zero_bins.txt"
+    else
+        printf '%s\\n' "MetaBAT2: 0 bins (tool exited 0; no bin FASTA produced; unbinned/discarded artifacts record eligible contigs)" > "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/MEGAHIT-MetaBAT2-{sample}.zero_bins.txt"
+    fi
+fi
 [ -f "$prefix.unbinned.fa.gz" ] || { echo "metabat2: missing compressed unbinned output for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
 mv "$prefix.unbinned.fa.gz" "$wd/intermediates/binning/metabat2/{sample}/"
 for f in "$prefix".*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/"; fi
 done
+if [ "$n_bins" -eq 0 ]; then
+    [ -s "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/MEGAHIT-MetaBAT2-{sample}.zero_bins.txt" ] || {
+        echo "metabat2: zero-bin marker missing for MEGAHIT-MetaBAT2-{sample}" 1>&2
+        exit 1
+    }
+    for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}."*.fa.gz; do
+        if [ -e "$f" ]; then
+            echo "metabat2: zero-bin path published bin $f for MEGAHIT-MetaBAT2-{sample}" 1>&2
+            exit 1
+        fi
+    done
+else
+    n_pub=0
+    for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}."*.fa.gz; do
+        if [ -e "$f" ]; then
+            [ -s "$f" ] || { echo "metabat2: empty published bin $f for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
+            n_pub=$((n_pub + 1))
+        fi
+    done
+    [ "$n_pub" -ge 1 ] || { echo "metabat2: published bins missing for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
+fi
+
 """
 
 [rules.resources]
@@ -436,6 +528,7 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/maxbin2/{sample}/SPAdes-MaxBin2-{sample}.noclass.gz"
+rm -f "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded/SPAdes-MaxBin2-{sample}.zero_bins.txt"
 for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}."*.fa.gz \\
          "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded/SPAdes-MaxBin2-{sample}."*.gz \\
          "$wd/{config.out_dir}/GenomeBinning/MaxBin2/SPAdes-MaxBin2-{sample}.summary"; do
@@ -460,9 +553,13 @@ for f in $(LC_ALL=C ls "$wd/intermediates/binning/maxbin2_abund/SPAdes/SPAdes-{s
     fi
 done
 [ "$n" -gt 0 ] || { echo "maxbin2: no abundance files for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
-# Only a verified zero-contig assembly may take the empty-artifact path; a
-# nonzero tool exit or missing expected output fails the rule closed.
+# Zero-contig assemblies and the documented MaxBin2 small-dataset abort
+# (upstream run_MaxBin.pl exits -1 after the marker-gene message) are the
+# only legitimate zero-bin outcomes; every other failure fails closed.
 ncontigs=$(awk '/^>/{n++} END{print n+0}' input/SPAdes-{sample}.scaffolds.fa)
+zero_bin=0
+zero_reason=""
+tool_rc=0
 if [ "$ncontigs" -eq 0 ]; then
     echo "maxbin2: zero-contig assembly for SPAdes-MaxBin2-{sample}; emitting verified zero-contig artifacts" 1>&2
     : > "$prefix.noclass"
@@ -470,24 +567,67 @@ if [ "$ncontigs" -eq 0 ]; then
     : > "$prefix.log"
     : > "$prefix.marker"
     echo "MaxBin2: 0 bins (zero-contig input)" > "$prefix.summary"
+    zero_bin=1
+    zero_reason="zero-contig input"
 else
-    run_MaxBin.pl \\
+    if run_MaxBin.pl \\
         -contig input/SPAdes-{sample}.scaffolds.fa \\
         $abund_args \\
         -thread {threads} \\
-        -out $prefix
-    for f in "$prefix.noclass" "$prefix.tooshort" "$prefix.log" "$prefix.marker" "$prefix.summary"; do
-        [ -f "$f" ] || { echo "maxbin2: missing expected output $f for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
-    done
-    [ -s "$prefix.summary" ] || { echo "maxbin2: empty summary for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
-    for f in "$prefix.log" "$prefix.marker"; do
-        [ -s "$f" ] || { echo "maxbin2: empty $f for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
-    done
-    for f in "$prefix".*.fasta; do
-        if [ -e "$f" ]; then
-            [ -s "$f" ] || { echo "maxbin2: empty bin $f for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
+        -out $prefix > "$prefix.stdout" 2> "$prefix.stderr"; then
+        tool_rc=0
+    else
+        tool_rc=$?
+    fi
+    if [ "$tool_rc" -eq 0 ]; then
+        for f in "$prefix.noclass" "$prefix.tooshort" "$prefix.log" "$prefix.marker" "$prefix.summary"; do
+            [ -f "$f" ] || { echo "maxbin2: missing expected output $f for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
+        done
+        [ -s "$prefix.summary" ] || { echo "maxbin2: empty summary for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
+        for f in "$prefix.log" "$prefix.marker"; do
+            [ -s "$f" ] || { echo "maxbin2: empty $f for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
+        done
+        n_bins=0
+        for f in "$prefix".*.fasta; do
+            if [ -e "$f" ]; then
+                [ -s "$f" ] || { echo "maxbin2: empty bin $f for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
+                n_bins=$((n_bins + 1))
+            fi
+        done
+        if [ "$n_bins" -eq 0 ]; then
+            zero_bin=1
+            zero_reason="tool exited 0 with no bin FASTA produced"
+            echo "maxbin2: tool exited 0 with zero bins for SPAdes-MaxBin2-{sample}; emitting explicit empty-bin artifacts" 1>&2
+            printf '\\nMaxBin2: 0 bins (tool exited 0; no bin FASTA produced)\\n' >> "$prefix.summary"
         fi
-    done
+    else
+        unbinnable_msg='Marker gene search reveals that the dataset cannot be binned (the medium of marker gene number <= 1). Program stop.'
+        if [ "$ncontigs" -gt 0 ] && { [ "$tool_rc" -eq 127 ] || [ "$tool_rc" -eq 255 ]; } && \\
+           grep -Fqx "$unbinnable_msg" "$prefix.stdout" && \\
+           [ -s "$prefix.log" ] && grep -Fqx "$unbinnable_msg" "$prefix.log" && \\
+           { [ ! -e "$prefix.summary" ] || [ ! -s "$prefix.summary" ]; } && \\
+           { [ ! -e "$prefix.noclass" ] || [ ! -s "$prefix.noclass" ]; } && \\
+           { [ ! -e "$prefix.marker" ] || [ ! -s "$prefix.marker" ]; } && \\
+           { [ ! -e "$prefix.tooshort" ] || [ ! -s "$prefix.tooshort" ]; }; then
+            partial=0
+            for f in "$prefix".*.fasta; do
+                if [ -e "$f" ]; then partial=1; fi
+            done
+            [ "$partial" -eq 0 ] || { echo "maxbin2: partial bin outputs after small-dataset abort for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
+            echo "maxbin2: documented small-dataset unbinnable outcome for SPAdes-MaxBin2-{sample} (rc=$tool_rc; emitting verified empty bins)" 1>&2
+            : > "$prefix.noclass"
+            : > "$prefix.tooshort"
+            : > "$prefix.marker"
+            printf 'MaxBin2: 0 bins (documented unbinnable small-dataset outcome)\\nupstream: %s\\nexit_code: %s\\n' "$unbinnable_msg" "$tool_rc" > "$prefix.summary"
+            zero_bin=1
+            zero_reason="documented small-dataset unbinnable outcome (tool exit $tool_rc)"
+        else
+            echo "maxbin2: tool failed for SPAdes-MaxBin2-{sample} (exit $tool_rc)" 1>&2
+            if [ -f "$prefix.stdout" ]; then echo "--- stdout ---" 1>&2; tail -20 "$prefix.stdout" 1>&2 || true; fi
+            if [ -f "$prefix.stderr" ]; then echo "--- stderr ---" 1>&2; tail -20 "$prefix.stderr" 1>&2 || true; fi
+            exit 1
+        fi
+    fi
 fi
 for f in *.fasta; do
     if [ -e "$f" ]; then gzip -f "$f"; fi
@@ -507,9 +647,34 @@ mkdir -p "$wd/intermediates/binning/maxbin2/{sample}" \\
 mv "$prefix.noclass.gz" "$wd/intermediates/binning/maxbin2/{sample}/"
 mv "$prefix.tooshort.gz" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded/"
 mv "$prefix.summary" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/"
+if [ "$zero_bin" -eq 1 ]; then
+    printf '%s\\n' "MaxBin2: 0 bins ($zero_reason)" > "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded/SPAdes-MaxBin2-{sample}.zero_bins.txt"
+fi
 for f in "$prefix".*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/"; fi
 done
+if [ "$zero_bin" -eq 1 ]; then
+    [ -s "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded/SPAdes-MaxBin2-{sample}.zero_bins.txt" ] || {
+        echo "maxbin2: zero-bin marker missing for SPAdes-MaxBin2-{sample}" 1>&2
+        exit 1
+    }
+    for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}."*.fa.gz; do
+        if [ -e "$f" ]; then
+            echo "maxbin2: zero-bin path published bin $f for SPAdes-MaxBin2-{sample}" 1>&2
+            exit 1
+        fi
+    done
+else
+    n_pub=0
+    for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}."*.fa.gz; do
+        if [ -e "$f" ]; then
+            [ -s "$f" ] || { echo "maxbin2: empty published bin $f for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
+            n_pub=$((n_pub + 1))
+        fi
+    done
+    [ "$n_pub" -ge 1 ] || { echo "maxbin2: published bins missing for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
+fi
+
 """
 
 [rules.resources]
@@ -538,6 +703,7 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/maxbin2/{sample}/MEGAHIT-MaxBin2-{sample}.noclass.gz"
+rm -f "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded/MEGAHIT-MaxBin2-{sample}.zero_bins.txt"
 for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}."*.fa.gz \\
          "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded/MEGAHIT-MaxBin2-{sample}."*.gz \\
          "$wd/{config.out_dir}/GenomeBinning/MaxBin2/MEGAHIT-MaxBin2-{sample}.summary"; do
@@ -562,9 +728,13 @@ for f in $(LC_ALL=C ls "$wd/intermediates/binning/maxbin2_abund/MEGAHIT/MEGAHIT-
     fi
 done
 [ "$n" -gt 0 ] || { echo "maxbin2: no abundance files for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
-# Only a verified zero-contig assembly may take the empty-artifact path; a
-# nonzero tool exit or missing expected output fails the rule closed.
+# Zero-contig assemblies and the documented MaxBin2 small-dataset abort
+# (upstream run_MaxBin.pl exits -1 after the marker-gene message) are the
+# only legitimate zero-bin outcomes; every other failure fails closed.
 ncontigs=$(awk '/^>/{n++} END{print n+0}' input/MEGAHIT-{sample}.contigs.fa)
+zero_bin=0
+zero_reason=""
+tool_rc=0
 if [ "$ncontigs" -eq 0 ]; then
     echo "maxbin2: zero-contig assembly for MEGAHIT-MaxBin2-{sample}; emitting verified zero-contig artifacts" 1>&2
     : > "$prefix.noclass"
@@ -572,24 +742,67 @@ if [ "$ncontigs" -eq 0 ]; then
     : > "$prefix.log"
     : > "$prefix.marker"
     echo "MaxBin2: 0 bins (zero-contig input)" > "$prefix.summary"
+    zero_bin=1
+    zero_reason="zero-contig input"
 else
-    run_MaxBin.pl \\
+    if run_MaxBin.pl \\
         -contig input/MEGAHIT-{sample}.contigs.fa \\
         $abund_args \\
         -thread {threads} \\
-        -out $prefix
-    for f in "$prefix.noclass" "$prefix.tooshort" "$prefix.log" "$prefix.marker" "$prefix.summary"; do
-        [ -f "$f" ] || { echo "maxbin2: missing expected output $f for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
-    done
-    [ -s "$prefix.summary" ] || { echo "maxbin2: empty summary for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
-    for f in "$prefix.log" "$prefix.marker"; do
-        [ -s "$f" ] || { echo "maxbin2: empty $f for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
-    done
-    for f in "$prefix".*.fasta; do
-        if [ -e "$f" ]; then
-            [ -s "$f" ] || { echo "maxbin2: empty bin $f for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
+        -out $prefix > "$prefix.stdout" 2> "$prefix.stderr"; then
+        tool_rc=0
+    else
+        tool_rc=$?
+    fi
+    if [ "$tool_rc" -eq 0 ]; then
+        for f in "$prefix.noclass" "$prefix.tooshort" "$prefix.log" "$prefix.marker" "$prefix.summary"; do
+            [ -f "$f" ] || { echo "maxbin2: missing expected output $f for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
+        done
+        [ -s "$prefix.summary" ] || { echo "maxbin2: empty summary for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
+        for f in "$prefix.log" "$prefix.marker"; do
+            [ -s "$f" ] || { echo "maxbin2: empty $f for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
+        done
+        n_bins=0
+        for f in "$prefix".*.fasta; do
+            if [ -e "$f" ]; then
+                [ -s "$f" ] || { echo "maxbin2: empty bin $f for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
+                n_bins=$((n_bins + 1))
+            fi
+        done
+        if [ "$n_bins" -eq 0 ]; then
+            zero_bin=1
+            zero_reason="tool exited 0 with no bin FASTA produced"
+            echo "maxbin2: tool exited 0 with zero bins for MEGAHIT-MaxBin2-{sample}; emitting explicit empty-bin artifacts" 1>&2
+            printf '\\nMaxBin2: 0 bins (tool exited 0; no bin FASTA produced)\\n' >> "$prefix.summary"
         fi
-    done
+    else
+        unbinnable_msg='Marker gene search reveals that the dataset cannot be binned (the medium of marker gene number <= 1). Program stop.'
+        if [ "$ncontigs" -gt 0 ] && { [ "$tool_rc" -eq 127 ] || [ "$tool_rc" -eq 255 ]; } && \\
+           grep -Fqx "$unbinnable_msg" "$prefix.stdout" && \\
+           [ -s "$prefix.log" ] && grep -Fqx "$unbinnable_msg" "$prefix.log" && \\
+           { [ ! -e "$prefix.summary" ] || [ ! -s "$prefix.summary" ]; } && \\
+           { [ ! -e "$prefix.noclass" ] || [ ! -s "$prefix.noclass" ]; } && \\
+           { [ ! -e "$prefix.marker" ] || [ ! -s "$prefix.marker" ]; } && \\
+           { [ ! -e "$prefix.tooshort" ] || [ ! -s "$prefix.tooshort" ]; }; then
+            partial=0
+            for f in "$prefix".*.fasta; do
+                if [ -e "$f" ]; then partial=1; fi
+            done
+            [ "$partial" -eq 0 ] || { echo "maxbin2: partial bin outputs after small-dataset abort for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
+            echo "maxbin2: documented small-dataset unbinnable outcome for MEGAHIT-MaxBin2-{sample} (rc=$tool_rc; emitting verified empty bins)" 1>&2
+            : > "$prefix.noclass"
+            : > "$prefix.tooshort"
+            : > "$prefix.marker"
+            printf 'MaxBin2: 0 bins (documented unbinnable small-dataset outcome)\\nupstream: %s\\nexit_code: %s\\n' "$unbinnable_msg" "$tool_rc" > "$prefix.summary"
+            zero_bin=1
+            zero_reason="documented small-dataset unbinnable outcome (tool exit $tool_rc)"
+        else
+            echo "maxbin2: tool failed for MEGAHIT-MaxBin2-{sample} (exit $tool_rc)" 1>&2
+            if [ -f "$prefix.stdout" ]; then echo "--- stdout ---" 1>&2; tail -20 "$prefix.stdout" 1>&2 || true; fi
+            if [ -f "$prefix.stderr" ]; then echo "--- stderr ---" 1>&2; tail -20 "$prefix.stderr" 1>&2 || true; fi
+            exit 1
+        fi
+    fi
 fi
 for f in *.fasta; do
     if [ -e "$f" ]; then gzip -f "$f"; fi
@@ -609,9 +822,34 @@ mkdir -p "$wd/intermediates/binning/maxbin2/{sample}" \\
 mv "$prefix.noclass.gz" "$wd/intermediates/binning/maxbin2/{sample}/"
 mv "$prefix.tooshort.gz" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded/"
 mv "$prefix.summary" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/"
+if [ "$zero_bin" -eq 1 ]; then
+    printf '%s\\n' "MaxBin2: 0 bins ($zero_reason)" > "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded/MEGAHIT-MaxBin2-{sample}.zero_bins.txt"
+fi
 for f in "$prefix".*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/"; fi
 done
+if [ "$zero_bin" -eq 1 ]; then
+    [ -s "$wd/{config.out_dir}/GenomeBinning/MaxBin2/discarded/MEGAHIT-MaxBin2-{sample}.zero_bins.txt" ] || {
+        echo "maxbin2: zero-bin marker missing for MEGAHIT-MaxBin2-{sample}" 1>&2
+        exit 1
+    }
+    for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}."*.fa.gz; do
+        if [ -e "$f" ]; then
+            echo "maxbin2: zero-bin path published bin $f for MEGAHIT-MaxBin2-{sample}" 1>&2
+            exit 1
+        fi
+    done
+else
+    n_pub=0
+    for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}."*.fa.gz; do
+        if [ -e "$f" ]; then
+            [ -s "$f" ] || { echo "maxbin2: empty published bin $f for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
+            n_pub=$((n_pub + 1))
+        fi
+    done
+    [ "$n_pub" -ge 1 ] || { echo "maxbin2: published bins missing for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
+fi
+
 """
 
 [rules.resources]
@@ -639,7 +877,8 @@ set -euo pipefail
 wd=$(pwd)
 mkdir -p "$wd/intermediates/binning/concoct/{sample}"
 rm -f "$wd/intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}.fasta" \\
-      "$wd/intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}.bed"
+      "$wd/intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}.bed" \\
+      "$wd/intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}.zero_bins.txt"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-cutup-spades-{sample}-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
@@ -647,6 +886,7 @@ merge_last_args=""
 if [ "{config.bin_concoct_donotconcatlast}" != "true" ]; then
     merge_last_args="--merge_last"
 fi
+ncontigs=$(awk '/^>/{n++} END{print n+0}' "$wd/{input[0]}")
 cut_up_fasta.py \\
     "$wd/{input[0]}" \\
     -c {config.bin_concoct_chunksize} \\
@@ -654,9 +894,29 @@ cut_up_fasta.py \\
     $merge_last_args \\
     -b SPAdes-CONCOCT-{sample}.bed \\
     > SPAdes-CONCOCT-{sample}.fasta
-[ -s "SPAdes-CONCOCT-{sample}.fasta" ] || { echo "concoct cutup: empty fasta for SPAdes-{sample}" 1>&2; exit 1; }
-[ -s "SPAdes-CONCOCT-{sample}.bed" ] || { echo "concoct cutup: empty bed for SPAdes-{sample}" 1>&2; exit 1; }
+zero_bins=0
+if [ "$ncontigs" -eq 0 ]; then
+    [ -f "SPAdes-CONCOCT-{sample}.fasta" ] || { echo "concoct cutup: missing empty fasta for SPAdes-{sample}" 1>&2; exit 1; }
+    [ -f "SPAdes-CONCOCT-{sample}.bed" ] || { echo "concoct cutup: missing empty bed for SPAdes-{sample}" 1>&2; exit 1; }
+    if [ -s "SPAdes-CONCOCT-{sample}.fasta" ] || [ -s "SPAdes-CONCOCT-{sample}.bed" ]; then
+        echo "concoct cutup: non-empty outputs for zero-contig input for SPAdes-{sample}" 1>&2
+        exit 1
+    fi
+    zero_bins=1
+    echo "concoct cutup: verified zero-contig input for SPAdes-{sample}; emitting empty fasta/bed artifacts" 1>&2
+    printf '%s\\n' "CONCOCT cutup: 0 contigs (verified empty assembly; cut_up_fasta.py exited 0 with empty fasta/bed)" > "SPAdes-CONCOCT-{sample}.zero_bins.txt"
+else
+    [ -s "SPAdes-CONCOCT-{sample}.fasta" ] || { echo "concoct cutup: empty fasta for SPAdes-{sample}" 1>&2; exit 1; }
+    [ -s "SPAdes-CONCOCT-{sample}.bed" ] || { echo "concoct cutup: empty bed for SPAdes-{sample}" 1>&2; exit 1; }
+fi
 mv "SPAdes-CONCOCT-{sample}.fasta" "SPAdes-CONCOCT-{sample}.bed" "$wd/intermediates/binning/concoct/{sample}/"
+if [ "$zero_bins" -eq 1 ]; then
+    mv "SPAdes-CONCOCT-{sample}.zero_bins.txt" "$wd/intermediates/binning/concoct/{sample}/"
+    [ -s "$wd/intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}.zero_bins.txt" ] || {
+        echo "concoct cutup: zero-bin marker missing for SPAdes-{sample}" 1>&2
+        exit 1
+    }
+fi
 """
 
 [rules.resources]
@@ -680,7 +940,8 @@ set -euo pipefail
 wd=$(pwd)
 mkdir -p "$wd/intermediates/binning/concoct/{sample}"
 rm -f "$wd/intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}.fasta" \\
-      "$wd/intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}.bed"
+      "$wd/intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}.bed" \\
+      "$wd/intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}.zero_bins.txt"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-cutup-megahit-{sample}-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
@@ -688,6 +949,7 @@ merge_last_args=""
 if [ "{config.bin_concoct_donotconcatlast}" != "true" ]; then
     merge_last_args="--merge_last"
 fi
+ncontigs=$(awk '/^>/{n++} END{print n+0}' "$wd/{input[0]}")
 cut_up_fasta.py \\
     "$wd/{input[0]}" \\
     -c {config.bin_concoct_chunksize} \\
@@ -695,9 +957,29 @@ cut_up_fasta.py \\
     $merge_last_args \\
     -b MEGAHIT-CONCOCT-{sample}.bed \\
     > MEGAHIT-CONCOCT-{sample}.fasta
-[ -s "MEGAHIT-CONCOCT-{sample}.fasta" ] || { echo "concoct cutup: empty fasta for MEGAHIT-{sample}" 1>&2; exit 1; }
-[ -s "MEGAHIT-CONCOCT-{sample}.bed" ] || { echo "concoct cutup: empty bed for MEGAHIT-{sample}" 1>&2; exit 1; }
+zero_bins=0
+if [ "$ncontigs" -eq 0 ]; then
+    [ -f "MEGAHIT-CONCOCT-{sample}.fasta" ] || { echo "concoct cutup: missing empty fasta for MEGAHIT-{sample}" 1>&2; exit 1; }
+    [ -f "MEGAHIT-CONCOCT-{sample}.bed" ] || { echo "concoct cutup: missing empty bed for MEGAHIT-{sample}" 1>&2; exit 1; }
+    if [ -s "MEGAHIT-CONCOCT-{sample}.fasta" ] || [ -s "MEGAHIT-CONCOCT-{sample}.bed" ]; then
+        echo "concoct cutup: non-empty outputs for zero-contig input for MEGAHIT-{sample}" 1>&2
+        exit 1
+    fi
+    zero_bins=1
+    echo "concoct cutup: verified zero-contig input for MEGAHIT-{sample}; emitting empty fasta/bed artifacts" 1>&2
+    printf '%s\\n' "CONCOCT cutup: 0 contigs (verified empty assembly; cut_up_fasta.py exited 0 with empty fasta/bed)" > "MEGAHIT-CONCOCT-{sample}.zero_bins.txt"
+else
+    [ -s "MEGAHIT-CONCOCT-{sample}.fasta" ] || { echo "concoct cutup: empty fasta for MEGAHIT-{sample}" 1>&2; exit 1; }
+    [ -s "MEGAHIT-CONCOCT-{sample}.bed" ] || { echo "concoct cutup: empty bed for MEGAHIT-{sample}" 1>&2; exit 1; }
+fi
 mv "MEGAHIT-CONCOCT-{sample}.fasta" "MEGAHIT-CONCOCT-{sample}.bed" "$wd/intermediates/binning/concoct/{sample}/"
+if [ "$zero_bins" -eq 1 ]; then
+    mv "MEGAHIT-CONCOCT-{sample}.zero_bins.txt" "$wd/intermediates/binning/concoct/{sample}/"
+    [ -s "$wd/intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}.zero_bins.txt" ] || {
+        echo "concoct cutup: zero-bin marker missing for MEGAHIT-{sample}" 1>&2
+        exit 1
+    }
+fi
 """
 
 [rules.resources]
@@ -963,6 +1245,7 @@ wd=$(pwd)
 for old in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"* \\
            "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}"* \\
            "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"[0-9]*.fa.gz \\
+           "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/SPAdes-CONCOCT-{sample}.zero_bins.txt" \\
            "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"[0-9]*.fa; do
     if [ -e "$old" ]; then rm -f "$old"; fi
 done
@@ -970,6 +1253,12 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-extract-concoct-extract-spa
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
+header=$(head -n 1 "$wd/{input[1]}" | tr -d '\\r')
+[ "$header" = "contig_id,cluster_id" ] || {
+    echo "concoct extract: invalid clustering CSV header for SPAdes-CONCOCT-{sample}: $header" 1>&2
+    exit 1
+}
+n_rows=$(awk 'NR > 1 && $0 !~ /^[[:space:]]*$/ {n++} END {print n+0}' "$wd/{input[1]}")
 prefix=SPAdes-CONCOCT-{sample}
 mkdir -p "$prefix"
 extract_fasta_bins.py \\
@@ -986,7 +1275,21 @@ for f in "$prefix"/*.fa; do
     gzip -f "$prefix/${prefix}_${base}"
     n=$((n + 1))
 done
-[ "$n" -gt 0 ] || { echo "concoct extract: no bins produced for SPAdes-{sample}" 1>&2; exit 1; }
+zero_bins=0
+if [ "$n" -eq 0 ]; then
+    if [ "$n_rows" -ne 0 ]; then
+        echo "concoct extract: no bins produced despite $n_rows clustering rows for SPAdes-{sample}" 1>&2
+        exit 1
+    fi
+    for f in "$prefix"/*; do
+        if [ -e "$f" ]; then
+            echo "concoct extract: unexpected residue $f after verified zero-row clustering for SPAdes-{sample}" 1>&2
+            exit 1
+        fi
+    done
+    zero_bins=1
+    echo "concoct extract: verified zero-bin outcome for SPAdes-{sample} (clustering CSV has header and zero rows)" 1>&2
+fi
 # Validate every staged bin is prefixed and no unprefixed residue remains.
 for f in "$prefix"/*.fa "$prefix"/*.fa.gz; do
     [ -e "$f" ] || continue
@@ -1003,8 +1306,12 @@ for f in "$prefix"/"${prefix}_"*.fa.gz; do
     n_gz=$((n_gz + 1))
 done
 [ "$n_gz" -eq "$n" ] || { echo "concoct extract: staged bin count mismatch for SPAdes-{sample}" 1>&2; exit 1; }
+if [ "$zero_bins" -eq 1 ]; then
+    printf '%s\\n' "CONCOCT extract: 0 bins (verified zero-row clustering CSV; extract_fasta_bins.py exited 0 without bin FASTA)" > "$prefix.zero_bins.txt"
+fi
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins" \\
-         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned"
+         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned" \\
+         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats"
 for f in "$prefix"/"${prefix}_"*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"; fi
 done
@@ -1014,7 +1321,16 @@ for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/${prefix}_"*.fa.gz; do
     [ -s "$f" ] || { echo "concoct extract: empty published bin $f for SPAdes-{sample}" 1>&2; exit 1; }
     n_pub=$((n_pub + 1))
 done
-[ "$n_pub" -ge 1 ] || { echo "concoct extract: published prefixed bins missing for SPAdes-{sample}" 1>&2; exit 1; }
+if [ "$zero_bins" -eq 1 ]; then
+    [ "$n_pub" -eq 0 ] || { echo "concoct extract: zero-bin path published bins for SPAdes-{sample}" 1>&2; exit 1; }
+    mv "$prefix.zero_bins.txt" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/"
+    [ -s "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/SPAdes-CONCOCT-{sample}.zero_bins.txt" ] || {
+        echo "concoct extract: zero-bin marker missing for SPAdes-{sample}" 1>&2
+        exit 1
+    }
+else
+    [ "$n_pub" -ge 1 ] || { echo "concoct extract: published prefixed bins missing for SPAdes-{sample}" 1>&2; exit 1; }
+fi
 """
 
 [rules.resources]
@@ -1040,6 +1356,7 @@ wd=$(pwd)
 for old in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"* \\
            "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}"* \\
            "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"[0-9]*.fa.gz \\
+           "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/MEGAHIT-CONCOCT-{sample}.zero_bins.txt" \\
            "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"[0-9]*.fa; do
     if [ -e "$old" ]; then rm -f "$old"; fi
 done
@@ -1047,6 +1364,12 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concoct-extract-concoct-extract-meg
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
+header=$(head -n 1 "$wd/{input[1]}" | tr -d '\\r')
+[ "$header" = "contig_id,cluster_id" ] || {
+    echo "concoct extract: invalid clustering CSV header for MEGAHIT-CONCOCT-{sample}: $header" 1>&2
+    exit 1
+}
+n_rows=$(awk 'NR > 1 && $0 !~ /^[[:space:]]*$/ {n++} END {print n+0}' "$wd/{input[1]}")
 prefix=MEGAHIT-CONCOCT-{sample}
 mkdir -p "$prefix"
 extract_fasta_bins.py \\
@@ -1063,7 +1386,21 @@ for f in "$prefix"/*.fa; do
     gzip -f "$prefix/${prefix}_${base}"
     n=$((n + 1))
 done
-[ "$n" -gt 0 ] || { echo "concoct extract: no bins produced for MEGAHIT-{sample}" 1>&2; exit 1; }
+zero_bins=0
+if [ "$n" -eq 0 ]; then
+    if [ "$n_rows" -ne 0 ]; then
+        echo "concoct extract: no bins produced despite $n_rows clustering rows for MEGAHIT-{sample}" 1>&2
+        exit 1
+    fi
+    for f in "$prefix"/*; do
+        if [ -e "$f" ]; then
+            echo "concoct extract: unexpected residue $f after verified zero-row clustering for MEGAHIT-{sample}" 1>&2
+            exit 1
+        fi
+    done
+    zero_bins=1
+    echo "concoct extract: verified zero-bin outcome for MEGAHIT-{sample} (clustering CSV has header and zero rows)" 1>&2
+fi
 # Validate every staged bin is prefixed and no unprefixed residue remains.
 for f in "$prefix"/*.fa "$prefix"/*.fa.gz; do
     [ -e "$f" ] || continue
@@ -1080,8 +1417,12 @@ for f in "$prefix"/"${prefix}_"*.fa.gz; do
     n_gz=$((n_gz + 1))
 done
 [ "$n_gz" -eq "$n" ] || { echo "concoct extract: staged bin count mismatch for MEGAHIT-{sample}" 1>&2; exit 1; }
+if [ "$zero_bins" -eq 1 ]; then
+    printf '%s\\n' "CONCOCT extract: 0 bins (verified zero-row clustering CSV; extract_fasta_bins.py exited 0 without bin FASTA)" > "$prefix.zero_bins.txt"
+fi
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins" \\
-         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned"
+         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned" \\
+         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats"
 for f in "$prefix"/"${prefix}_"*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"; fi
 done
@@ -1091,7 +1432,16 @@ for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/${prefix}_"*.fa.gz; do
     [ -s "$f" ] || { echo "concoct extract: empty published bin $f for MEGAHIT-{sample}" 1>&2; exit 1; }
     n_pub=$((n_pub + 1))
 done
-[ "$n_pub" -ge 1 ] || { echo "concoct extract: published prefixed bins missing for MEGAHIT-{sample}" 1>&2; exit 1; }
+if [ "$zero_bins" -eq 1 ]; then
+    [ "$n_pub" -eq 0 ] || { echo "concoct extract: zero-bin path published bins for MEGAHIT-{sample}" 1>&2; exit 1; }
+    mv "$prefix.zero_bins.txt" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/"
+    [ -s "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/MEGAHIT-CONCOCT-{sample}.zero_bins.txt" ] || {
+        echo "concoct extract: zero-bin marker missing for MEGAHIT-{sample}" 1>&2
+        exit 1
+    }
+else
+    [ "$n_pub" -ge 1 ] || { echo "concoct extract: published prefixed bins missing for MEGAHIT-{sample}" 1>&2; exit 1; }
+fi
 """
 
 [rules.resources]
@@ -1125,6 +1475,7 @@ wd=$(pwd)
 for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}."*.fa.gz; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
+rm -f "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats/SPAdes-COMEBin-{sample}.zero_bins.txt"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-comebin-spades-{sample}-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
@@ -1144,7 +1495,7 @@ run_comebin.sh \\
     -p bam/ \\
     -o .
 [ -d comebin_res/comebin_res_bins ] || { echo "comebin: missing comebin_res_bins for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
-[ -s comebin_res/comebin_res.tsv ] || { echo "comebin: missing/empty comebin_res.tsv for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
+[ -f comebin_res/comebin_res.tsv ] || { echo "comebin: missing comebin_res.tsv for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
 [ -s comebin_res/comebin.log ] || { echo "comebin: missing/empty comebin.log for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
 n_bins=0
 for f in comebin_res/comebin_res_bins/*.fa; do
@@ -1153,8 +1504,29 @@ for f in comebin_res/comebin_res_bins/*.fa; do
     gzip -f "$f"
     n_bins=$((n_bins + 1))
 done
-[ "$n_bins" -gt 0 ] || { echo "comebin: no bins produced for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
+zero_bins=0
+if [ "$n_bins" -eq 0 ]; then
+    if [ -s comebin_res/comebin_res.tsv ]; then
+        echo "comebin: no bins but non-empty comebin_res.tsv for SPAdes-COMEBin-{sample}" 1>&2
+        exit 1
+    fi
+    for f in comebin_res/comebin_res_bins/*; do
+        [ -e "$f" ] || continue
+        echo "comebin: unexpected residue $f in comebin_res_bins for SPAdes-COMEBin-{sample}" 1>&2
+        exit 1
+    done
+    zero_bins=1
+    echo "comebin: verified zero-bin outcome for SPAdes-COMEBin-{sample} (tool exited 0; comebin_res.tsv explicitly empty)" 1>&2
+else
+    [ -s comebin_res/comebin_res.tsv ] || {
+        echo "comebin: non-empty bins with empty comebin_res.tsv for SPAdes-COMEBin-{sample}" 1>&2
+        exit 1
+    }
+fi
 mv comebin_res "$prefix"
+if [ "$zero_bins" -eq 1 ]; then
+    printf '%s\\n' "COMEBin: 0 bins (verified zero-bin outcome; filter_small_bins removed all clusters; comebin_res.tsv is explicitly empty)" > "$prefix.zero_bins.txt"
+fi
 for filename in "$prefix"/comebin_res_bins/*.fa.gz; do
     if [ -e "$filename" ]; then mv "$filename" "$prefix/comebin_res_bins/$prefix.$(basename "$filename")"; fi
 done
@@ -1165,10 +1537,34 @@ for f in "$prefix"/comebin_res_bins/*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/"; fi
 done
 mv "$prefix/comebin_res.tsv" "$prefix/comebin.log" "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats/"
-for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}."*.fa.gz; do
-    [ -e "$f" ] || { echo "comebin: published bins missing for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
-    break
-done
+if [ "$zero_bins" -eq 1 ]; then
+    mv "$prefix.zero_bins.txt" "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats/"
+fi
+if [ "$zero_bins" -eq 1 ]; then
+    [ -f "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats/comebin_res.tsv" ] || {
+        echo "comebin: published stats tsv missing for SPAdes-COMEBin-{sample}" 1>&2
+        exit 1
+    }
+    [ -s "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats/SPAdes-COMEBin-{sample}.zero_bins.txt" ] || {
+        echo "comebin: zero-bin marker missing for SPAdes-COMEBin-{sample}" 1>&2
+        exit 1
+    }
+    for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}."*.fa.gz; do
+        if [ -e "$f" ]; then
+            echo "comebin: zero-bin path published bin $f for SPAdes-COMEBin-{sample}" 1>&2
+            exit 1
+        fi
+    done
+else
+    n_pub=0
+    for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}."*.fa.gz; do
+        if [ -e "$f" ]; then
+            [ -s "$f" ] || { echo "comebin: empty published bin $f for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
+            n_pub=$((n_pub + 1))
+        fi
+    done
+    [ "$n_pub" -ge 1 ] || { echo "comebin: published bins missing for SPAdes-COMEBin-{sample}" 1>&2; exit 1; }
+fi
 """
 
 [rules.resources]
@@ -1198,6 +1594,7 @@ wd=$(pwd)
 for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}."*.fa.gz; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
+rm -f "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats/MEGAHIT-COMEBin-{sample}.zero_bins.txt"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-comebin-megahit-{sample}-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
@@ -1217,7 +1614,7 @@ run_comebin.sh \\
     -p bam/ \\
     -o .
 [ -d comebin_res/comebin_res_bins ] || { echo "comebin: missing comebin_res_bins for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
-[ -s comebin_res/comebin_res.tsv ] || { echo "comebin: missing/empty comebin_res.tsv for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
+[ -f comebin_res/comebin_res.tsv ] || { echo "comebin: missing comebin_res.tsv for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
 [ -s comebin_res/comebin.log ] || { echo "comebin: missing/empty comebin.log for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
 n_bins=0
 for f in comebin_res/comebin_res_bins/*.fa; do
@@ -1226,8 +1623,29 @@ for f in comebin_res/comebin_res_bins/*.fa; do
     gzip -f "$f"
     n_bins=$((n_bins + 1))
 done
-[ "$n_bins" -gt 0 ] || { echo "comebin: no bins produced for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
+zero_bins=0
+if [ "$n_bins" -eq 0 ]; then
+    if [ -s comebin_res/comebin_res.tsv ]; then
+        echo "comebin: no bins but non-empty comebin_res.tsv for MEGAHIT-COMEBin-{sample}" 1>&2
+        exit 1
+    fi
+    for f in comebin_res/comebin_res_bins/*; do
+        [ -e "$f" ] || continue
+        echo "comebin: unexpected residue $f in comebin_res_bins for MEGAHIT-COMEBin-{sample}" 1>&2
+        exit 1
+    done
+    zero_bins=1
+    echo "comebin: verified zero-bin outcome for MEGAHIT-COMEBin-{sample} (tool exited 0; comebin_res.tsv explicitly empty)" 1>&2
+else
+    [ -s comebin_res/comebin_res.tsv ] || {
+        echo "comebin: non-empty bins with empty comebin_res.tsv for MEGAHIT-COMEBin-{sample}" 1>&2
+        exit 1
+    }
+fi
 mv comebin_res "$prefix"
+if [ "$zero_bins" -eq 1 ]; then
+    printf '%s\\n' "COMEBin: 0 bins (verified zero-bin outcome; filter_small_bins removed all clusters; comebin_res.tsv is explicitly empty)" > "$prefix.zero_bins.txt"
+fi
 for filename in "$prefix"/comebin_res_bins/*.fa.gz; do
     if [ -e "$filename" ]; then mv "$filename" "$prefix/comebin_res_bins/$prefix.$(basename "$filename")"; fi
 done
@@ -1238,10 +1656,34 @@ for f in "$prefix"/comebin_res_bins/*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/"; fi
 done
 mv "$prefix/comebin_res.tsv" "$prefix/comebin.log" "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats/"
-for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}."*.fa.gz; do
-    [ -e "$f" ] || { echo "comebin: published bins missing for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
-    break
-done
+if [ "$zero_bins" -eq 1 ]; then
+    mv "$prefix.zero_bins.txt" "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats/"
+fi
+if [ "$zero_bins" -eq 1 ]; then
+    [ -f "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats/comebin_res.tsv" ] || {
+        echo "comebin: published stats tsv missing for MEGAHIT-COMEBin-{sample}" 1>&2
+        exit 1
+    }
+    [ -s "$wd/{config.out_dir}/GenomeBinning/COMEBin/stats/MEGAHIT-COMEBin-{sample}.zero_bins.txt" ] || {
+        echo "comebin: zero-bin marker missing for MEGAHIT-COMEBin-{sample}" 1>&2
+        exit 1
+    }
+    for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}."*.fa.gz; do
+        if [ -e "$f" ]; then
+            echo "comebin: zero-bin path published bin $f for MEGAHIT-COMEBin-{sample}" 1>&2
+            exit 1
+        fi
+    done
+else
+    n_pub=0
+    for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}."*.fa.gz; do
+        if [ -e "$f" ]; then
+            [ -s "$f" ] || { echo "comebin: empty published bin $f for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
+            n_pub=$((n_pub + 1))
+        fi
+    done
+    [ "$n_pub" -ge 1 ] || { echo "comebin: published bins missing for MEGAHIT-COMEBin-{sample}" 1>&2; exit 1; }
+fi
 """
 
 [rules.resources]
@@ -1404,6 +1846,7 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}.tsv.gz" \\
       "$wd/intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}.metabinner.log.gz"
+rm -f "$wd/intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}.zero_bins.txt"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mb-run-spades-{sample}-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
@@ -1417,21 +1860,54 @@ zcat depth.txt.gz | awk '{if ($2>{config.min_contig_size}) print $0 }' | cut -f 
 metabinner_run=$(command -v run_metabinner.sh) || { echo "metabinner: run_metabinner.sh not found on PATH" 1>&2; exit 1; }
 metabinner_path=$(dirname "$metabinner_run")
 prefix=SPAdes-MetaBinner-{sample}
-bash "$metabinner_run" \\
+run_stdout="$prefix.stdout"
+run_stderr="$prefix.stderr"
+if bash "$metabinner_run" \\
     -a "$wd/{input[0]}" \\
     -o "$scratch/$prefix" \\
     -d "$scratch/coverage_profile.tsv" \\
     -k "$scratch/kmer_profile.csv" \\
     -t {threads} \\
     -p "$metabinner_path" \\
-    -s {config.bin_metabinner_scale}
-[ -s "$prefix/metabinner_res/metabinner_result.tsv" ] || { echo "metabinner: missing/empty result TSV for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+    -s {config.bin_metabinner_scale} > "$run_stdout" 2> "$run_stderr"; then
+    tool_rc=0
+else
+    tool_rc=$?
+fi
+if [ "$tool_rc" -ne 0 ]; then
+    echo "metabinner: run_metabinner.sh failed for SPAdes-MetaBinner-{sample} (exit $tool_rc)" 1>&2
+    tail -20 "$run_stdout" 1>&2 || true
+    tail -20 "$run_stderr" 1>&2 || true
+    exit 1
+fi
+[ -f "$prefix/metabinner_res/metabinner_result.tsv" ] || { echo "metabinner: missing result TSV for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
 [ -s "$prefix/metabinner_res/result.log" ] || { echo "metabinner: missing/empty result log for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+zero_bins=0
+if [ ! -s "$prefix/metabinner_res/metabinner_result.tsv" ]; then
+    grep -Fqx 'Binning Finished!' "$run_stdout" || {
+        echo "metabinner: empty result TSV without verified Binning Finished! for SPAdes-MetaBinner-{sample}" 1>&2
+        exit 1
+    }
+    zero_bins=1
+    echo "metabinner: verified zero-bin outcome for SPAdes-MetaBinner-{sample} (run_metabinner.sh exited 0 with Binning Finished! and empty result TSV)" 1>&2
+fi
 gzip -cn "$prefix/metabinner_res/metabinner_result.tsv" > "$prefix.tsv.gz"
 gzip -cn "$prefix/metabinner_res/result.log" > "$prefix.metabinner.log.gz"
 [ -s "$prefix.tsv.gz" ] && [ -s "$prefix.metabinner.log.gz" ] || { echo "metabinner: empty compressed outputs for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+if [ "$zero_bins" -eq 1 ]; then
+    printf '%s\\n' "MetaBinner: 0 bins (verified exit-0 outcome; Binning Finished! logged and metabinner_result.tsv is explicitly empty)" > "$prefix.zero_bins.txt"
+fi
+cat "$run_stdout"
+if [ -s "$run_stderr" ]; then cat "$run_stderr" 1>&2; fi
 mkdir -p "$wd/intermediates/binning/metabinner/{sample}"
 mv "$prefix.tsv.gz" "$prefix.metabinner.log.gz" "$wd/intermediates/binning/metabinner/{sample}/"
+if [ "$zero_bins" -eq 1 ]; then
+    mv "$prefix.zero_bins.txt" "$wd/intermediates/binning/metabinner/{sample}/"
+    [ -s "$wd/intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}.zero_bins.txt" ] || {
+        echo "metabinner: zero-bin marker missing for SPAdes-MetaBinner-{sample}" 1>&2
+        exit 1
+    }
+fi
 """
 
 [rules.resources]
@@ -1460,6 +1936,7 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}.tsv.gz" \\
       "$wd/intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}.metabinner.log.gz"
+rm -f "$wd/intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}.zero_bins.txt"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mb-run-megahit-{sample}-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
@@ -1473,21 +1950,54 @@ zcat depth.txt.gz | awk '{if ($2>{config.min_contig_size}) print $0 }' | cut -f 
 metabinner_run=$(command -v run_metabinner.sh) || { echo "metabinner: run_metabinner.sh not found on PATH" 1>&2; exit 1; }
 metabinner_path=$(dirname "$metabinner_run")
 prefix=MEGAHIT-MetaBinner-{sample}
-bash "$metabinner_run" \\
+run_stdout="$prefix.stdout"
+run_stderr="$prefix.stderr"
+if bash "$metabinner_run" \\
     -a "$wd/{input[0]}" \\
     -o "$scratch/$prefix" \\
     -d "$scratch/coverage_profile.tsv" \\
     -k "$scratch/kmer_profile.csv" \\
     -t {threads} \\
     -p "$metabinner_path" \\
-    -s {config.bin_metabinner_scale}
-[ -s "$prefix/metabinner_res/metabinner_result.tsv" ] || { echo "metabinner: missing/empty result TSV for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+    -s {config.bin_metabinner_scale} > "$run_stdout" 2> "$run_stderr"; then
+    tool_rc=0
+else
+    tool_rc=$?
+fi
+if [ "$tool_rc" -ne 0 ]; then
+    echo "metabinner: run_metabinner.sh failed for MEGAHIT-MetaBinner-{sample} (exit $tool_rc)" 1>&2
+    tail -20 "$run_stdout" 1>&2 || true
+    tail -20 "$run_stderr" 1>&2 || true
+    exit 1
+fi
+[ -f "$prefix/metabinner_res/metabinner_result.tsv" ] || { echo "metabinner: missing result TSV for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
 [ -s "$prefix/metabinner_res/result.log" ] || { echo "metabinner: missing/empty result log for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+zero_bins=0
+if [ ! -s "$prefix/metabinner_res/metabinner_result.tsv" ]; then
+    grep -Fqx 'Binning Finished!' "$run_stdout" || {
+        echo "metabinner: empty result TSV without verified Binning Finished! for MEGAHIT-MetaBinner-{sample}" 1>&2
+        exit 1
+    }
+    zero_bins=1
+    echo "metabinner: verified zero-bin outcome for MEGAHIT-MetaBinner-{sample} (run_metabinner.sh exited 0 with Binning Finished! and empty result TSV)" 1>&2
+fi
 gzip -cn "$prefix/metabinner_res/metabinner_result.tsv" > "$prefix.tsv.gz"
 gzip -cn "$prefix/metabinner_res/result.log" > "$prefix.metabinner.log.gz"
 [ -s "$prefix.tsv.gz" ] && [ -s "$prefix.metabinner.log.gz" ] || { echo "metabinner: empty compressed outputs for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+if [ "$zero_bins" -eq 1 ]; then
+    printf '%s\\n' "MetaBinner: 0 bins (verified exit-0 outcome; Binning Finished! logged and metabinner_result.tsv is explicitly empty)" > "$prefix.zero_bins.txt"
+fi
+cat "$run_stdout"
+if [ -s "$run_stderr" ]; then cat "$run_stderr" 1>&2; fi
 mkdir -p "$wd/intermediates/binning/metabinner/{sample}"
 mv "$prefix.tsv.gz" "$prefix.metabinner.log.gz" "$wd/intermediates/binning/metabinner/{sample}/"
+if [ "$zero_bins" -eq 1 ]; then
+    mv "$prefix.zero_bins.txt" "$wd/intermediates/binning/metabinner/{sample}/"
+    [ -s "$wd/intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}.zero_bins.txt" ] || {
+        echo "metabinner: zero-bin marker missing for MEGAHIT-MetaBinner-{sample}" 1>&2
+        exit 1
+    }
+fi
 """
 
 [rules.resources]
@@ -1517,6 +2027,7 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}.unbinned.fa.gz"
+rm -f "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/SPAdes-MetaBinner-{sample}.zero_bins.txt"
 for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}."*.fa.gz \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/SPAdes-MetaBinner-{sample}."*.fa.gz \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}."*.fa.gz; do
@@ -1527,7 +2038,7 @@ trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
 zcat "$wd/{input[1]}" > membership.tsv
-[ -s membership.tsv ] || { echo "metabinner: empty membership for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+[ -f membership.tsv ] || { echo "metabinner: missing membership for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
 prefix=SPAdes-MetaBinner-{sample}
 python "$wd/scripts/create_metabinner_bins.py" membership.tsv assembly.fa ./bins "$prefix" {config.min_contig_size}
 n_bins=0
@@ -1539,7 +2050,16 @@ for f in bins/*.fa.gz; do
     rm -f "$f.uncompressed"
     n_bins=$((n_bins + 1))
 done
-[ "$n_bins" -gt 0 ] || { echo "metabinner: no bins produced for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+# Count contigs the helper placed in unbinned/tooShort. A zero-bin helper
+# run is legitimate only when it actually accounted for input contigs.
+n_records=0
+for f in "$prefix.unbinned.fa.gz" "$prefix.tooShort.fa.gz"; do
+    if [ -f "$f" ]; then
+        gzip -t "$f" || { echo "metabinner: corrupt archive $f for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+        recs=$(gzip -dc "$f" | awk '/^>/{n++} END{print n+0}')
+        n_records=$((n_records + recs))
+    fi
+done
 # upstream emits *.unbinned.fa.gz only when some contigs are unbinned; an
 # explicit empty archive keeps the port's declared-output contract honest.
 if [ ! -f "$prefix.unbinned.fa.gz" ]; then
@@ -1547,23 +2067,54 @@ if [ ! -f "$prefix.unbinned.fa.gz" ]; then
     : | gzip -cn > "$prefix.unbinned.fa.gz"
 fi
 gzip -t "$prefix.unbinned.fa.gz" || { echo "metabinner: corrupt unbinned archive for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+zero_bins=0
+if [ "$n_bins" -eq 0 ]; then
+    [ "$n_records" -gt 0 ] || {
+        echo "metabinner: zero bins and no unbinned/tooShort contigs for SPAdes-MetaBinner-{sample}" 1>&2
+        exit 1
+    }
+    zero_bins=1
+    echo "metabinner: verified zero-bin outcome for SPAdes-MetaBinner-{sample} (helper exited 0; all contigs unbinned/tooShort)" 1>&2
+fi
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded" \\
          "$wd/intermediates/binning/metabinner/{sample}"
+if [ "$zero_bins" -eq 1 ]; then
+    printf '%s\\n' "MetaBinner: 0 bins (verified helper exit-0 zero-bin outcome; contigs are in unbinned/tooShort archives; declared bins directory intentionally empty)" > "$prefix.zero_bins.txt"
+fi
 # upstream METABINNER_BINS publishes tooShort/lowDepth to MetaBinner/discarded
 for f in "$prefix".tooShort.fa.gz "$prefix".lowDepth.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/"; fi
 done
+if [ "$zero_bins" -eq 1 ]; then
+    mv "$prefix.zero_bins.txt" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/"
+fi
 mv "$prefix.unbinned.fa.gz" "$wd/intermediates/binning/metabinner/{sample}/"
 cp "$wd/intermediates/binning/metabinner/{sample}/$prefix.unbinned.fa.gz" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/"
 for f in bins/*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/"; fi
 done
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}."*.fa.gz; do
-    [ -e "$f" ] || { echo "metabinner: published bins missing for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
-    break
-done
+if [ "$n_bins" -gt 0 ]; then
+    n_pub=0
+    for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}."*.fa.gz; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "metabinner: empty published bin $f for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+        n_pub=$((n_pub + 1))
+    done
+    [ "$n_pub" -ge 1 ] || { echo "metabinner: published bins missing for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
+else
+    [ -s "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/SPAdes-MetaBinner-{sample}.zero_bins.txt" ] || {
+        echo "metabinner: zero-bin marker missing for SPAdes-MetaBinner-{sample}" 1>&2
+        exit 1
+    }
+    for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}."*.fa.gz; do
+        if [ -e "$f" ]; then
+            echo "metabinner: zero-bin path published bin $f for SPAdes-MetaBinner-{sample}" 1>&2
+            exit 1
+        fi
+    done
+fi
 """
 
 [rules.resources]
@@ -1592,6 +2143,7 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}.unbinned.fa.gz"
+rm -f "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/MEGAHIT-MetaBinner-{sample}.zero_bins.txt"
 for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}."*.fa.gz \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/MEGAHIT-MetaBinner-{sample}."*.fa.gz \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}."*.fa.gz; do
@@ -1602,7 +2154,7 @@ trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
 zcat "$wd/{input[1]}" > membership.tsv
-[ -s membership.tsv ] || { echo "metabinner: empty membership for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+[ -f membership.tsv ] || { echo "metabinner: missing membership for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
 prefix=MEGAHIT-MetaBinner-{sample}
 python "$wd/scripts/create_metabinner_bins.py" membership.tsv assembly.fa ./bins "$prefix" {config.min_contig_size}
 n_bins=0
@@ -1614,7 +2166,16 @@ for f in bins/*.fa.gz; do
     rm -f "$f.uncompressed"
     n_bins=$((n_bins + 1))
 done
-[ "$n_bins" -gt 0 ] || { echo "metabinner: no bins produced for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+# Count contigs the helper placed in unbinned/tooShort. A zero-bin helper
+# run is legitimate only when it actually accounted for input contigs.
+n_records=0
+for f in "$prefix.unbinned.fa.gz" "$prefix.tooShort.fa.gz"; do
+    if [ -f "$f" ]; then
+        gzip -t "$f" || { echo "metabinner: corrupt archive $f for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+        recs=$(gzip -dc "$f" | awk '/^>/{n++} END{print n+0}')
+        n_records=$((n_records + recs))
+    fi
+done
 # upstream emits *.unbinned.fa.gz only when some contigs are unbinned; an
 # explicit empty archive keeps the port's declared-output contract honest.
 if [ ! -f "$prefix.unbinned.fa.gz" ]; then
@@ -1622,23 +2183,54 @@ if [ ! -f "$prefix.unbinned.fa.gz" ]; then
     : | gzip -cn > "$prefix.unbinned.fa.gz"
 fi
 gzip -t "$prefix.unbinned.fa.gz" || { echo "metabinner: corrupt unbinned archive for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+zero_bins=0
+if [ "$n_bins" -eq 0 ]; then
+    [ "$n_records" -gt 0 ] || {
+        echo "metabinner: zero bins and no unbinned/tooShort contigs for MEGAHIT-MetaBinner-{sample}" 1>&2
+        exit 1
+    }
+    zero_bins=1
+    echo "metabinner: verified zero-bin outcome for MEGAHIT-MetaBinner-{sample} (helper exited 0; all contigs unbinned/tooShort)" 1>&2
+fi
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded" \\
          "$wd/intermediates/binning/metabinner/{sample}"
+if [ "$zero_bins" -eq 1 ]; then
+    printf '%s\\n' "MetaBinner: 0 bins (verified helper exit-0 zero-bin outcome; contigs are in unbinned/tooShort archives; declared bins directory intentionally empty)" > "$prefix.zero_bins.txt"
+fi
 # upstream METABINNER_BINS publishes tooShort/lowDepth to MetaBinner/discarded
 for f in "$prefix".tooShort.fa.gz "$prefix".lowDepth.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/"; fi
 done
+if [ "$zero_bins" -eq 1 ]; then
+    mv "$prefix.zero_bins.txt" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/"
+fi
 mv "$prefix.unbinned.fa.gz" "$wd/intermediates/binning/metabinner/{sample}/"
 cp "$wd/intermediates/binning/metabinner/{sample}/$prefix.unbinned.fa.gz" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/"
 for f in bins/*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/"; fi
 done
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}."*.fa.gz; do
-    [ -e "$f" ] || { echo "metabinner: published bins missing for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
-    break
-done
+if [ "$n_bins" -gt 0 ]; then
+    n_pub=0
+    for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}."*.fa.gz; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "metabinner: empty published bin $f for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+        n_pub=$((n_pub + 1))
+    done
+    [ "$n_pub" -ge 1 ] || { echo "metabinner: published bins missing for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
+else
+    [ -s "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded/MEGAHIT-MetaBinner-{sample}.zero_bins.txt" ] || {
+        echo "metabinner: zero-bin marker missing for MEGAHIT-MetaBinner-{sample}" 1>&2
+        exit 1
+    }
+    for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}."*.fa.gz; do
+        if [ -e "$f" ]; then
+            echo "metabinner: zero-bin path published bin $f for MEGAHIT-MetaBinner-{sample}" 1>&2
+            exit 1
+        fi
+    done
+fi
 """
 
 [rules.resources]
@@ -1674,6 +2266,7 @@ for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{samp
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 rm -f "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/SPAdes-SemiBin2-{sample}.SemiBinRun.log"
+rm -f "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/SPAdes-SemiBin2-{sample}.zero_bins.txt"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-semibin-spades-{sample}-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
@@ -1704,21 +2297,47 @@ SemiBin2 \\
     $env_args
 [ -d "$prefix/output_bins" ] || { echo "semibin: missing output_bins for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
 [ -s "$prefix/SemiBinRun.log" ] || { echo "semibin: missing/empty SemiBinRun.log for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
-n_out=0
+n_bins=0
+n_unbinned=0
 for f in "$prefix"/output_bins/*.fa.gz; do
     [ -e "$f" ] || continue
     [ -s "$f" ] || { echo "semibin: empty archive $f for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
     gzip -dc "$f" > "$f.uncompressed"
     [ -s "$f.uncompressed" ] || { echo "semibin: empty bin $f for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
     rm -f "$f.uncompressed"
-    n_out=$((n_out + 1))
+    case "$(basename "$f")" in
+        *unbinned*) n_unbinned=$((n_unbinned + 1)) ;;
+        *) n_bins=$((n_bins + 1)) ;;
+    esac
 done
-[ "$n_out" -gt 0 ] || { echo "semibin: no bins produced for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
+for f in "$prefix"/output_bins/*; do
+    [ -e "$f" ] || continue
+    case "$f" in
+        *.fa.gz) ;;
+        *) echo "semibin: unexpected output $f for SPAdes-SemiBin2-{sample}" 1>&2; exit 1 ;;
+    esac
+done
+zero_bins=0
+if [ "$n_bins" -eq 0 ]; then
+    if grep -Eq 'Number of bins prior to reclustering: 0$' "$prefix/SemiBinRun.log" && \\
+       grep -Fq 'WARNING: No bins were created. Please check your input data.' "$prefix/SemiBinRun.log" && \\
+       grep -Eq 'Number of bins after reclustering: 0$' "$prefix/SemiBinRun.log" && \\
+       grep -Eq 'Binning finished$' "$prefix/SemiBinRun.log"; then
+        zero_bins=1
+        echo "semibin: verified zero-bin outcome for SPAdes-SemiBin2-{sample} (tool exited 0; SemiBinRun.log reports no bins)" 1>&2
+    else
+        echo "semibin: no bins produced and SemiBinRun.log lacks verified zero-bin evidence for SPAdes-SemiBin2-{sample}" 1>&2
+        exit 1
+    fi
+fi
 mv "$prefix/output_bins/" bins
 mv "$prefix/SemiBinRun.log" "$prefix.SemiBinRun.log"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" \\
          "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned" \\
          "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log"
+if [ "$zero_bins" -eq 1 ]; then
+    printf '%s\\n' "SemiBin2: 0 bins (verified zero-bin outcome; SemiBinRun.log reports no bins created and Binning finished)" > "$prefix.zero_bins.txt"
+fi
 # Unbinned contigs feed the BUSCO/QUAST "unclassified" QC inputs.
 for f in bins/*unbinned*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/"; fi
@@ -1727,11 +2346,38 @@ for f in bins/*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/"; fi
 done
 mv "$prefix.SemiBinRun.log" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/"
-for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"*.fa.gz \\
-         "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}"*.fa.gz; do
-    [ -e "$f" ] || { echo "semibin: published outputs missing for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
-    break
-done
+if [ "$zero_bins" -eq 1 ]; then
+    mv "$prefix.zero_bins.txt" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/"
+fi
+if [ "$n_bins" -gt 0 ]; then
+    n_pub=0
+    for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"*.fa.gz; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "semibin: empty published bin $f for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
+        n_pub=$((n_pub + 1))
+    done
+    [ "$n_pub" -ge 1 ] || { echo "semibin: published bins missing for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
+fi
+if [ "$n_unbinned" -gt 0 ]; then
+    n_unb=0
+    for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}"*.fa.gz; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "semibin: empty published unbinned $f for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
+        n_unb=$((n_unb + 1))
+    done
+    [ "$n_unb" -ge 1 ] || { echo "semibin: published unbinned missing for SPAdes-SemiBin2-{sample}" 1>&2; exit 1; }
+fi
+if [ "$zero_bins" -eq 1 ]; then
+    [ -s "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/SPAdes-SemiBin2-{sample}.zero_bins.txt" ] || {
+        echo "semibin: zero-bin marker missing for SPAdes-SemiBin2-{sample}" 1>&2
+        exit 1
+    }
+fi
+[ -s "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/SPAdes-SemiBin2-{sample}.SemiBinRun.log" ] || {
+    echo "semibin: published SemiBinRun.log missing for SPAdes-SemiBin2-{sample}" 1>&2
+    exit 1
+}
+
 """
 
 [rules.resources]
@@ -1763,6 +2409,7 @@ for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sam
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 rm -f "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/MEGAHIT-SemiBin2-{sample}.SemiBinRun.log"
+rm -f "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/MEGAHIT-SemiBin2-{sample}.zero_bins.txt"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-semibin-megahit-{sample}-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
@@ -1793,21 +2440,47 @@ SemiBin2 \\
     $env_args
 [ -d "$prefix/output_bins" ] || { echo "semibin: missing output_bins for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
 [ -s "$prefix/SemiBinRun.log" ] || { echo "semibin: missing/empty SemiBinRun.log for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
-n_out=0
+n_bins=0
+n_unbinned=0
 for f in "$prefix"/output_bins/*.fa.gz; do
     [ -e "$f" ] || continue
     [ -s "$f" ] || { echo "semibin: empty archive $f for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
     gzip -dc "$f" > "$f.uncompressed"
     [ -s "$f.uncompressed" ] || { echo "semibin: empty bin $f for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
     rm -f "$f.uncompressed"
-    n_out=$((n_out + 1))
+    case "$(basename "$f")" in
+        *unbinned*) n_unbinned=$((n_unbinned + 1)) ;;
+        *) n_bins=$((n_bins + 1)) ;;
+    esac
 done
-[ "$n_out" -gt 0 ] || { echo "semibin: no bins produced for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
+for f in "$prefix"/output_bins/*; do
+    [ -e "$f" ] || continue
+    case "$f" in
+        *.fa.gz) ;;
+        *) echo "semibin: unexpected output $f for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1 ;;
+    esac
+done
+zero_bins=0
+if [ "$n_bins" -eq 0 ]; then
+    if grep -Eq 'Number of bins prior to reclustering: 0$' "$prefix/SemiBinRun.log" && \\
+       grep -Fq 'WARNING: No bins were created. Please check your input data.' "$prefix/SemiBinRun.log" && \\
+       grep -Eq 'Number of bins after reclustering: 0$' "$prefix/SemiBinRun.log" && \\
+       grep -Eq 'Binning finished$' "$prefix/SemiBinRun.log"; then
+        zero_bins=1
+        echo "semibin: verified zero-bin outcome for MEGAHIT-SemiBin2-{sample} (tool exited 0; SemiBinRun.log reports no bins)" 1>&2
+    else
+        echo "semibin: no bins produced and SemiBinRun.log lacks verified zero-bin evidence for MEGAHIT-SemiBin2-{sample}" 1>&2
+        exit 1
+    fi
+fi
 mv "$prefix/output_bins/" bins
 mv "$prefix/SemiBinRun.log" "$prefix.SemiBinRun.log"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" \\
          "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned" \\
          "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log"
+if [ "$zero_bins" -eq 1 ]; then
+    printf '%s\\n' "SemiBin2: 0 bins (verified zero-bin outcome; SemiBinRun.log reports no bins created and Binning finished)" > "$prefix.zero_bins.txt"
+fi
 # Unbinned contigs feed the BUSCO/QUAST "unclassified" QC inputs.
 for f in bins/*unbinned*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/"; fi
@@ -1816,11 +2489,38 @@ for f in bins/*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/"; fi
 done
 mv "$prefix.SemiBinRun.log" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/"
-for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"*.fa.gz \\
-         "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}"*.fa.gz; do
-    [ -e "$f" ] || { echo "semibin: published outputs missing for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
-    break
-done
+if [ "$zero_bins" -eq 1 ]; then
+    mv "$prefix.zero_bins.txt" "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/"
+fi
+if [ "$n_bins" -gt 0 ]; then
+    n_pub=0
+    for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"*.fa.gz; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "semibin: empty published bin $f for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
+        n_pub=$((n_pub + 1))
+    done
+    [ "$n_pub" -ge 1 ] || { echo "semibin: published bins missing for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
+fi
+if [ "$n_unbinned" -gt 0 ]; then
+    n_unb=0
+    for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}"*.fa.gz; do
+        [ -e "$f" ] || continue
+        [ -s "$f" ] || { echo "semibin: empty published unbinned $f for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
+        n_unb=$((n_unb + 1))
+    done
+    [ "$n_unb" -ge 1 ] || { echo "semibin: published unbinned missing for MEGAHIT-SemiBin2-{sample}" 1>&2; exit 1; }
+fi
+if [ "$zero_bins" -eq 1 ]; then
+    [ -s "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/MEGAHIT-SemiBin2-{sample}.zero_bins.txt" ] || {
+        echo "semibin: zero-bin marker missing for MEGAHIT-SemiBin2-{sample}" 1>&2
+        exit 1
+    }
+fi
+[ -s "$wd/{config.out_dir}/GenomeBinning/SemiBin2/log/MEGAHIT-SemiBin2-{sample}.SemiBinRun.log" ] || {
+    echo "semibin: published SemiBinRun.log missing for MEGAHIT-SemiBin2-{sample}" 1>&2
+    exit 1
+}
+
 """
 
 [rules.resources]
