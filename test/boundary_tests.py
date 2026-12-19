@@ -667,6 +667,52 @@ def test_metabinner():
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
 
+    # Missing or zero-byte input assemblies must fail closed before the
+    # tool runs: diagnostic, no published outputs, sidecars cleared, scratch
+    # cleaned.
+    for rule, asm in [("metabinner_run_spades", "SPAdes"),
+                      ("metabinner_run_megahit", "MEGAHIT")]:
+        shell = shell_for(shells, rule)
+        for case in ("missing", "empty"):
+            tmp = tempfile.mkdtemp(prefix=f"oxo-mb-run-{asm}-{case}-")
+            try:
+                root = make_workdir(tmp)
+                stubs.install_metabinner(root / "stubs")
+                input_fa = f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1.1500.fa"
+                write_file_gz(root, f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1_kmer_4_f1500.csv.gz",
+                              "contig,kmer4\nc1,ACGT\n")
+                write_file_gz(root, f"intermediates/binning/depths/{asm}-S1-depth.txt.gz",
+                              "contigName\tcontigLen\ttotalAvgDepth\nc1\t5000\t5\n")
+                stale_sidecars = [
+                    input_fa + ".frag.faa", input_fa + ".frag.out",
+                    input_fa + ".bacar_marker.hmmout",
+                    input_fa + ".bacar_marker.3quarter_lencutoff_1001.seed",
+                ]
+                for sc in stale_sidecars:
+                    write_file(root, sc, "stale\n")
+                if case == "empty":
+                    write_file(root, input_fa, "")
+                # "missing": leave the input absent; stale sidecars above
+                # already created its parent directory.
+                p = run_shell(shell, root)
+                check(p.returncode != 0, f"{rule} {case} input did not fail closed")
+                expected = f"metabinner: missing/empty input assembly for {asm}-MetaBinner-S1"
+                check(expected in p.stderr,
+                      f"{rule} {case} input diagnostic missing: {p.stderr!r}")
+                tsv = root / f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1.tsv.gz"
+                log = root / f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1.metabinner.log.gz"
+                marker = root / f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1.zero_bins.txt"
+                check(not tsv.exists() and not log.exists() and not marker.exists(),
+                      f"{rule} {case} input published outputs")
+                for sc in stale_sidecars:
+                    check(not (root / sc).exists(), f"{rule} {case} left sidecar {sc}")
+                args_file = root / "stub_args.txt"
+                check(not args_file.exists() or "run_metabinner.sh" not in args_file.read_text(),
+                      f"{rule} {case} invoked run_metabinner.sh despite guard")
+                assert_clean_tmp(root)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+
     # bins: normal, zero-unbinned, verified zero-bin, failure/no-artifacts,
     # dropped/duplicated contigs, empty bin
     zero_bin_modes = ("no_bins", "no_bins_unbinned_only")

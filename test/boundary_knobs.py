@@ -835,6 +835,57 @@ def test_mutations():
         scratch_ok, cleanup_ok, err = mb_run_scratch_scenario(mut_clean)
         check(not cleanup_ok, f"{rule} legacy-sidecar cleanup mutation was not caught")
 
+    # Missing/empty assembly input guard: guard removal and weakening to -e
+    # must both fail on a zero-byte input (the latter only -s catches).
+    guard_messages = {
+        "SPAdes": '[ -s filtered.fa ] || { echo "metabinner: missing/empty input assembly for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }',
+        "MEGAHIT": '[ -s filtered.fa ] || { echo "metabinner: missing/empty input assembly for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }',
+    }
+    for rule, asm in [("metabinner_run_spades", "SPAdes"),
+                      ("metabinner_run_megahit", "MEGAHIT")]:
+        fixed_rule = shell_for(default_shells(), rule)
+        mut_rm, _ = _mutated(
+            "modules/04_binning.oxoflow", rule,
+            guard_messages[asm], "# MUTATED missing/empty input guard removed", rule)
+        mut_weaken, _ = _mutated(
+            "modules/04_binning.oxoflow", rule,
+            "[ -s filtered.fa ]", "[ -e filtered.fa ]", rule)
+
+        def mb_input_guard_scenario(shell, asm=asm):
+            tmp = tempfile.mkdtemp(prefix="oxo-mut-mbguard-")
+            try:
+                root = make_workdir(tmp)
+                stubs.install_metabinner(root / "stubs")
+                input_fa = f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1.1500.fa"
+                write_file_gz(root, f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1_kmer_4_f1500.csv.gz",
+                              "contig,kmer4\nc1,ACGT\n")
+                write_file_gz(root, f"intermediates/binning/depths/{asm}-S1-depth.txt.gz",
+                              "contigName\tcontigLen\ttotalAvgDepth\nc1\t5000\t5\n")
+                write_file(root, input_fa, "")
+                write_file(root, input_fa + ".frag.faa", "stale\n")
+                write_file(root, input_fa + ".bacar_marker.hmmout", "stale\n")
+                p = run_shell(shell, root)
+                expected = f"metabinner: missing/empty input assembly for {asm}-MetaBinner-S1"
+                tsv = root / f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1.tsv.gz"
+                log = root / f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1.metabinner.log.gz"
+                marker = root / f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1.zero_bins.txt"
+                scratch_clean = not list((root / "tmp").iterdir()) if (root / "tmp").exists() else True
+                ok = (p.returncode != 0 and expected in p.stderr
+                      and not tsv.exists() and not log.exists() and not marker.exists()
+                      and not (root / (input_fa + ".frag.faa")).exists()
+                      and not (root / (input_fa + ".bacar_marker.hmmout")).exists()
+                      and scratch_clean)
+                return ok, p.stderr
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+
+        ok, err = mb_input_guard_scenario(fixed_rule)
+        check(ok, f"fixed {rule} empty-input guard scenario failed: {err}")
+        ok, err = mb_input_guard_scenario(mut_rm)
+        check(not ok, f"{rule} empty-input guard-removal mutation was not caught")
+        ok, err = mb_input_guard_scenario(mut_weaken)
+        check(not ok, f"{rule} empty-input guard weaken-to-e mutation was not caught")
+
     fixed_bw = shell_for(default_shells(), "bowtie2_align_spades")
     mut_bw, _ = _mutated("modules/03_binning_prep.oxoflow", "bowtie2_align_spades",
                          "set -euo pipefail", "set -eu", "bowtie2_align_spades")
