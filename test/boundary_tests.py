@@ -152,9 +152,59 @@ def test_metabat2_spades():
               "metabat2 zero-contig unbinned archive should be valid empty gzip")
         check(not list((root / "results/GenomeBinning/MetaBAT2/bins").glob("*")),
               "metabat2 zero-contig produced bins")
+        marker = root / "results/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-S1.zero_bins.txt"
+        check(marker.exists() and "0 bins" in marker.read_text(),
+              "metabat2 zero-contig zero-bin marker missing")
         assert_clean_tmp(root)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+    # Verified exit-0 zero-bin outcome: unbinned data present, no bins.
+    tmp = tempfile.mkdtemp(prefix="oxo-metabat2-zero-bins-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_timeout_and_bgzip(root / "stubs")
+        stubs.install_metabat2(root / "stubs")
+        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\n" + "ACGT" * 600 + "\n")
+        write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
+                      "contigName\tcontigLen\ttotalAvgDepth\nc1\t2400\t5\n")
+        write_file_gz(root, "results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-S1.999.fa.gz", b">old\nA\n")
+        write_file(root, "results/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-S1.zero_bins.txt", "stale\n")
+        p = run_shell(shell, root, {"METABAT2_STUB_MODE": "zero_bins"})
+        check(p.returncode == 0, f"metabat2 zero-bin honest path failed: {p.stderr}")
+        check(gz_nonempty(root / "intermediates/binning/metabat2/S1/SPAdes-MetaBAT2-S1.unbinned.fa.gz"),
+              "metabat2 zero-bin unbinned missing")
+        bins_dir = root / "results/GenomeBinning/MetaBAT2/bins"
+        check(not list(bins_dir.glob("SPAdes-MetaBAT2-S1.*.fa.gz")),
+              "metabat2 zero-bin published bins")
+        marker = root / "results/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-S1.zero_bins.txt"
+        check(marker.exists() and "0 bins" in marker.read_text() and "tool exited 0" in marker.read_text(),
+              "metabat2 zero-bin marker missing/not refreshed")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # Zero bins with eligible contigs but no data artifacts, or an empty bin,
+    # are partial/silent failures, not legitimate zero-bin outcomes.
+    for mode, label in [("zero_bins_empty", "zero-bins-empty"), ("empty_bin", "empty-bin")]:
+        tmp = tempfile.mkdtemp(prefix="oxo-metabat2-badzero-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_timeout_and_bgzip(root / "stubs")
+            stubs.install_metabat2(root / "stubs")
+            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\n" + "ACGT" * 600 + "\n")
+            write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
+                          "contigName\tcontigLen\ttotalAvgDepth\nc1\t2400\t5\n")
+            p = run_shell(shell, root, {"METABAT2_STUB_MODE": mode})
+            check(p.returncode != 0, f"metabat2 {label} was masked as success")
+            check(not list((root / "results/GenomeBinning/MetaBAT2/bins").glob("*"))
+                  if (root / "results/GenomeBinning/MetaBAT2/bins").exists() else True,
+                  f"metabat2 {label} published bins")
+            check(not (root / "results/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-S1.zero_bins.txt").exists(),
+                  f"metabat2 {label} published zero marker")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 def test_maxbin2_spades():
@@ -191,7 +241,15 @@ def test_maxbin2_spades():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
-    for mode, label in [("fail_after_output", "failure"), ("missing_summary", "missing summary")]:
+    for mode, label in [
+        ("fail_after_output", "failure"),
+        ("missing_summary", "missing summary"),
+        ("unbinnable_rc1", "unbinnable wrong exit code"),
+        ("unbinnable_wrong_message", "unbinnable wrong message"),
+        ("unbinnable_no_log", "unbinnable missing log"),
+        ("unbinnable_partial_bin", "unbinnable partial bin"),
+        ("unbinnable_partial_summary", "unbinnable partial summary"),
+    ]:
         tmp = tempfile.mkdtemp(prefix="oxo-maxbin2-fail-")
         try:
             root = setup(tmp)
@@ -203,6 +261,8 @@ def test_maxbin2_spades():
                   f"maxbin2 {label} published bins")
             check(not (root / "intermediates/binning/maxbin2/S1/SPAdes-MaxBin2-S1.noclass.gz").exists(),
                   f"maxbin2 {label} published noclass")
+            check(not (root / "results/GenomeBinning/MaxBin2/discarded/SPAdes-MaxBin2-S1.zero_bins.txt").exists(),
+                  f"maxbin2 {label} published zero marker")
             assert_clean_tmp(root)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -221,9 +281,43 @@ def test_maxbin2_spades():
               "maxbin2 zero-contig noclass should be valid empty gzip")
         check("0 bins" in (root / "results/GenomeBinning/MaxBin2/SPAdes-MaxBin2-S1.summary").read_text(),
               "maxbin2 zero-contig summary missing explanatory text")
+        marker = root / "results/GenomeBinning/MaxBin2/discarded/SPAdes-MaxBin2-S1.zero_bins.txt"
+        check(marker.exists() and "0 bins" in marker.read_text(),
+              "maxbin2 zero-contig zero-bin marker missing")
         assert_clean_tmp(root)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+    # Verified small-dataset abort (127 observed live, 255 from exit(-1)) and
+    # exit-0 zero-bin runs are honest empty-bin outcomes.
+    for mode, label in [
+        ("unbinnable_127", "abort-127"),
+        ("unbinnable_255", "abort-255"),
+        ("zero_bins_rc0", "exit-0-zero-bins"),
+    ]:
+        tmp = tempfile.mkdtemp(prefix="oxo-maxbin2-zero-bin-")
+        try:
+            root = setup(tmp)
+            write_file_gz(root, "results/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-S1.999.fa.gz", b">old\nA\n")
+            write_file(root, "results/GenomeBinning/MaxBin2/discarded/SPAdes-MaxBin2-S1.zero_bins.txt", "stale\n")
+            p = run_shell(shell, root, {"MAXBIN_STUB_MODE": mode})
+            check(p.returncode == 0, f"maxbin2 {label} failed: {p.stderr}")
+            z = root / "intermediates/binning/maxbin2/S1/SPAdes-MaxBin2-S1.noclass.gz"
+            check(z.exists() and read_gz(z) == b"",
+                  f"maxbin2 {label} noclass should be valid empty gzip")
+            check(not list((root / "results/GenomeBinning/MaxBin2/bins").glob("SPAdes-MaxBin2-S1.*.fa.gz")),
+                  f"maxbin2 {label} published bins")
+            summary = (root / "results/GenomeBinning/MaxBin2/SPAdes-MaxBin2-S1.summary").read_text()
+            check("0 bins" in summary, f"maxbin2 {label} summary missing zero-bin explanation")
+            marker = root / "results/GenomeBinning/MaxBin2/discarded/SPAdes-MaxBin2-S1.zero_bins.txt"
+            check(marker.exists() and "0 bins" in marker.read_text() and "stale" not in marker.read_text(),
+                  f"maxbin2 {label} zero-bin marker missing/not refreshed")
+            if mode.startswith("unbinnable_"):
+                check("documented" in summary and "Marker gene search" in summary,
+                      "maxbin2 abort summary missing upstream evidence")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 def test_comebin_spades():
@@ -257,7 +351,12 @@ def test_comebin_spades():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
-    for mode, label in [("fail_after_output", "failure"), ("no_bins", "no bins")]:
+    for mode, label in [
+        ("fail_after_output", "failure"),
+        ("partial_tsv_no_bins", "partial tsv no bins"),
+        ("no_outputs", "silent no outputs"),
+        ("empty_bin", "empty bin"),
+    ]:
         tmp = tempfile.mkdtemp(prefix="oxo-comebin-fail-")
         try:
             root = setup(tmp)
@@ -270,6 +369,30 @@ def test_comebin_spades():
             assert_clean_tmp(root)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    # Verified exit-0 zero-bin outcome: filter_small_bins leaves an explicit
+    # empty tsv and empty bins dir.
+    tmp = tempfile.mkdtemp(prefix="oxo-comebin-zero-")
+    try:
+        root = setup(tmp)
+        write_file_gz(root, "results/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-S1.999.fa.gz", b">old\nA\n")
+        write_file(root, "results/GenomeBinning/COMEBin/stats/SPAdes-COMEBin-S1.zero_bins.txt", "stale\n")
+        p = run_shell(shell, root, {"COMEBIN_STUB_MODE": "no_bins"})
+        check(p.returncode == 0, f"comebin zero-bin failed: {p.stderr}")
+        bins = list((root / "results/GenomeBinning/COMEBin/bins").glob("SPAdes-COMEBin-S1.*.fa.gz"))
+        check(not bins, "comebin zero-bin published bins")
+        tsv = root / "results/GenomeBinning/COMEBin/stats/comebin_res.tsv"
+        check(tsv.exists() and tsv.stat().st_size == 0, "comebin zero-bin tsv not explicitly empty")
+        check((root / "results/GenomeBinning/COMEBin/stats/comebin.log").stat().st_size > 0,
+              "comebin zero-bin log missing")
+        marker = root / "results/GenomeBinning/COMEBin/stats/SPAdes-COMEBin-S1.zero_bins.txt"
+        check(marker.exists() and "0 bins" in marker.read_text() and "stale" not in marker.read_text(),
+              "comebin zero-bin marker missing/not refreshed")
+        check((root / "results/GenomeBinning/COMEBin/unbinned").is_dir(),
+              "comebin zero-bin unbinned dir missing")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def test_semibin_spades():
@@ -302,18 +425,50 @@ def test_semibin_spades():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
-    for mode, label in [("fail_after_output", "failure"), ("fail_no_output", "no output")]:
+    for mode, label in [
+        ("fail_after_output", "failure"),
+        ("fail_no_output", "no output"),
+        ("empty_bin", "empty bin"),
+        ("zero_bins_no_log_evidence", "zero bins without log evidence"),
+        ("zero_bins_missing_output_bins", "zero bins missing output_bins"),
+        ("zero_bins_unexpected_file", "zero bins unexpected file"),
+    ]:
         tmp = tempfile.mkdtemp(prefix="oxo-semibin-fail-")
         try:
             root = setup(tmp)
             p = run_shell(shell, root, {"SEMIBIN_STUB_MODE": mode})
             check(p.returncode != 0, f"semibin {label} was masked as success")
-            check(not list((root / "results/GenomeBinning/SemiBin2/bins").glob("*"))
-                  if (root / "results/GenomeBinning/SemiBin2/bins").exists() else True,
-                  f"semibin {label} published bins")
+            for d in ("bins", "unbinned", "log"):
+                pdir = root / "results/GenomeBinning/SemiBin2" / d
+                check(not list(pdir.glob("*")) if pdir.exists() else True,
+                      f"semibin {label} published {d} files")
+            check(not (root / "results/GenomeBinning/SemiBin2/log/SPAdes-SemiBin2-S1.zero_bins.txt").exists(),
+                  f"semibin {label} published zero marker")
             assert_clean_tmp(root)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    # Verified exit-0 zero-bin outcome with the real SemiBinRun.log lines.
+    tmp = tempfile.mkdtemp(prefix="oxo-semibin-zero-")
+    try:
+        root = setup(tmp)
+        write_file_gz(root, "results/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-S1.999.fa.gz", b">old\nA\n")
+        write_file(root, "results/GenomeBinning/SemiBin2/log/SPAdes-SemiBin2-S1.zero_bins.txt", "stale\n")
+        p = run_shell(shell, root, {"SEMIBIN_STUB_MODE": "zero_bins"})
+        check(p.returncode == 0, f"semibin zero-bin failed: {p.stderr}")
+        check(not list((root / "results/GenomeBinning/SemiBin2/bins").glob("SPAdes-SemiBin2-S1*.fa.gz")),
+              "semibin zero-bin published bins")
+        check(not list((root / "results/GenomeBinning/SemiBin2/unbinned").glob("SPAdes-SemiBin2-S1*.fa.gz")),
+              "semibin zero-bin published unbinned")
+        log = root / "results/GenomeBinning/SemiBin2/log/SPAdes-SemiBin2-S1.SemiBinRun.log"
+        check(log.exists() and "Binning finished" in log.read_text(),
+              "semibin zero-bin real log missing")
+        marker = root / "results/GenomeBinning/SemiBin2/log/SPAdes-SemiBin2-S1.zero_bins.txt"
+        check(marker.exists() and "0 bins" in marker.read_text() and "stale" not in marker.read_text(),
+              "semibin zero-bin marker missing/not refreshed")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def test_metabinner():
@@ -348,7 +503,12 @@ def test_metabinner():
             shutil.rmtree(tmp, ignore_errors=True)
 
     # run
-    for mode, label in [("success", "normal"), ("fail_after_output", "failure")]:
+    for mode, label, expect_ok in [
+        ("success", "normal", True),
+        ("zero_bins", "zero-bins", True),
+        ("fail_after_output", "failure", False),
+        ("empty_no_finished", "empty-without-Binning-Finished", False),
+    ]:
         shell = shell_for(shells, "metabinner_run_spades")
         check("set -euo pipefail" in shell, "metabinner_run not strict")
         tmp = tempfile.mkdtemp(prefix="oxo-mb-run-")
@@ -362,28 +522,39 @@ def test_metabinner():
             write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
                           "contigName\tcontigLen\ttotalAvgDepth\nc1\t5000\t5\n")
             p = run_shell(shell, root, {"METABINNER_RUN_STUB_MODE": mode})
-            if mode == "success":
-                check(p.returncode == 0, f"metabinner_run normal failed: {p.stderr}")
-                check(gz_nonempty(root / "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.tsv.gz"),
-                      "metabinner_run tsv missing")
-                check(gz_nonempty(root / "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.metabinner.log.gz"),
-                      "metabinner_run log missing")
+            tsv = root / "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.tsv.gz"
+            log = root / "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.metabinner.log.gz"
+            marker = root / "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.zero_bins.txt"
+            if expect_ok:
+                check(p.returncode == 0, f"metabinner_run {label} failed: {p.stderr}")
+                check(log.exists() and gz_nonempty(log), f"metabinner_run {label} log missing")
+                if mode == "zero_bins":
+                    check(tsv.exists() and read_gz(tsv) == b"",
+                          "metabinner_run zero-bin tsv should be explicitly empty gzip")
+                    check(marker.exists() and "0 bins" in marker.read_text(),
+                          "metabinner_run zero-bin marker missing")
+                else:
+                    check(gz_nonempty(tsv), "metabinner_run tsv missing")
                 check("-s large" in (root / "stub_args.txt").read_text(), "metabinner scale arg missing")
             else:
-                check(p.returncode != 0, "metabinner_run failure masked")
+                check(p.returncode != 0, f"metabinner_run {label} masked")
                 for outname in ("SPAdes-MetaBinner-S1.tsv.gz", "SPAdes-MetaBinner-S1.metabinner.log.gz"):
                     check(not (root / "intermediates/binning/metabinner/S1" / outname).exists(),
                           "metabinner_run failure left output " + outname)
+                check(not marker.exists(), "metabinner_run failure left zero marker")
             assert_clean_tmp(root)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    # bins: normal, zero-unbinned honest path, failure, no-bins failure
+    # bins: normal, zero-unbinned, verified zero-bin, failure/no-artifacts,
+    # empty bin
     for mode, expect_ok, label in [
         ("success", True, "normal"),
         ("no_unbinned", True, "zero-unbinned"),
+        ("no_bins", True, "zero-bins"),
         ("fail_after_output", False, "failure"),
-        ("no_bins", False, "no-bins"),
+        ("no_bins_no_artifacts", False, "no-bins-no-artifacts"),
+        ("empty_bin", False, "empty-bin"),
     ]:
         shell = shell_for(shells, "metabinner_bins_spades")
         check("set -euo pipefail" in shell, "metabinner_bins not strict")
@@ -393,23 +564,31 @@ def test_metabinner():
             stubs.install_metabinner(root / "stubs")
             write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\n" + "ACGT" * 600 + "\n")
             write_file_gz(root, "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.tsv.gz",
-                          "c1\tb1\n")
+                          "" if mode == "no_bins" else "c1\tb1\n")
             p = run_shell(shell, root, {"METABINNER_STUB_MODE": mode})
+            bins_dir = root / "results/GenomeBinning/MetaBinner/bins"
+            marker = root / "results/GenomeBinning/MetaBinner/discarded/SPAdes-MetaBinner-S1.zero_bins.txt"
             if expect_ok:
                 check(p.returncode == 0, f"metabinner_bins {label} failed: {p.stderr}")
                 unb = root / "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.unbinned.fa.gz"
-                if mode == "no_unbinned":
+                if mode in ("no_unbinned", "no_bins"):
                     check(unb.exists() and read_gz(unb) == b"",
-                          "metabinner_bins zero-unbinned should be valid empty gzip")
+                          f"metabinner_bins {label} unbinned should be valid empty gzip")
                 else:
                     check(gz_nonempty(unb), f"metabinner_bins {label} unbinned missing")
-                bins = list((root / "results/GenomeBinning/MetaBinner/bins").glob("*.fa.gz"))
-                check(len(bins) >= 1 and gz_nonempty(bins[0]), f"metabinner_bins {label} bins missing")
+                if mode == "no_bins":
+                    check(not list(bins_dir.glob("*.fa.gz")), "metabinner_bins zero-bins published bins")
+                    check(marker.exists() and "0 bins" in marker.read_text(),
+                          "metabinner_bins zero-bin marker missing")
+                else:
+                    bins = list(bins_dir.glob("*.fa.gz"))
+                    check(len(bins) >= 1 and gz_nonempty(bins[0]), f"metabinner_bins {label} bins missing")
+                    check(not marker.exists(), f"metabinner_bins {label} unexpectedly wrote zero marker")
             else:
                 check(p.returncode != 0, f"metabinner_bins {label} masked as success")
-                check(not list((root / "results/GenomeBinning/MetaBinner/bins").glob("*"))
-                      if (root / "results/GenomeBinning/MetaBinner/bins").exists() else True,
+                check(not list(bins_dir.glob("*")) if bins_dir.exists() else True,
                       f"metabinner_bins {label} published bins")
+                check(not marker.exists(), f"metabinner_bins {label} published zero marker")
             assert_clean_tmp(root)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -831,6 +1010,32 @@ def test_extra_04_rules():
             assert_clean_tmp(root)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    # Verified exit-0 zero-bin outcome: header-only clustering CSV (no rows)
+    # makes extract_fasta_bins.py exit 0 without writing bin FASTA files.
+    tmp = tempfile.mkdtemp(prefix="oxo-concoct-extract-zero-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_seqkit_split_concoct_stubs(root / "stubs")
+        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n")
+        write_file(root, "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.csv",
+                   "contig_id,cluster_id\n")
+        write_file_gz(root, "results/GenomeBinning/CONCOCT/bins/1.fa.gz", b">stale\nA\n")
+        write_file(root, "results/GenomeBinning/CONCOCT/stats/SPAdes-CONCOCT-S1.zero_bins.txt", "stale\n")
+        p = run_shell(shell, root)
+        check(p.returncode == 0, f"concoct_extract zero-row failed: {p.stderr}")
+        outdir = root / "results/GenomeBinning/CONCOCT/bins"
+        check(not list(outdir.glob("SPAdes-CONCOCT-S1_*.fa.gz")),
+              "concoct_extract zero-row published prefixed bins")
+        check(not list(outdir.glob("[0-9]*.fa.gz")), "concoct_extract zero-row left stale numeric bin")
+        marker = root / "results/GenomeBinning/CONCOCT/stats/SPAdes-CONCOCT-S1.zero_bins.txt"
+        check(marker.exists() and "0 bins" in marker.read_text() and "stale" not in marker.read_text(),
+              "concoct_extract zero-row marker missing/not refreshed")
+        check((root / "results/GenomeBinning/CONCOCT/unbinned").is_dir(),
+              "concoct_extract zero-row unbinned dir missing")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 

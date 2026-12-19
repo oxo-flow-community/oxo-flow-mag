@@ -161,6 +161,47 @@ def test_concoct_knob():
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    # Verified zero-contig input: cut_up_fasta.py exits 0 with empty artifacts.
+    for shell, label in [(off, "off"), (on_shell, "on")]:
+        tmp = tempfile.mkdtemp(prefix="oxo-concoct-zero-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_knob_stubs(root / "stubs")
+            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", "")
+            write_file(root, "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.zero_bins.txt", "stale\n")
+            p = run_shell(shell, root)
+            check(p.returncode == 0, f"concoct cutup zero-contig {label} failed: {p.stderr}")
+            fasta = root / "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.fasta"
+            bed = root / "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.bed"
+            check(fasta.exists() and fasta.stat().st_size == 0, f"concoct cutup zero fasta wrong ({label})")
+            check(bed.exists() and bed.stat().st_size == 0, f"concoct cutup zero bed wrong ({label})")
+            marker = root / "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.zero_bins.txt"
+            check(marker.exists() and "0 contigs" in marker.read_text() and "stale" not in marker.read_text(),
+                  f"concoct cutup zero marker missing/not refreshed ({label})")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    # Non-empty outputs for a zero-contig input, and empty outputs for a
+    # non-empty input, are failures and must not publish artifacts.
+    for content, mode, label in [
+        ("", "force_output", "zero-input-nonempty-output"),
+        (">c1\nACGTACGT\n", "empty_output", "nonempty-input-empty-output"),
+    ]:
+        tmp = tempfile.mkdtemp(prefix="oxo-concoct-bad-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_knob_stubs(root / "stubs")
+            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", content)
+            p = run_shell(off, root, {"CUTUP_STUB_MODE": mode})
+            check(p.returncode != 0, f"concoct cutup {label} was masked as success")
+            for name in ("SPAdes-CONCOCT-S1.fasta", "SPAdes-CONCOCT-S1.bed", "SPAdes-CONCOCT-S1.zero_bins.txt"):
+                check(not (root / "intermediates/binning/concoct/S1" / name).exists(),
+                      f"concoct cutup {label} published {name}")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
 
 def test_shortread_percentidentity():
     off = shell_for(default_shells(), "depths_spades")
@@ -659,21 +700,67 @@ def test_mutations():
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    # MaxBin2 small-dataset abort guards: exit code and log evidence are
+    # both load-bearing; removing either lets a wrong failure through.
     fixed_mx = shell_for(default_shells(), "maxbin2_spades")
-    mut_mx, _ = _mutated("modules/04_binning.oxoflow", "maxbin2_spades",
-                         "set -euo pipefail", "# MUTATED strict shell", "maxbin2_spades")
-    for label, shell, expect_fail in [("fixed", fixed_mx, True), ("mutant", mut_mx, False)]:
-        tmp = tempfile.mkdtemp(prefix="oxo-mut-mx-")
+    mut_mx_rc, _ = _mutated(
+        "modules/04_binning.oxoflow", "maxbin2_spades",
+        '{ [ "$tool_rc" -eq 127 ] || [ "$tool_rc" -eq 255 ]; }', "true",
+        "maxbin2_spades")
+    for label, shell, expect_fail in [("fixed", fixed_mx, True), ("mutant", mut_mx_rc, False)]:
+        tmp = tempfile.mkdtemp(prefix="oxo-mut-mxrc-")
         try:
             root = make_workdir(tmp)
             stubs.install_maxbin2(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGTACGT\n")
+            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+                       ">c1\nACGTACGT\n>c2\nACGTACGT\n")
             write_file(root, "intermediates/binning/maxbin2_abund/SPAdes/SPAdes-S1-S1.abund", "c1\t5\n")
-            p = run_shell(shell, root, {"MAXBIN_STUB_MODE": "fail_after_output"})
+            p = run_shell(shell, root, {"MAXBIN_STUB_MODE": "unbinnable_rc1"})
             if expect_fail:
-                check(p.returncode != 0, "fixed maxbin2 did not fail on stub failure")
+                check(p.returncode != 0, "fixed maxbin2 did not reject rc=1 unbinnable")
             else:
-                check(p.returncode == 0, "maxbin2 strict-shell mutation was not caught")
+                check(p.returncode == 0, "maxbin2 exit-code guard mutation was not caught")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    mut_mx_log, _ = _mutated(
+        "modules/04_binning.oxoflow", "maxbin2_spades",
+        ('grep -Fqx "$unbinnable_msg" "$prefix.stdout" && ' + chr(92) * 2 + '\n'
+         '           [ -s "$prefix.log" ] && grep -Fqx "$unbinnable_msg" "$prefix.log"'),
+        "true", "maxbin2_spades")
+    for label, shell, expect_fail in [("fixed", fixed_mx, True), ("mutant", mut_mx_log, False)]:
+        tmp = tempfile.mkdtemp(prefix="oxo-mut-mxlog-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_maxbin2(root / "stubs")
+            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+                       ">c1\nACGTACGT\n>c2\nACGTACGT\n")
+            write_file(root, "intermediates/binning/maxbin2_abund/SPAdes/SPAdes-S1-S1.abund", "c1\t5\n")
+            p = run_shell(shell, root, {"MAXBIN_STUB_MODE": "unbinnable_wrong_message"})
+            if expect_fail:
+                check(p.returncode != 0, "fixed maxbin2 did not require the abort message")
+            else:
+                check(p.returncode == 0, "maxbin2 abort-message guard mutation was not caught")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    # SemiBin zero-bin log-evidence guard.
+    fixed_sb = shell_for(default_shells(), "semibin_spades")
+    mut_sb, _ = _mutated(
+        "modules/04_binning.oxoflow", "semibin_spades",
+        'if [ "$n_bins" -eq 0 ]; then', "if false; then", "semibin_spades")
+    for label, shell, expect_fail in [("fixed", fixed_sb, True), ("mutant", mut_sb, False)]:
+        tmp = tempfile.mkdtemp(prefix="oxo-mut-sbzero-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_semibin(root / "stubs")
+            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGTACGT\n")
+            write_file(root, "intermediates/binning/alignments/SPAdes/SPAdes-S1-S1.bam", "bam1")
+            p = run_shell(shell, root, {"SEMIBIN_STUB_MODE": "zero_bins_no_log_evidence"})
+            if expect_fail:
+                check(p.returncode != 0, "fixed semibin did not reject unverified zero bins")
+            else:
+                check(p.returncode == 0, "semibin zero-bin evidence mutation was not caught")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -741,6 +828,29 @@ def test_mutations():
         "concoct_extract_spades")
     rc, nb, nu, err = concoct_extract_scenario(mut_cx_rename)
     check(rc != 0 or nb != 2 or nu != 0, "concoct_extract rename mutation was not caught")
+
+    def concoct_extract_zero_scenario(shell):
+        tmp = tempfile.mkdtemp(prefix="oxo-mut-cxz-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_seqkit_split_concoct_stubs(root / "stubs")
+            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n")
+            write_file(root, "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.csv",
+                       "contig_id,cluster_id\n")
+            p = run_shell(shell, root)
+            marker = root / "results/GenomeBinning/CONCOCT/stats/SPAdes-CONCOCT-S1.zero_bins.txt"
+            return p.returncode, marker.exists(), p.stderr
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    fixed_cx = shell_for(default_shells(), "concoct_extract_spades")
+    rc, marker, err = concoct_extract_zero_scenario(fixed_cx)
+    check(rc == 0 and marker, f"fixed concoct_extract zero-row failed: rc={rc} {err}")
+    mut_cx_rows, _ = _mutated(
+        "modules/04_binning.oxoflow", "concoct_extract_spades",
+        'if [ "$n_rows" -ne 0 ]; then', "if true; then", "concoct_extract_spades")
+    rc, marker, err = concoct_extract_zero_scenario(mut_cx_rows)
+    check(rc != 0, "concoct_extract zero-row guard mutation was not caught")
 
     # --- B2: GUNC zero-mapping fallback removal ---------------------------
     gated = gated_shells()
