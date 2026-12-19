@@ -264,23 +264,19 @@ done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-metabat2-spades-{sample}-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
-mkdir input_bins
-ln -sf "$wd/{input[0]}" input_bins/SPAdes-{sample}.scaffolds.fa
+ln -sf "$wd/{input[0]}" assembly.fa
 ln -sf "$wd/{input[1]}" depth.txt.gz
 gzip -d -f depth.txt.gz
 [ -s depth.txt ] || { echo "metabat2: empty depth table for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
 prefix=SPAdes-MetaBAT2-{sample}
 # upstream clamps -m to 1500 (conf/modules.config METABAT2_METABAT2 ext.args)
 mcs=$([ "{config.min_contig_size}" -lt 1500 ] && echo 1500 || echo "{config.min_contig_size}")
-# A verified zero-eligible-contig input is the only legitimate empty-bin
-# channel; any tool failure (including timeout) now fails the rule closed.
-eligible=$(awk -v min="$mcs" '
-    /^>/ { if (have && len >= min) ok = 1; have = 1; len = 0; next }
-    { len += length($0) }
-    END { if (have && len >= min) ok = 1; print ok + 0 }
-' input_bins/SPAdes-{sample}.scaffolds.fa)
-if [ "$eligible" -eq 0 ]; then
-    echo "metabat2: no contigs >= $mcs for SPAdes-MetaBAT2-{sample}; emitting verified zero-contig artifacts" 1>&2
+n_input=$(awk '/^>/{n++} END{print n+0}' assembly.fa)
+# MetaBAT2 2.17 takes one FASTA file for -i. Passing a directory makes
+# kseq_read spin forever on the directory fd (live: >420 s at 100% CPU);
+# a direct file input completes in under a second for the tiny fixture.
+if [ "$n_input" -eq 0 ]; then
+    echo "metabat2: zero-contig assembly for SPAdes-MetaBAT2-{sample}; emitting verified zero-contig artifacts" 1>&2
     : > "$prefix.unbinned.fa"
     : > "$prefix.tooShort.fa"
 else
@@ -288,7 +284,7 @@ else
         -m $mcs \\
         --unbinned \\
         --seed {config.metabat_rng_seed} \\
-        -i input_bins \\
+        -i assembly.fa \\
         -a depth.txt \\
         -t {threads} \\
         -o $prefix
@@ -303,12 +299,18 @@ for f in "$prefix".*.fa; do
     [ -s "$f" ] || { echo "metabat2: empty bin $f for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
     n_bins=$((n_bins + 1))
 done
-if [ "$n_bins" -eq 0 ] && [ "$eligible" -gt 0 ]; then
-    any_data=0
-    for f in "$prefix.unbinned.fa" "$prefix.tooShort.fa" "$prefix.lowDepth.fa"; do
-        if [ -s "$f" ]; then any_data=1; fi
-    done
-    [ "$any_data" -eq 1 ] || { echo "metabat2: zero bins with no unbinned/discarded contigs for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
+if [ "$n_bins" -eq 0 ]; then
+    n_unbinned=$(awk '/^>/{n++} END{print n+0}' "$prefix.unbinned.fa")
+    n_tooshort=$(awk '/^>/{n++} END{print n+0}' "$prefix.tooShort.fa")
+    n_lowdepth=0
+    if [ -f "$prefix.lowDepth.fa" ]; then
+        n_lowdepth=$(awk '/^>/{n++} END{print n+0}' "$prefix.lowDepth.fa")
+    fi
+    n_accounted=$((n_unbinned + n_tooshort + n_lowdepth))
+    [ "$n_accounted" -eq "$n_input" ] || {
+        echo "metabat2: zero-bin outputs account for $n_accounted of $n_input input contigs for SPAdes-MetaBAT2-{sample}" 1>&2
+        exit 1
+    }
 fi
 for f in *.fa; do
     if [ -e "$f" ]; then bgzip -@ {threads} "$f"; fi
@@ -322,10 +324,10 @@ for f in "$prefix".tooShort.fa.gz "$prefix".lowDepth.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/"; fi
 done
 if [ "$n_bins" -eq 0 ]; then
-    if [ "$eligible" -eq 0 ]; then
-        printf '%s\\n' "MetaBAT2: 0 bins (verified zero-eligible-contig input; no contig >= -m $mcs)" > "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-{sample}.zero_bins.txt"
+    if [ "$n_input" -eq 0 ]; then
+        printf '%s\\n' "MetaBAT2: 0 bins (zero-contig input)" > "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-{sample}.zero_bins.txt"
     else
-        printf '%s\\n' "MetaBAT2: 0 bins (tool exited 0; no bin FASTA produced; unbinned/discarded artifacts record eligible contigs)" > "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-{sample}.zero_bins.txt"
+        printf '%s\\n' "MetaBAT2: 0 bins (tool exited 0; no bin FASTA produced; all $n_input input contigs accounted for in unbinned/tooShort/lowDepth)" > "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-{sample}.zero_bins.txt"
     fi
 fi
 [ -f "$prefix.unbinned.fa.gz" ] || { echo "metabat2: missing compressed unbinned output for SPAdes-MetaBAT2-{sample}" 1>&2; exit 1; }
@@ -358,12 +360,12 @@ fi
 """
 
 [rules.resources]
-# Live: metabat2 2.17 spins on tiny assemblies with -t 8 AND with
-# --saveCls (reproduced manually across all four depth matrices: RC=124
-# under timeout). -t 2 without --saveCls completes in seconds. The
-# undeclared/unconsumed cluster-membership TSV (gzip -cn $prefix) was
-# dropped with --saveCls; the thread reduction only affects wall-clock
-# on real data. Tool failure/timeout now fails the rule closed.
+# Live: MetaBAT2 2.17's kseq_read spins on a directory -i argument (the
+# earlier timeout probes were caused by that, not by threads); a direct
+# FASTA file completes in under a second. --saveCls and its undeclared/
+# unconsumed cluster-membership TSV were dropped; -t 2 remains for
+# conservative wall-clock on real data. Tool failure/timeout now fails
+# the rule closed.
 threads = 2
 memory = "20G"
 time_limit = "8h"
@@ -399,23 +401,19 @@ done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-metabat2-megahit-{sample}-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
-mkdir input_bins
-ln -sf "$wd/{input[0]}" input_bins/MEGAHIT-{sample}.contigs.fa
+ln -sf "$wd/{input[0]}" assembly.fa
 ln -sf "$wd/{input[1]}" depth.txt.gz
 gzip -d -f depth.txt.gz
 [ -s depth.txt ] || { echo "metabat2: empty depth table for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
 prefix=MEGAHIT-MetaBAT2-{sample}
 # upstream clamps -m to 1500 (conf/modules.config METABAT2_METABAT2 ext.args)
 mcs=$([ "{config.min_contig_size}" -lt 1500 ] && echo 1500 || echo "{config.min_contig_size}")
-# A verified zero-eligible-contig input is the only legitimate empty-bin
-# channel; any tool failure (including timeout) now fails the rule closed.
-eligible=$(awk -v min="$mcs" '
-    /^>/ { if (have && len >= min) ok = 1; have = 1; len = 0; next }
-    { len += length($0) }
-    END { if (have && len >= min) ok = 1; print ok + 0 }
-' input_bins/MEGAHIT-{sample}.contigs.fa)
-if [ "$eligible" -eq 0 ]; then
-    echo "metabat2: no contigs >= $mcs for MEGAHIT-MetaBAT2-{sample}; emitting verified zero-contig artifacts" 1>&2
+n_input=$(awk '/^>/{n++} END{print n+0}' assembly.fa)
+# MetaBAT2 2.17 takes one FASTA file for -i. Passing a directory makes
+# kseq_read spin forever on the directory fd (live: >420 s at 100% CPU);
+# a direct file input completes in under a second for the tiny fixture.
+if [ "$n_input" -eq 0 ]; then
+    echo "metabat2: zero-contig assembly for MEGAHIT-MetaBAT2-{sample}; emitting verified zero-contig artifacts" 1>&2
     : > "$prefix.unbinned.fa"
     : > "$prefix.tooShort.fa"
 else
@@ -423,7 +421,7 @@ else
         -m $mcs \\
         --unbinned \\
         --seed {config.metabat_rng_seed} \\
-        -i input_bins \\
+        -i assembly.fa \\
         -a depth.txt \\
         -t {threads} \\
         -o $prefix
@@ -438,12 +436,18 @@ for f in "$prefix".*.fa; do
     [ -s "$f" ] || { echo "metabat2: empty bin $f for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
     n_bins=$((n_bins + 1))
 done
-if [ "$n_bins" -eq 0 ] && [ "$eligible" -gt 0 ]; then
-    any_data=0
-    for f in "$prefix.unbinned.fa" "$prefix.tooShort.fa" "$prefix.lowDepth.fa"; do
-        if [ -s "$f" ]; then any_data=1; fi
-    done
-    [ "$any_data" -eq 1 ] || { echo "metabat2: zero bins with no unbinned/discarded contigs for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
+if [ "$n_bins" -eq 0 ]; then
+    n_unbinned=$(awk '/^>/{n++} END{print n+0}' "$prefix.unbinned.fa")
+    n_tooshort=$(awk '/^>/{n++} END{print n+0}' "$prefix.tooShort.fa")
+    n_lowdepth=0
+    if [ -f "$prefix.lowDepth.fa" ]; then
+        n_lowdepth=$(awk '/^>/{n++} END{print n+0}' "$prefix.lowDepth.fa")
+    fi
+    n_accounted=$((n_unbinned + n_tooshort + n_lowdepth))
+    [ "$n_accounted" -eq "$n_input" ] || {
+        echo "metabat2: zero-bin outputs account for $n_accounted of $n_input input contigs for MEGAHIT-MetaBAT2-{sample}" 1>&2
+        exit 1
+    }
 fi
 for f in *.fa; do
     if [ -e "$f" ]; then bgzip -@ {threads} "$f"; fi
@@ -457,10 +461,10 @@ for f in "$prefix".tooShort.fa.gz "$prefix".lowDepth.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/"; fi
 done
 if [ "$n_bins" -eq 0 ]; then
-    if [ "$eligible" -eq 0 ]; then
-        printf '%s\\n' "MetaBAT2: 0 bins (verified zero-eligible-contig input; no contig >= -m $mcs)" > "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/MEGAHIT-MetaBAT2-{sample}.zero_bins.txt"
+    if [ "$n_input" -eq 0 ]; then
+        printf '%s\\n' "MetaBAT2: 0 bins (zero-contig input)" > "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/MEGAHIT-MetaBAT2-{sample}.zero_bins.txt"
     else
-        printf '%s\\n' "MetaBAT2: 0 bins (tool exited 0; no bin FASTA produced; unbinned/discarded artifacts record eligible contigs)" > "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/MEGAHIT-MetaBAT2-{sample}.zero_bins.txt"
+        printf '%s\\n' "MetaBAT2: 0 bins (tool exited 0; no bin FASTA produced; all $n_input input contigs accounted for in unbinned/tooShort/lowDepth)" > "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/discarded/MEGAHIT-MetaBAT2-{sample}.zero_bins.txt"
     fi
 fi
 [ -f "$prefix.unbinned.fa.gz" ] || { echo "metabat2: missing compressed unbinned output for MEGAHIT-MetaBAT2-{sample}" 1>&2; exit 1; }
@@ -493,12 +497,12 @@ fi
 """
 
 [rules.resources]
-# Live: metabat2 2.17 spins on tiny assemblies with -t 8 AND with
-# --saveCls (reproduced manually across all four depth matrices: RC=124
-# under timeout). -t 2 without --saveCls completes in seconds. The
-# undeclared/unconsumed cluster-membership TSV (gzip -cn $prefix) was
-# dropped with --saveCls; the thread reduction only affects wall-clock
-# on real data. Tool failure/timeout now fails the rule closed.
+# Live: MetaBAT2 2.17's kseq_read spins on a directory -i argument (the
+# earlier timeout probes were caused by that, not by threads); a direct
+# FASTA file completes in under a second. --saveCls and its undeclared/
+# unconsumed cluster-membership TSV were dropped; -t 2 remains for
+# conservative wall-clock on real data. Tool failure/timeout now fails
+# the rule closed.
 threads = 2
 memory = "20G"
 time_limit = "8h"
@@ -607,8 +611,7 @@ else
            [ -s "$prefix.log" ] && grep -Fqx "$unbinnable_msg" "$prefix.log" && \\
            { [ ! -e "$prefix.summary" ] || [ ! -s "$prefix.summary" ]; } && \\
            { [ ! -e "$prefix.noclass" ] || [ ! -s "$prefix.noclass" ]; } && \\
-           { [ ! -e "$prefix.marker" ] || [ ! -s "$prefix.marker" ]; } && \\
-           { [ ! -e "$prefix.tooshort" ] || [ ! -s "$prefix.tooshort" ]; }; then
+           { [ ! -e "$prefix.marker" ] || [ ! -s "$prefix.marker" ]; }; then
             partial=0
             for f in "$prefix".*.fasta; do
                 if [ -e "$f" ]; then partial=1; fi
@@ -616,7 +619,9 @@ else
             [ "$partial" -eq 0 ] || { echo "maxbin2: partial bin outputs after small-dataset abort for SPAdes-MaxBin2-{sample}" 1>&2; exit 1; }
             echo "maxbin2: documented small-dataset unbinnable outcome for SPAdes-MaxBin2-{sample} (rc=$tool_rc; emitting verified empty bins)" 1>&2
             : > "$prefix.noclass"
-            : > "$prefix.tooshort"
+            # Upstream can write short contigs to .tooshort before the
+            # marker-gene abort; preserve that legitimate artifact.
+            if [ ! -e "$prefix.tooshort" ]; then : > "$prefix.tooshort"; fi
             : > "$prefix.marker"
             printf 'MaxBin2: 0 bins (documented unbinnable small-dataset outcome)\\nupstream: %s\\nexit_code: %s\\n' "$unbinnable_msg" "$tool_rc" > "$prefix.summary"
             zero_bin=1
@@ -782,8 +787,7 @@ else
            [ -s "$prefix.log" ] && grep -Fqx "$unbinnable_msg" "$prefix.log" && \\
            { [ ! -e "$prefix.summary" ] || [ ! -s "$prefix.summary" ]; } && \\
            { [ ! -e "$prefix.noclass" ] || [ ! -s "$prefix.noclass" ]; } && \\
-           { [ ! -e "$prefix.marker" ] || [ ! -s "$prefix.marker" ]; } && \\
-           { [ ! -e "$prefix.tooshort" ] || [ ! -s "$prefix.tooshort" ]; }; then
+           { [ ! -e "$prefix.marker" ] || [ ! -s "$prefix.marker" ]; }; then
             partial=0
             for f in "$prefix".*.fasta; do
                 if [ -e "$f" ]; then partial=1; fi
@@ -791,7 +795,9 @@ else
             [ "$partial" -eq 0 ] || { echo "maxbin2: partial bin outputs after small-dataset abort for MEGAHIT-MaxBin2-{sample}" 1>&2; exit 1; }
             echo "maxbin2: documented small-dataset unbinnable outcome for MEGAHIT-MaxBin2-{sample} (rc=$tool_rc; emitting verified empty bins)" 1>&2
             : > "$prefix.noclass"
-            : > "$prefix.tooshort"
+            # Upstream can write short contigs to .tooshort before the
+            # marker-gene abort; preserve that legitimate artifact.
+            if [ ! -e "$prefix.tooshort" ]; then : > "$prefix.tooshort"; fi
             : > "$prefix.marker"
             printf 'MaxBin2: 0 bins (documented unbinnable small-dataset outcome)\\nupstream: %s\\nexit_code: %s\\n' "$unbinnable_msg" "$tool_rc" > "$prefix.summary"
             zero_bin=1
@@ -1245,7 +1251,6 @@ wd=$(pwd)
 for old in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"* \\
            "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}"* \\
            "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"[0-9]*.fa.gz \\
-           "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/SPAdes-CONCOCT-{sample}.zero_bins.txt" \\
            "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"[0-9]*.fa; do
     if [ -e "$old" ]; then rm -f "$old"; fi
 done
@@ -1310,8 +1315,7 @@ if [ "$zero_bins" -eq 1 ]; then
     printf '%s\\n' "CONCOCT extract: 0 bins (verified zero-row clustering CSV; extract_fasta_bins.py exited 0 without bin FASTA)" > "$prefix.zero_bins.txt"
 fi
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins" \\
-         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned" \\
-         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats"
+         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned"
 for f in "$prefix"/"${prefix}_"*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"; fi
 done
@@ -1323,8 +1327,8 @@ for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/${prefix}_"*.fa.gz; do
 done
 if [ "$zero_bins" -eq 1 ]; then
     [ "$n_pub" -eq 0 ] || { echo "concoct extract: zero-bin path published bins for SPAdes-{sample}" 1>&2; exit 1; }
-    mv "$prefix.zero_bins.txt" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/"
-    [ -s "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/SPAdes-CONCOCT-{sample}.zero_bins.txt" ] || {
+    mv "$prefix.zero_bins.txt" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/"
+    [ -s "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}.zero_bins.txt" ] || {
         echo "concoct extract: zero-bin marker missing for SPAdes-{sample}" 1>&2
         exit 1
     }
@@ -1356,7 +1360,6 @@ wd=$(pwd)
 for old in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"* \\
            "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}"* \\
            "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"[0-9]*.fa.gz \\
-           "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/MEGAHIT-CONCOCT-{sample}.zero_bins.txt" \\
            "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"[0-9]*.fa; do
     if [ -e "$old" ]; then rm -f "$old"; fi
 done
@@ -1421,8 +1424,7 @@ if [ "$zero_bins" -eq 1 ]; then
     printf '%s\\n' "CONCOCT extract: 0 bins (verified zero-row clustering CSV; extract_fasta_bins.py exited 0 without bin FASTA)" > "$prefix.zero_bins.txt"
 fi
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins" \\
-         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned" \\
-         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats"
+         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned"
 for f in "$prefix"/"${prefix}_"*.fa.gz; do
     if [ -e "$f" ]; then mv "$f" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/"; fi
 done
@@ -1434,8 +1436,8 @@ for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/${prefix}_"*.fa.gz; do
 done
 if [ "$zero_bins" -eq 1 ]; then
     [ "$n_pub" -eq 0 ] || { echo "concoct extract: zero-bin path published bins for MEGAHIT-{sample}" 1>&2; exit 1; }
-    mv "$prefix.zero_bins.txt" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/"
-    [ -s "$wd/{config.out_dir}/GenomeBinning/CONCOCT/stats/MEGAHIT-CONCOCT-{sample}.zero_bins.txt" ] || {
+    mv "$prefix.zero_bins.txt" "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/"
+    [ -s "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}.zero_bins.txt" ] || {
         echo "concoct extract: zero-bin marker missing for MEGAHIT-{sample}" 1>&2
         exit 1
     }

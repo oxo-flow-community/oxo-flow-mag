@@ -1,27 +1,47 @@
 #!/usr/bin/env python3
 """Generate the synthetic metagenome fixtures for oxo-flow-mag.
 
-The shipped fixtures (a few dozen reads) are below SPAdes' viable input:
-with ~10 read pairs the assembler writes no scaffolds.fasta at all and the
-rule silently exited 0 (live). This generator emits a small but REAL
-metagenome — three 30 kb genomes with distinct GC content and 4-mer
-profiles, sequenced as 150 bp paired-end reads at differential abundance
-between the two samples — so assembly produces genuine contigs and the
-binners have real composition + coverage signal.
+The shipped fixtures are a small but REAL marker-bearing metagenome:
+three 70 kb genomes (G1 35% GC, G2 50% GC, G3 65% GC), each split into 35
+unlinked fragments (32 x 1935 bp, 2 x 1940 bp, and 1 x 4200 bp; 70 kb total)
+so assembly yields ~105 contigs per sample. The script is deterministic
+(SEED=42) and makes 150 bp paired-end reads at ~300 bp inserts with 0.5%
+sequencing error and Illumina-like declining qualities. Per-base coverage is
+uniform across fragments. S1 abundances are G1 30x, G2 20x, G3 10x; S2 is
+G1 10x, G2 20x, G3 30x; the species sequences are SHARED across samples
+(only abundance differs), so cross-sample alignments and depth matrices have
+real signal.
 
-Design:
-- 3 species (G1: 35% GC, G2: 50% GC, G3: 65% GC), 30 kb each, split
-  into 6 unsequenced-linked 5 kb fragments so assembly yields ~18
-  contigs (binning tools need contigs, not whole genomes)
-- 150 bp PE reads, ~300 bp inserts, 0.5% sequencing error, Illumina-style
-- S1 abundances: G1 30x, G2 20x, G3 10x; S2: G1 10x, G2 20x, G3 30x
-  (~6000 pairs per sample, ~1 MB gzipped each); the species sequences
-  are SHARED across samples (only abundance differs), so cross-sample
-  alignments and depth matrices have real signal
-- no contaminants beyond the three genomes, so phiX removal is a no-op
-  (exercises the rule without eating reads)
+Why 105 contigs, a 4.2 kb fragment, and real marker genes:
+- COMEBin 1.0.4 queries 101 HNSW neighbors (`max_edges=100`); with fewer
+  than 101 contigs hnswlib raises "ef or M is too small" and its wrapper
+  returns 0 with missing outputs. >100 contigs lets the real tool finish.
+- SemiBin2 2.2.0 computes a must-link split threshold of max(2% cumulative
+  contig length, 4000 bp) and crashes in self-supervised training when no
+  contig reaches the 4000 bp threshold (empty data_split.csv, ValueError in
+  train_self). One 4200 bp fragment per genome keeps training data non-empty
+  while the other 34 fragments stay near 1.94 kb, so the community stays 210 kb.
+- MetaBinner runs CheckM on component bins (SEL_MIN_COMP=50%); random
+  sequence has no bacterial marker genes, so seeds/bins were absent. Each
+  genome therefore embeds intact, translatable marker CDS for 37-38
+  COMEBin bacar-marker models plus enough public CheckM marker genes to
+  cover 45/58 bacterial marker sets (~70% CheckM completeness), separated
+  by species-GC random spacers. Marker CDS are read from the committed
+  fixture data `marker_genes.fasta` (public RefSeq genomes: S. aureus N315
+  NC_002745.2, E. coli K-12 MG1655 NC_000913.3, P. aeruginosa PAO1
+  NC_002516.2; fixture data only, not a runtime reference database).
+- Every fragment (>=1935 bp) keeps the selected marker genes intact (max CDS
+  length 1800 bp) while giving MetaBAT2/COMEBin/CONCOCT/SemiBin2 real
+  composition and coverage signal. Total community size is 210 kb, but
+  each 70 kb genome cluster is below MetaBAT2's min bin size and COMEBin's
+  filter_small_bins (200 kb), so they legitimately report zero bins;
+  MetaBinner outputs real bins when CheckM completeness allows. All contigs
+  exceed the 1500 bp minimum (MetaBAT2/MetaBinner/SemiBin2).
+- No contaminants beyond the three genomes, so phiX removal is a no-op
+  (exercises the rule without eating reads).
 
 Regenerate with:  python3 test/fixtures/generate_fixtures.py
+Then rebuild the sheet-derived fixtures (interleaved/lane FASTQs).
 """
 import gzip
 import os
@@ -29,6 +49,7 @@ import random
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RAW = os.path.join(HERE, "raw")
+MARKERS = os.path.join(HERE, "marker_genes.fasta")
 READ_LEN = 150
 INSERT = 300
 ERROR_RATE = 0.005
@@ -40,30 +61,95 @@ SPECIES = [
     ("G2", 0.50, 20, 20),
     ("G3", 0.65, 10, 30),
 ]
-# each species is split into 6 unsequenced-linked fragments (reads are
-# drawn per fragment, never across a boundary) so assembly yields ~18
-# contigs — binning tools need many contigs, not whole genomes: on 3
-# whole-genome contigs MetaBAT2's EM spins indefinitely (live).
-GENOME_LEN = 30000
-FRAGMENTS = 6
-FRAGMENT_LEN = GENOME_LEN // FRAGMENTS
+GENOME_LEN = 70000
+FRAGMENTS = 35
+# 32 x 1935 + 2 x 1940 + 1 x 4200 = 70000 bp. The 4200 bp fragment keeps
+# SemiBin2's 4000 bp must-link threshold satisfied; the others stay >= 1500 bp
+# (config.min_contig_size) and fit every marker CDS (max 1800 bp).
+FRAGMENT_LENGTHS = [4200] + [1935] * 32 + [1940, 1940]
+PACK_MARGIN = 90
+MIN_GAP = 100
 
 
-def random_genome(rng, gc):
-    """A 30 kb sequence with a target GC content and a di-nucleotide bias
-    (bases tend to repeat their class), giving each genome a distinct
-    tetranucleotide profile for the composition-based binners."""
+def load_marker_genes():
+    """Read fixture marker CDS grouped by G1/G2/G3, preserving FASTA order."""
+    groups = {"G1": [], "G2": [], "G3": []}
+    name, buf = None, []
+    def flush():
+        if name:
+            groups[name.split("|", 1)[0]].append("".join(buf))
+    for line in open(MARKERS):
+        line = line.strip()
+        if not line or line.startswith(";"):
+            continue
+        if line.startswith("#"):
+            continue
+        if line.startswith(">"):
+            flush()
+            name = line[1:].strip()
+            buf = []
+        else:
+            buf.append(line)
+    flush()
+    for g, genes in groups.items():
+        if not genes:
+            raise SystemExit(f"no marker genes for {g} in {MARKERS}")
+        for seq in genes:
+            if len(seq) > 1800 or len(seq) % 3 or seq[:3] not in ("ATG", "GTG", "TTG") \
+                    or seq[-3:] not in ("TAA", "TAG", "TGA"):
+                raise SystemExit(f"invalid marker CDS in {MARKERS} for {g}")
+    return groups
+
+
+def random_region(rng, n, gc):
+    if n <= 0:
+        return ""
     p = {"A": (1 - gc) / 2, "C": gc / 2, "G": gc / 2, "T": (1 - gc) / 2}
-    seq = [rng.choices("ACGT", weights=[p[b] for b in "ACGT"], k=1)[0] for _ in range(GENOME_LEN)]
-    for i in range(1, GENOME_LEN):
-        if rng.random() < 0.35:
-            prev = seq[i - 1]
-            if prev in "AT":
-                w = [0.4 * (1 - gc) * 2, gc / 2, gc / 2, 0.4 * (1 - gc) * 2]
-            else:
-                w = [(1 - gc) / 2, 0.4 * gc * 2, 0.4 * gc * 2, (1 - gc) / 2]
-            seq[i] = rng.choices("ACGT", weights=w, k=1)[0]
-    return "".join(seq)
+    return "".join(rng.choices("ACGT", weights=[p[b] for b in "ACGT"], k=n))
+
+
+def pack_genes(genes):
+    """Spread marker CDS over FRAGMENTS bins, each <= fragment length - margin."""
+    if sum(FRAGMENT_LENGTHS) != GENOME_LEN or len(FRAGMENT_LENGTHS) != FRAGMENTS:
+        raise SystemExit("FRAGMENT_LENGTHS must contain FRAGMENTS entries summing to GENOME_LEN")
+    caps = [flen - PACK_MARGIN for flen in FRAGMENT_LENGTHS]
+    bins = [[] for _ in range(FRAGMENTS)]
+    loads = [0] * FRAGMENTS
+    for seq in sorted(genes, key=lambda s: -len(s)):
+        placed = False
+        for i in sorted(range(FRAGMENTS), key=lambda j: loads[j]):
+            cost = len(seq) + (MIN_GAP if bins[i] else 0)
+            if loads[i] + cost <= caps[i]:
+                bins[i].append(seq)
+                loads[i] += cost
+                placed = True
+                break
+        if not placed:
+            raise SystemExit("could not pack marker CDS into fragments")
+    return bins
+
+
+def build_genomes():
+    markers = load_marker_genes()
+    genomes = {}
+    for name, gc, _, _ in SPECIES:
+        bins = pack_genes(markers[name])
+        fragments = []
+        for fi, items in enumerate(bins):
+            target_len = FRAGMENT_LENGTHS[fi]
+            rng = random.Random(1000 * (ord(name[-1]) - 64) + fi)
+            seq = [random_region(rng, 40 + (fi * 7) % 40, gc)]
+            for gi, gseq in enumerate(items):
+                if gi:
+                    seq.append(random_region(rng, MIN_GAP, gc))
+                seq.append(gseq)
+            body = "".join(seq)
+            if len(body) > target_len:
+                raise SystemExit(f"marker overflow in {name} fragment {fi}")
+            body += random_region(rng, target_len - len(body), gc)
+            fragments.append(body)
+        genomes[name] = "".join(fragments)
+    return genomes
 
 
 def reverse_complement(seq):
@@ -94,7 +180,6 @@ def make_reads(fragment, n_pairs, rng):
                  else fragment[start:] + fragment[: end - length])
         read2 = reverse_complement(read1[insert - READ_LEN : insert])
         read1 = read1[:READ_LEN]
-        # sequencing error
         read1 = "".join(
             c if rng.random() > ERROR_RATE else rng.choice([b for b in "ACGT" if b != c])
             for c in read1
@@ -111,20 +196,27 @@ def make_reads(fragment, n_pairs, rng):
 def write_sample(sample, genomes, abundances, rng):
     r1, r2 = [], []
     pair_id = 0
+    total_len = sum(FRAGMENT_LENGTHS)
     for name, _, _, _ in SPECIES:
         genome = genomes[name]
         cov = abundances[name]
-        n_pairs = GENOME_LEN * cov // (2 * READ_LEN)  # coverage formula, PE
-        per_fragment = n_pairs // FRAGMENTS
-        for frag_i in range(FRAGMENTS):
-            fragment = genome[frag_i * FRAGMENT_LEN:(frag_i + 1) * FRAGMENT_LEN]
-            a, b = make_reads(fragment, per_fragment, rng)
+        n_pairs = total_len * cov // (2 * READ_LEN)
+        # Distribute pairs proportional to fragment length so per-base
+        # coverage is uniform across the 1.94 kb and 4.2 kb fragments.
+        per_fragment = [n_pairs * flen // total_len for flen in FRAGMENT_LENGTHS]
+        leftover = n_pairs - sum(per_fragment)
+        for fi in sorted(range(FRAGMENTS), key=lambda i: -FRAGMENT_LENGTHS[i])[:leftover]:
+            per_fragment[fi] += 1
+        offset = 0
+        for frag_i, flen in enumerate(FRAGMENT_LENGTHS):
+            fragment = genome[offset:offset + flen]
+            offset += flen
+            a, b = make_reads(fragment, per_fragment[frag_i], rng)
             for read1, read2 in zip(a, b):
                 header = f"@{sample}_{name}_{pair_id}"
                 r1.append(header + read1[read1.index("/"):])
                 r2.append(header + read2[read2.index("/"):])
                 pair_id += 1
-    # interleave randomly so assemblers see a mixed community
     order = list(range(pair_id))
     rng.shuffle(order)
     r1 = [r1[i] for i in order]
@@ -138,18 +230,13 @@ def write_sample(sample, genomes, abundances, rng):
 def main():
     os.makedirs(RAW, exist_ok=True)
     rng = random.Random(SEED)
-    # ONE community, shared by every sample: the species sequences are
-    # generated once and both samples sequence the SAME genomes at
-    # different abundances. Drawing per sample (the earlier bug) gave
-    # each sample different sequences, cross-sample alignments mapped
-    # nothing, the depth matrix had zero columns, and MetaBAT2's EM
-    # spun forever (live).
-    genomes = {name: random_genome(rng, gc) for name, gc, _, _ in SPECIES}
+    genomes = build_genomes()
     for sample in ("S1", "S2"):
         ab = {name: (a if sample == "S1" else b) for name, _, a, b in SPECIES}
         n = write_sample(sample, genomes, ab, rng)
         print(f"{sample}: {n} pairs")
-    print("mag fixtures regenerated: 3x30kb community, 150bp PE, differential abundance")
+    print(f"mag fixtures regenerated: 3x{GENOME_LEN // 1000}kb marker-bearing community, "
+          f"{3 * FRAGMENTS} fragments, 150bp PE, differential abundance")
 
 
 if __name__ == "__main__":

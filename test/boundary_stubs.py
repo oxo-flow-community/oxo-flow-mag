@@ -44,8 +44,22 @@ mode = os.environ.get("METABAT2_STUB_MODE", "success")
 if mode == "forbid":
     sys.exit(77)
 prefix = args[args.index("-o") + 1]
+inf = args[args.index("-i") + 1]
+if os.path.isdir(inf):
+    sys.stderr.write("metabat2 stub: -i must be a FASTA file, got directory " + inf + "\n")
+    sys.exit(98)
 if mode == "fail_no_output":
     sys.exit(1)
+if mode == "zero_bins_drop":
+    with open(prefix + ".unbinned.fa", "w") as fh:
+        fh.write(">unb\nTTTT\n")
+    open(prefix + ".tooShort.fa", "w").close()
+    sys.exit(0)
+if mode == "zero_bins_tooshort":
+    open(prefix + ".unbinned.fa", "w").close()
+    with open(prefix + ".tooShort.fa", "w") as fh:
+        fh.write(">short\nA\n")
+    sys.exit(0)
 if mode == "zero_bins":
     with open(prefix + ".unbinned.fa", "w") as fh:
         fh.write(">unb\nTTTT\n")
@@ -101,7 +115,11 @@ if mode.startswith("unbinnable_"):
     if mode != "unbinnable_no_log":
         with open(prefix + ".log", "w") as fh:
             fh.write(msg + "\n")
-    open(prefix + ".tooshort", "w").close()
+    if mode == "unbinnable_tooshort":
+        with open(prefix + ".tooshort", "w") as fh:
+            fh.write(">short\nA\n")
+    else:
+        open(prefix + ".tooshort", "w").close()
     if mode == "unbinnable_partial_bin":
         with open(prefix + ".001.fasta", "w") as fh:
             fh.write(">partial\nACGT\n")
@@ -258,16 +276,17 @@ elif script == "Filter_tooshort.py":
 elif script == "create_metabinner_bins.py":
     membership, assembly, bins, prefix, min_len = args[:5]
     os.makedirs(bins, exist_ok=True)
+    zero_modes = ("no_bins", "no_bins_unbinned_only", "no_bins_no_artifacts")
     if mode == "empty_bin":
         with gzip.open(os.path.join(bins, prefix + ".001.fa.gz"), "wb") as fh:
             fh.write(b"")
-    elif mode not in ("no_bins", "no_bins_no_artifacts"):
+    elif mode not in zero_modes:
         with gzip.open(os.path.join(bins, prefix + ".001.fa.gz"), "wb") as fh:
             fh.write(b">c1\nACGTACGT\n")
-    if mode not in ("no_unbinned", "no_bins", "no_bins_no_artifacts"):
+    if mode == "no_bins_unbinned_only" or mode not in ("no_unbinned",) + zero_modes:
         with gzip.open(prefix + ".unbinned.fa.gz", "wb") as fh:
             fh.write(b">u1\nTTTT\n")
-    if mode != "no_bins_no_artifacts":
+    if mode != "no_bins_no_artifacts" and mode != "no_bins_unbinned_only":
         with gzip.open(prefix + ".tooShort.fa.gz", "wb") as fh:
             fh.write(b">s1\nA\n")
     if mode == "fail_after_output":

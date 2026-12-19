@@ -644,6 +644,49 @@ def test_mutations():
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    # MetaBAT2 2.17 must receive a FASTA file, not a directory (-i input_bins
+    # loops in kseq_read forever); mutate the invocation to a directory.
+    mut_mb2_dir, _ = _mutated(
+        "modules/04_binning.oxoflow", "metabat2_spades",
+        "-i assembly.fa", "-i .", "metabat2_spades")
+    for label, shell, expect_fail in [("fixed", fixed_metabat2, True), ("mutant", mut_mb2_dir, False)]:
+        tmp = tempfile.mkdtemp(prefix="oxo-mut-mb2dir-")
+        try:
+            root = _setup_metabat2(tmp)
+            p = run_shell(shell, root)
+            if expect_fail:
+                check(p.returncode == 0, f"fixed metabat2 direct-file failed: {p.stderr}")
+            else:
+                check(p.returncode != 0, "metabat2 directory-input mutation was not caught")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    # MetaBAT2 zero-bin contig accounting: dropping a contig must fail.
+    mut_mb2_acct, _ = _mutated(
+        "modules/04_binning.oxoflow", "metabat2_spades",
+        '[ "$n_accounted" -eq "$n_input" ] || {', "true || {",
+        "metabat2_spades")
+
+    def metabat2_acct_scenario(shell):
+        tmp = tempfile.mkdtemp(prefix="oxo-mut-mb2acct-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_timeout_and_bgzip(root / "stubs")
+            stubs.install_metabat2(root / "stubs")
+            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+                       ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n")
+            write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
+                          "contigName\tcontigLen\ttotalAvgDepth\nc1\t2400\t5\nc2\t2400\t5\n")
+            p = run_shell(shell, root, {"METABAT2_STUB_MODE": "zero_bins_drop"})
+            return p.returncode, p.stderr
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    rc, err = metabat2_acct_scenario(fixed_metabat2)
+    check(rc != 0, f"fixed metabat2 did not reject dropped contigs: rc={rc} {err}")
+    rc, err = metabat2_acct_scenario(mut_mb2_acct)
+    check(rc == 0, "metabat2 contig-accounting mutation was not caught")
+
     fixed_bw = shell_for(default_shells(), "bowtie2_align_spades")
     mut_bw, _ = _mutated("modules/03_binning_prep.oxoflow", "bowtie2_align_spades",
                          "set -euo pipefail", "set -eu", "bowtie2_align_spades")
@@ -744,6 +787,33 @@ def test_mutations():
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    # MaxBin2 documented abort with legitimate non-empty tooshort contigs:
+    # the artifact must be preserved, not truncated.
+    mut_mx_ts, _ = _mutated(
+        "modules/04_binning.oxoflow", "maxbin2_spades",
+        'if [ ! -e "$prefix.tooshort" ]; then : > "$prefix.tooshort"; fi',
+        ': > "$prefix.tooshort"', "maxbin2_spades")
+
+    def maxbin2_tooshort_scenario(shell):
+        tmp = tempfile.mkdtemp(prefix="oxo-mut-mxts-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_maxbin2(root / "stubs")
+            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+                       ">c1\nACGTACGT\n>c2\nACGTACGT\n")
+            write_file(root, "intermediates/binning/maxbin2_abund/SPAdes/SPAdes-S1-S1.abund", "c1\t5\n")
+            p = run_shell(shell, root, {"MAXBIN_STUB_MODE": "unbinnable_tooshort"})
+            ts = root / "results/GenomeBinning/MaxBin2/discarded/SPAdes-MaxBin2-S1.tooshort.gz"
+            preserved = ts.exists() and b">short" in read_gz(ts)
+            return p.returncode, preserved, p.stderr
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    rc, preserved, err = maxbin2_tooshort_scenario(fixed_mx)
+    check(rc == 0 and preserved, f"fixed maxbin2 did not preserve tooshort: rc={rc} preserved={preserved} {err}")
+    rc, preserved, err = maxbin2_tooshort_scenario(mut_mx_ts)
+    check(not (rc == 0 and preserved), "maxbin2 tooshort-preservation mutation was not caught")
+
     # SemiBin zero-bin log-evidence guard.
     fixed_sb = shell_for(default_shells(), "semibin_spades")
     mut_sb, _ = _mutated(
@@ -838,7 +908,7 @@ def test_mutations():
             write_file(root, "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.csv",
                        "contig_id,cluster_id\n")
             p = run_shell(shell, root)
-            marker = root / "results/GenomeBinning/CONCOCT/stats/SPAdes-CONCOCT-S1.zero_bins.txt"
+            marker = root / "results/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-S1.zero_bins.txt"
             return p.returncode, marker.exists(), p.stderr
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
