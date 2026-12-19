@@ -1863,10 +1863,15 @@ wd=$(pwd)
 rm -f "$wd/intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}.tsv.gz" \\
       "$wd/intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}.metabinner.log.gz"
 rm -f "$wd/intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}.zero_bins.txt"
+# MetaBinner 1.4.4 writes FragGeneScan/HMM/seed sidecars beside its -a file
+# and reuses them if present. Remove legacy sidecars from earlier runs; the
+# tool below gets a scratch symlink so every run regenerates them fresh.
+rm -f "$wd/{input[0]}".frag "$wd/{input[0]}".frag.* "$wd/{input[0]}".bacar_marker.*
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mb-run-spades-{sample}-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
 ln -sf "$wd/{input[0]}" filtered.fa
+[ -s filtered.fa ] || { echo "metabinner: missing/empty input assembly for SPAdes-MetaBinner-{sample}" 1>&2; exit 1; }
 ln -sf "$wd/{input[1]}" kmer.csv.gz
 ln -sf "$wd/{input[2]}" depth.txt.gz
 zcat kmer.csv.gz > kmer_profile.csv
@@ -1879,7 +1884,7 @@ prefix=SPAdes-MetaBinner-{sample}
 run_stdout="$prefix.stdout"
 run_stderr="$prefix.stderr"
 if bash "$metabinner_run" \\
-    -a "$wd/{input[0]}" \\
+    -a "$scratch/filtered.fa" \\
     -o "$scratch/$prefix" \\
     -d "$scratch/coverage_profile.tsv" \\
     -k "$scratch/kmer_profile.csv" \\
@@ -1953,10 +1958,15 @@ wd=$(pwd)
 rm -f "$wd/intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}.tsv.gz" \\
       "$wd/intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}.metabinner.log.gz"
 rm -f "$wd/intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}.zero_bins.txt"
+# MetaBinner 1.4.4 writes FragGeneScan/HMM/seed sidecars beside its -a file
+# and reuses them if present. Remove legacy sidecars from earlier runs; the
+# tool below gets a scratch symlink so every run regenerates them fresh.
+rm -f "$wd/{input[0]}".frag "$wd/{input[0]}".frag.* "$wd/{input[0]}".bacar_marker.*
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mb-run-megahit-{sample}-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
 ln -sf "$wd/{input[0]}" filtered.fa
+[ -s filtered.fa ] || { echo "metabinner: missing/empty input assembly for MEGAHIT-MetaBinner-{sample}" 1>&2; exit 1; }
 ln -sf "$wd/{input[1]}" kmer.csv.gz
 ln -sf "$wd/{input[2]}" depth.txt.gz
 zcat kmer.csv.gz > kmer_profile.csv
@@ -1969,7 +1979,7 @@ prefix=MEGAHIT-MetaBinner-{sample}
 run_stdout="$prefix.stdout"
 run_stderr="$prefix.stderr"
 if bash "$metabinner_run" \\
-    -a "$wd/{input[0]}" \\
+    -a "$scratch/filtered.fa" \\
     -o "$scratch/$prefix" \\
     -d "$scratch/coverage_profile.tsv" \\
     -k "$scratch/kmer_profile.csv" \\

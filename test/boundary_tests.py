@@ -600,49 +600,72 @@ def test_metabinner():
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    # run
-    for mode, label, expect_ok in [
-        ("success", "normal", True),
-        ("zero_bins", "zero-bins", True),
-        ("fail_after_output", "failure", False),
-        ("empty_no_finished", "empty-without-Binning-Finished", False),
-    ]:
-        shell = shell_for(shells, "metabinner_run_spades")
-        check("set -euo pipefail" in shell, "metabinner_run not strict")
-        tmp = tempfile.mkdtemp(prefix="oxo-mb-run-")
-        try:
-            root = make_workdir(tmp)
-            stubs.install_metabinner(root / "stubs")
-            write_file_gz(root, "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.1500.fa",
-                          ">c1\n" + "ACGT" * 600 + "\n")
-            write_file_gz(root, "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1_kmer_4_f1500.csv.gz",
-                          "contig,kmer4\nc1,ACGT\n")
-            write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
-                          "contigName\tcontigLen\ttotalAvgDepth\nc1\t5000\t5\n")
-            p = run_shell(shell, root, {"METABINNER_RUN_STUB_MODE": mode})
-            tsv = root / "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.tsv.gz"
-            log = root / "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.metabinner.log.gz"
-            marker = root / "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.zero_bins.txt"
-            if expect_ok:
-                check(p.returncode == 0, f"metabinner_run {label} failed: {p.stderr}")
-                check(log.exists() and gz_nonempty(log), f"metabinner_run {label} log missing")
-                if mode == "zero_bins":
-                    check(tsv.exists() and read_gz(tsv) == b"",
-                          "metabinner_run zero-bin tsv should be explicitly empty gzip")
-                    check(marker.exists() and "0 bins" in marker.read_text(),
-                          "metabinner_run zero-bin marker missing")
+    # run: both assemblers use a scratch filtered.fa symlink, clean legacy
+    # MetaBinner sidecars beside the declared input, and never reuse them.
+    for rule, asm in [("metabinner_run_spades", "SPAdes"),
+                      ("metabinner_run_megahit", "MEGAHIT")]:
+        for mode, label, expect_ok in [
+            ("success", "normal", True),
+            ("zero_bins", "zero-bins", True),
+            ("fail_after_output", "failure", False),
+            ("empty_no_finished", "empty-without-Binning-Finished", False),
+        ]:
+            shell = shell_for(shells, rule)
+            check("set -euo pipefail" in shell, f"{rule} not strict")
+            tmp = tempfile.mkdtemp(prefix=f"oxo-mb-run-{asm}-")
+            try:
+                root = make_workdir(tmp)
+                stubs.install_metabinner(root / "stubs")
+                input_fa = f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1.1500.fa"
+                kmer_gz = f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1_kmer_4_f1500.csv.gz"
+                depth_gz = f"intermediates/binning/depths/{asm}-S1-depth.txt.gz"
+                write_file_gz(root, input_fa, ">c1\n" + "ACGT" * 600 + "\n")
+                write_file_gz(root, kmer_gz, "contig,kmer4\nc1,ACGT\n")
+                write_file_gz(root, depth_gz, "contigName\tcontigLen\ttotalAvgDepth\nc1\t5000\t5\n")
+                stale_sidecars = [
+                    input_fa + ".frag.faa", input_fa + ".frag.out",
+                    input_fa + ".bacar_marker.hmmout",
+                    input_fa + ".bacar_marker.3quarter_lencutoff_1001.seed",
+                ]
+                for sc in stale_sidecars:
+                    write_file(root, sc, "stale\n")
+                p = run_shell(shell, root, {"METABINNER_RUN_STUB_MODE": mode})
+                tsv = root / f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1.tsv.gz"
+                log = root / f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1.metabinner.log.gz"
+                marker = root / f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1.zero_bins.txt"
+                for sc in stale_sidecars:
+                    check(not (root / sc).exists(), f"{rule} left legacy sidecar {sc}")
+                if expect_ok:
+                    check(p.returncode == 0, f"{rule} {label} failed: {p.stderr}")
+                    check(log.exists() and gz_nonempty(log), f"{rule} {label} log missing")
+                    if mode == "zero_bins":
+                        check(tsv.exists() and read_gz(tsv) == b"",
+                              f"{rule} zero-bin tsv should be explicitly empty gzip")
+                        check(marker.exists() and "0 bins" in marker.read_text(),
+                              f"{rule} zero-bin marker missing")
+                    else:
+                        check(gz_nonempty(tsv), f"{rule} tsv missing")
+                    args_txt = (root / "stub_args.txt").read_text()
+                    check("-s large" in args_txt, f"{rule} scale arg missing")
+                    run_lines = [ln for ln in args_txt.splitlines()
+                                 if ln.startswith("run_metabinner.sh ")]
+                    check(len(run_lines) == 1, f"{rule} expected one run_metabinner.sh call: {run_lines}")
+                    toks = run_lines[0].split()
+                    check("-a" in toks, f"{rule} run line lacks -a: {run_lines[0]}")
+                    a_val = toks[toks.index("-a") + 1]
+                    check(a_val.endswith("/filtered.fa") and str(root / "tmp") in a_val
+                          and input_fa not in a_val,
+                          f"{rule} did not pass scratch filtered.fa to MetaBinner: {a_val}")
                 else:
-                    check(gz_nonempty(tsv), "metabinner_run tsv missing")
-                check("-s large" in (root / "stub_args.txt").read_text(), "metabinner scale arg missing")
-            else:
-                check(p.returncode != 0, f"metabinner_run {label} masked")
-                for outname in ("SPAdes-MetaBinner-S1.tsv.gz", "SPAdes-MetaBinner-S1.metabinner.log.gz"):
-                    check(not (root / "intermediates/binning/metabinner/S1" / outname).exists(),
-                          "metabinner_run failure left output " + outname)
-                check(not marker.exists(), "metabinner_run failure left zero marker")
-            assert_clean_tmp(root)
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
+                    check(p.returncode != 0, f"{rule} {label} masked")
+                    for outname in (f"{asm}-MetaBinner-S1.tsv.gz",
+                                    f"{asm}-MetaBinner-S1.metabinner.log.gz"):
+                        check(not (root / "intermediates/binning/metabinner/S1" / outname).exists(),
+                              f"{rule} failure left output " + outname)
+                    check(not marker.exists(), f"{rule} failure left zero marker")
+                assert_clean_tmp(root)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
 
     # bins: normal, zero-unbinned, verified zero-bin, failure/no-artifacts,
     # dropped/duplicated contigs, empty bin

@@ -782,6 +782,59 @@ def test_mutations():
         rc, err = mb_order_scenario(mut_sort)
         check(rc != 0, f"{rule} global-sort mutation was not caught")
 
+    # MetaBinner run rules must pass a scratch filtered.fa path (so fresh
+    # FragGeneScan/HMM/seed sidecars are generated) and clear legacy sidecars
+    # beside the declared input to avoid stale-fixture reuse.
+    for rule, asm in [("metabinner_run_spades", "SPAdes"),
+                      ("metabinner_run_megahit", "MEGAHIT")]:
+        fixed_rule = shell_for(default_shells(), rule)
+        mut_path, _ = _mutated(
+            "modules/04_binning.oxoflow", rule,
+            '-a "$scratch/filtered.fa"', '-a "$wd/{input[0]}"', rule)
+        mut_clean, _ = _mutated(
+            "modules/04_binning.oxoflow", rule,
+            'rm -f "$wd/{input[0]}".frag "$wd/{input[0]}".frag.* "$wd/{input[0]}".bacar_marker.*',
+            '# MUTATED no legacy sidecar cleanup', rule)
+
+        def mb_run_scratch_scenario(shell, asm=asm):
+            tmp = tempfile.mkdtemp(prefix="oxo-mut-mbrun-")
+            try:
+                root = make_workdir(tmp)
+                stubs.install_metabinner(root / "stubs")
+                input_fa = f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1.1500.fa"
+                write_file_gz(root, input_fa, ">c1\n" + "ACGT" * 600 + "\n")
+                write_file_gz(root, f"intermediates/binning/metabinner/S1/{asm}-MetaBinner-S1_kmer_4_f1500.csv.gz",
+                              "contig,kmer4\nc1,ACGT\n")
+                write_file_gz(root, f"intermediates/binning/depths/{asm}-S1-depth.txt.gz",
+                              "contigName\tcontigLen\ttotalAvgDepth\nc1\t5000\t5\n")
+                write_file(root, input_fa + ".frag.faa", "stale\n")
+                write_file(root, input_fa + ".bacar_marker.hmmout", "stale\n")
+                p = run_shell(shell, root)
+                if p.returncode != 0:
+                    return False, False, p.stderr
+                args_txt = (root / "stub_args.txt").read_text()
+                lines = [ln for ln in args_txt.splitlines()
+                         if ln.startswith("run_metabinner.sh ")]
+                if len(lines) != 1:
+                    return False, False, args_txt
+                toks = lines[0].split()
+                a_val = toks[toks.index("-a") + 1] if "-a" in toks else ""
+                scratch_ok = (a_val.endswith("/filtered.fa")
+                              and str(root / "tmp") in a_val and input_fa not in a_val)
+                cleanup_ok = not (root / (input_fa + ".frag.faa")).exists() and not (
+                    root / (input_fa + ".bacar_marker.hmmout")).exists()
+                return scratch_ok, cleanup_ok, p.stderr
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+
+        scratch_ok, cleanup_ok, err = mb_run_scratch_scenario(fixed_rule)
+        check(scratch_ok and cleanup_ok,
+              f"fixed {rule} scratch/sidecar scenario failed: scratch={scratch_ok} cleanup={cleanup_ok} {err}")
+        scratch_ok, cleanup_ok, err = mb_run_scratch_scenario(mut_path)
+        check(not scratch_ok, f"{rule} source-path mutation was not caught")
+        scratch_ok, cleanup_ok, err = mb_run_scratch_scenario(mut_clean)
+        check(not cleanup_ok, f"{rule} legacy-sidecar cleanup mutation was not caught")
+
     fixed_bw = shell_for(default_shells(), "bowtie2_align_spades")
     mut_bw, _ = _mutated("modules/03_binning_prep.oxoflow", "bowtie2_align_spades",
                          "set -euo pipefail", "set -eu", "bowtie2_align_spades")
