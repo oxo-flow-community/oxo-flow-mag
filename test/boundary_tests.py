@@ -89,6 +89,12 @@ def test_metabat2_spades():
         args = [ln for ln in (root / "stub_args.txt").read_text().splitlines()
                 if ln.startswith("metabat2 ")]
         check(args and " -i assembly.fa " in args[0], f"metabat2 did not pass direct FASTA file: {args}")
+        bgzip_args = [ln for ln in (root / "stub_args.txt").read_text().splitlines()
+                      if ln.startswith("bgzip ")]
+        check(bgzip_args and not any("assembly.fa" in ln for ln in bgzip_args),
+              f"metabat2 compressed its input assembly symlink: {bgzip_args}")
+        check(any("SPAdes-MetaBAT2-S1.1.fa" in ln for ln in bgzip_args),
+              f"metabat2 did not bgzip its bin output: {bgzip_args}")
         check(gz_nonempty(root / "intermediates/binning/metabat2/S1/SPAdes-MetaBAT2-S1.unbinned.fa.gz"),
               "metabat2 unbinned output missing/empty")
         check(gz_nonempty(root / "results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-S1.1.fa.gz"),
@@ -219,6 +225,28 @@ def test_metabat2_spades():
         check(p.returncode != 0, "metabat2 duplicate-name zero-bin result was accepted")
         check(not (root / "results/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-S1.zero_bins.txt").exists(),
               "metabat2 duplicate-name result published zero marker")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # Interleaved lexicographic names across output files: per-file sorted
+    # lists (unbinned NODE_15,NODE_9 then tooShort NODE_3) must be globally
+    # sorted before comparison with input (NODE_15,NODE_3,NODE_9).
+    tmp = tempfile.mkdtemp(prefix="oxo-metabat2-order-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_timeout_and_bgzip(root / "stubs")
+        stubs.install_metabat2(root / "stubs")
+        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+                   ">NODE_9\n" + "ACGT" * 600 + "\n>NODE_3\n" + "ACGT" * 600
+                   + "\n>NODE_15\n" + "ACGT" * 600 + "\n")
+        write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
+                      "contigName\tcontigLen\ttotalAvgDepth\nNODE_9\t2400\t5\nNODE_3\t2400\t5\nNODE_15\t2400\t5\n")
+        p = run_shell(shell, root, {"METABAT2_STUB_MODE": "zero_bins_interleaved"})
+        check(p.returncode == 0, f"metabat2 interleaved-name zero-bin failed: {p.stderr}")
+        marker = root / "results/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-S1.zero_bins.txt"
+        check(marker.exists() and "0 bins" in marker.read_text(),
+              "metabat2 interleaved-name zero-bin marker missing")
         assert_clean_tmp(root)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -622,6 +650,7 @@ def test_metabinner():
     accounting_modes = ("no_bins_drop", "no_bins_duplicate")
     for mode, expect_ok, label in [
         ("success", True, "normal"),
+        ("success_interleaved", True, "interleaved-name-order"),
         ("no_unbinned", True, "zero-unbinned"),
         ("no_bins", True, "zero-bins-tooshort-only"),
         ("no_bins_unbinned_only", True, "zero-bins-unbinned-only"),
@@ -637,10 +666,17 @@ def test_metabinner():
         try:
             root = make_workdir(tmp)
             stubs.install_metabinner(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
-                       ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n")
+            if mode == "success_interleaved":
+                assembly = (">NODE_9\n" + "ACGT" * 600 + "\n>NODE_3\n" + "ACGT" * 600
+                            + "\n>NODE_15\n" + "ACGT" * 600 + "\n")
+                membership = "NODE_9\tb1\nNODE_3\tb2\nNODE_15\tb3\n"
+            else:
+                assembly = ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n"
+                membership = ("" if mode in zero_bin_modes + accounting_modes
+                              else "c1\tb1\nc2\tb2\n")
+            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", assembly)
             write_file_gz(root, "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.tsv.gz",
-                          "" if mode in zero_bin_modes + accounting_modes else "c1\tb1\nc2\tb2\n")
+                          membership)
             p = run_shell(shell, root, {"METABINNER_STUB_MODE": mode})
             bins_dir = root / "results/GenomeBinning/MetaBinner/bins"
             marker = root / "results/GenomeBinning/MetaBinner/discarded/SPAdes-MetaBinner-S1.zero_bins.txt"
@@ -1128,20 +1164,30 @@ def test_extra_04_rules():
 def test_megahit_binning_guards():
     shells = default_shells()
     # MetaBAT2 MEGAHIT: name-set accounting accepts all-accounted zero bins
-    # and rejects a same-count duplicate replacing a missing contig.
+    # and rejects same-count duplicate or interleaved-name ordering bugs.
     shell = shell_for(shells, "metabat2_megahit")
-    for mode, expect_ok in [("zero_bins", True), ("zero_bins_duplicate", False)]:
+    for mode, expect_ok in [("zero_bins", True), ("zero_bins_interleaved", True),
+                            ("zero_bins_duplicate", False)]:
         tmp = tempfile.mkdtemp(prefix="oxo-megahit-mb2-")
         try:
             root = make_workdir(tmp)
             stubs.install_timeout_and_bgzip(root / "stubs")
             stubs.install_metabat2(root / "stubs")
-            write_file(root, "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa",
-                       ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n")
-            write_file_gz(root, "intermediates/binning/depths/MEGAHIT-S1-depth.txt.gz",
-                          "contigName\tcontigLen\ttotalAvgDepth\nc1\t2400\t5\nc2\t2400\t5\n")
+            if mode == "zero_bins_interleaved":
+                assembly = (">NODE_9\n" + "ACGT" * 600 + "\n>NODE_3\n" + "ACGT" * 600
+                            + "\n>NODE_15\n" + "ACGT" * 600 + "\n")
+                depth = "contigName\tcontigLen\ttotalAvgDepth\nNODE_9\t2400\t5\nNODE_3\t2400\t5\nNODE_15\t2400\t5\n"
+            else:
+                assembly = ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n"
+                depth = "contigName\tcontigLen\ttotalAvgDepth\nc1\t2400\t5\nc2\t2400\t5\n"
+            write_file(root, "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa", assembly)
+            write_file_gz(root, "intermediates/binning/depths/MEGAHIT-S1-depth.txt.gz", depth)
             p = run_shell(shell, root, {"METABAT2_STUB_MODE": mode})
             marker = root / "results/GenomeBinning/MetaBAT2/discarded/MEGAHIT-MetaBAT2-S1.zero_bins.txt"
+            bgzip_args = [ln for ln in (root / "stub_args.txt").read_text().splitlines()
+                          if ln.startswith("bgzip ")]
+            check(not any("assembly.fa" in ln for ln in bgzip_args),
+                  f"metabat2_megahit compressed input assembly: {bgzip_args}")
             if expect_ok:
                 check(p.returncode == 0, f"metabat2_megahit {mode} failed: {p.stderr}")
                 check(marker.exists() and "0 bins" in marker.read_text(),
@@ -1153,17 +1199,25 @@ def test_megahit_binning_guards():
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    # MetaBinner bins MEGAHIT: full name accounting on success and duplicate.
+    # MetaBinner bins MEGAHIT: full name accounting on success, interleaved
+    # cross-file order, and duplicate names.
     shell = shell_for(shells, "metabinner_bins_megahit")
-    for mode, expect_ok in [("success", True), ("no_bins_duplicate", False)]:
+    for mode, expect_ok in [("success", True), ("success_interleaved", True),
+                            ("no_bins_duplicate", False)]:
         tmp = tempfile.mkdtemp(prefix="oxo-megahit-mb-")
         try:
             root = make_workdir(tmp)
             stubs.install_metabinner(root / "stubs")
-            write_file(root, "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa",
-                       ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n")
+            if mode == "success_interleaved":
+                assembly = (">NODE_9\n" + "ACGT" * 600 + "\n>NODE_3\n" + "ACGT" * 600
+                            + "\n>NODE_15\n" + "ACGT" * 600 + "\n")
+                membership = "NODE_9\tb1\nNODE_3\tb2\nNODE_15\tb3\n"
+            else:
+                assembly = ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n"
+                membership = "c1\tb1\nc2\tb2\n" if mode == "success" else ""
+            write_file(root, "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa", assembly)
             write_file_gz(root, "intermediates/binning/metabinner/S1/MEGAHIT-MetaBinner-S1.tsv.gz",
-                          "c1\tb1\nc2\tb2\n" if mode == "success" else "")
+                          membership)
             p = run_shell(shell, root, {"METABINNER_STUB_MODE": mode})
             bins_dir = root / "results/GenomeBinning/MetaBinner/bins"
             marker = root / "results/GenomeBinning/MetaBinner/discarded/MEGAHIT-MetaBinner-S1.zero_bins.txt"

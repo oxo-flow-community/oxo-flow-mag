@@ -21,6 +21,8 @@ sys.exit(p.returncode)
     write_stub(bindir, "bgzip", r"""
 import gzip, os, sys
 args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("bgzip " + " ".join(args) + "\n")
 files = [a for a in args if not a.startswith("-") and not a.isdigit()]
 for path in files:
     data = open(path, "rb").read()
@@ -74,6 +76,12 @@ if mode == "zero_bins_tooshort":
 if mode == "zero_bins":
     write_fa(prefix + ".unbinned.fa", ids)
     open(prefix + ".tooShort.fa", "w").close()
+    sys.exit(0)
+if mode == "zero_bins_interleaved":
+    # Deliberately split IDs across files so per-file sorted concatenation
+    # is not globally sorted; input order is [NODE_9, NODE_3, NODE_15].
+    write_fa(prefix + ".unbinned.fa", [ids[i] for i in (0, 2) if i < len(ids)])
+    write_fa(prefix + ".tooShort.fa", ids[1:2])
     sys.exit(0)
 if mode == "zero_bins_empty":
     open(prefix + ".unbinned.fa", "w").close()
@@ -305,6 +313,15 @@ elif script == "create_metabinner_bins.py":
             write_gz(prefix + ".unbinned.fa.gz", ids[1:])
     elif mode == "no_unbinned":
         write_gz(os.path.join(bins, prefix + ".001.fa.gz"), ids)
+    elif mode == "success_interleaved":
+        # Input IDs [NODE_9, NODE_3, NODE_15]: put one in each of
+        # bin/tooShort/unbinned so per-file sorted concatenation is not
+        # globally sorted and the rule's global LC_ALL=C sort is required.
+        write_gz(os.path.join(bins, prefix + ".001.fa.gz"), ids[:1])
+        if len(ids) > 1:
+            write_gz(prefix + ".tooShort.fa.gz", ids[1:2])
+        if len(ids) > 2:
+            write_gz(prefix + ".unbinned.fa.gz", ids[2:3])
     elif mode == "no_bins":
         write_gz(prefix + ".tooShort.fa.gz", ids)
     elif mode == "no_bins_unbinned_only":

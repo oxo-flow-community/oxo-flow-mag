@@ -311,12 +311,13 @@ if [ "$n_bins" -eq 0 ]; then
         contig_ids "$prefix.tooShort.fa"
         if [ -f "$prefix.lowDepth.fa" ]; then contig_ids "$prefix.lowDepth.fa"; fi
     } > accounted_ids.txt
+    LC_ALL=C sort -o accounted_ids.txt accounted_ids.txt
     if ! cmp -s input_ids.txt accounted_ids.txt; then
         echo "metabat2: zero-bin outputs do not account for input contig names for SPAdes-MetaBAT2-{sample} (input $(wc -l < input_ids.txt), accounted $(wc -l < accounted_ids.txt))" 1>&2
         exit 1
     fi
 fi
-for f in *.fa; do
+for f in "$prefix".*.fa; do
     if [ -e "$f" ]; then bgzip -@ {threads} "$f"; fi
 done
 mkdir -p "$wd/intermediates/binning/metabat2/{sample}" \\
@@ -452,12 +453,13 @@ if [ "$n_bins" -eq 0 ]; then
         contig_ids "$prefix.tooShort.fa"
         if [ -f "$prefix.lowDepth.fa" ]; then contig_ids "$prefix.lowDepth.fa"; fi
     } > accounted_ids.txt
+    LC_ALL=C sort -o accounted_ids.txt accounted_ids.txt
     if ! cmp -s input_ids.txt accounted_ids.txt; then
         echo "metabat2: zero-bin outputs do not account for input contig names for MEGAHIT-MetaBAT2-{sample} (input $(wc -l < input_ids.txt), accounted $(wc -l < accounted_ids.txt))" 1>&2
         exit 1
     fi
 fi
-for f in *.fa; do
+for f in "$prefix".*.fa; do
     if [ -e "$f" ]; then bgzip -@ {threads} "$f"; fi
 done
 mkdir -p "$wd/intermediates/binning/metabat2/{sample}" \\
@@ -2099,14 +2101,14 @@ fi
 zero_bins=0
 if [ "$n_bins" -eq 0 ]; then
     zero_bins=1
-    echo "metabinner: verified zero-bin outcome for SPAdes-MetaBinner-{sample} (helper exited 0; all input contigs accounted for in unbinned/tooShort)" 1>&2
+    echo "metabinner: verified zero-bin outcome for SPAdes-MetaBinner-{sample} (helper exited 0; all input contigs accounted for in tooShort/lowDepth/unbinned archives)" 1>&2
 fi
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded" \\
          "$wd/intermediates/binning/metabinner/{sample}"
 if [ "$zero_bins" -eq 1 ]; then
-    printf '%s\\n' "MetaBinner: 0 bins (verified helper exit-0 zero-bin outcome; contigs are in unbinned/tooShort archives; declared bins directory intentionally empty)" > "$prefix.zero_bins.txt"
+    printf '%s\\n' "MetaBinner: 0 bins (verified helper exit-0 zero-bin outcome; contigs are in tooShort/lowDepth/unbinned archives; declared bins directory intentionally empty)" > "$prefix.zero_bins.txt"
 fi
 # upstream METABINNER_BINS publishes tooShort/lowDepth to MetaBinner/discarded
 for f in "$prefix".tooShort.fa.gz "$prefix".lowDepth.fa.gz; do
@@ -2226,14 +2228,14 @@ fi
 zero_bins=0
 if [ "$n_bins" -eq 0 ]; then
     zero_bins=1
-    echo "metabinner: verified zero-bin outcome for MEGAHIT-MetaBinner-{sample} (helper exited 0; all input contigs accounted for in unbinned/tooShort)" 1>&2
+    echo "metabinner: verified zero-bin outcome for MEGAHIT-MetaBinner-{sample} (helper exited 0; all input contigs accounted for in tooShort/lowDepth/unbinned archives)" 1>&2
 fi
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned" \\
          "$wd/{config.out_dir}/GenomeBinning/MetaBinner/discarded" \\
          "$wd/intermediates/binning/metabinner/{sample}"
 if [ "$zero_bins" -eq 1 ]; then
-    printf '%s\\n' "MetaBinner: 0 bins (verified helper exit-0 zero-bin outcome; contigs are in unbinned/tooShort archives; declared bins directory intentionally empty)" > "$prefix.zero_bins.txt"
+    printf '%s\\n' "MetaBinner: 0 bins (verified helper exit-0 zero-bin outcome; contigs are in tooShort/lowDepth/unbinned archives; declared bins directory intentionally empty)" > "$prefix.zero_bins.txt"
 fi
 # upstream METABINNER_BINS publishes tooShort/lowDepth to MetaBinner/discarded
 for f in "$prefix".tooShort.fa.gz "$prefix".lowDepth.fa.gz; do

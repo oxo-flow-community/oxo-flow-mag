@@ -715,6 +715,73 @@ def test_mutations():
     rc, marker, err = metabinner_acct_scenario(mut_mb_acct)
     check(rc == 0 and marker, "metabinner name-set accounting mutation was not caught")
 
+    # Global sort is required before cmp for both MetaBAT2 rules: per-file
+    # sorted lists can interleave lexicographically across output files.
+    for rule, asm_rel, depth_rel in [
+        ("metabat2_spades", "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+         "intermediates/binning/depths/SPAdes-S1-depth.txt.gz"),
+        ("metabat2_megahit", "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa",
+         "intermediates/binning/depths/MEGAHIT-S1-depth.txt.gz"),
+    ]:
+        fixed_rule = shell_for(default_shells(), rule)
+        mut_sort, _ = _mutated(
+            "modules/04_binning.oxoflow", rule,
+            "LC_ALL=C sort -o accounted_ids.txt accounted_ids.txt",
+            "# MUTATED no global sort", rule)
+
+        def mb2_order_scenario(shell, asm_rel=asm_rel, depth_rel=depth_rel):
+            tmp = tempfile.mkdtemp(prefix="oxo-mut-mb2sort-")
+            try:
+                root = make_workdir(tmp)
+                stubs.install_timeout_and_bgzip(root / "stubs")
+                stubs.install_metabat2(root / "stubs")
+                write_file(root, asm_rel,
+                           ">NODE_9\n" + "ACGT" * 600 + "\n>NODE_3\n" + "ACGT" * 600
+                           + "\n>NODE_15\n" + "ACGT" * 600 + "\n")
+                write_file_gz(root, depth_rel,
+                              "contigName\tcontigLen\ttotalAvgDepth\nNODE_9\t2400\t5\nNODE_3\t2400\t5\nNODE_15\t2400\t5\n")
+                p = run_shell(shell, root, {"METABAT2_STUB_MODE": "zero_bins_interleaved"})
+                return p.returncode, p.stderr
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+
+        rc, err = mb2_order_scenario(fixed_rule)
+        check(rc == 0, f"fixed {rule} interleaved-name order failed: rc={rc} {err}")
+        rc, err = mb2_order_scenario(mut_sort)
+        check(rc != 0, f"{rule} global-sort mutation was not caught")
+
+    # Global sort is required before cmp for both MetaBinner bins rules.
+    for rule, asm_rel, tsv_rel in [
+        ("metabinner_bins_spades", "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+         "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.tsv.gz"),
+        ("metabinner_bins_megahit", "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa",
+         "intermediates/binning/metabinner/S1/MEGAHIT-MetaBinner-S1.tsv.gz"),
+    ]:
+        fixed_rule = shell_for(default_shells(), rule)
+        mut_sort, _ = _mutated(
+            "modules/04_binning.oxoflow", rule,
+            "LC_ALL=C sort -o accounted_ids.txt accounted_ids.txt",
+            "# MUTATED no global sort", rule)
+
+        def mb_order_scenario(shell, asm_rel=asm_rel, tsv_rel=tsv_rel):
+            tmp = tempfile.mkdtemp(prefix="oxo-mut-mbsort-")
+            try:
+                root = make_workdir(tmp)
+                stubs.install_metabinner(root / "stubs")
+                write_file(root, asm_rel,
+                           ">NODE_9\n" + "ACGT" * 600 + "\n>NODE_3\n" + "ACGT" * 600
+                           + "\n>NODE_15\n" + "ACGT" * 600 + "\n")
+                write_file_gz(root, tsv_rel, "NODE_9\tb1\nNODE_3\tb2\nNODE_15\tb3\n")
+                p = run_shell(shell, root, {"METABINNER_STUB_MODE": "success_interleaved"})
+                return p.returncode, p.stderr
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+
+        rc, err = mb_order_scenario(fixed_rule)
+        check(rc == 0, f"fixed {rule} interleaved-name order failed: rc={rc} {err}")
+        rc, err = mb_order_scenario(mut_sort)
+        check(rc != 0, f"{rule} global-sort mutation was not caught")
+
     fixed_bw = shell_for(default_shells(), "bowtie2_align_spades")
     mut_bw, _ = _mutated("modules/03_binning_prep.oxoflow", "bowtie2_align_spades",
                          "set -euo pipefail", "set -eu", "bowtie2_align_spades")
