@@ -79,50 +79,71 @@ input = [
 ]
 output = [
     "intermediates/binning/alignments/SPAdes",
-    # the full row this instance writes (own + cross-sample bams):
-    # declared so re-runs propagate to the depth/binning consumers —
-    # dir-only outputs left stale cross-bams behind a fresh assembly
-    # (live: the depth matrix had zero columns and MetaBAT2 spun).
-    # The cohort names are hard-coded like the rest of the port's
-    # per-assembler/per-sample expansion (config.cohort_samples).
+    # The full row this instance writes (own + cross-sample bams). The
+    # default paired-end mode validates cohort_samples == 'S1 S2' via
+    # cohort_samples_guard; other cohort shapes use reads_sheet mode.
     "intermediates/binning/alignments/SPAdes/SPAdes-{sample}-S1.bam",
     "intermediates/binning/alignments/SPAdes/SPAdes-{sample}-S2.bam",
     "{config.out_dir}/Assembly/SPAdes/QC/{sample}/SPAdes-{sample}.bowtie2.log",
 ]
-depends_on = ["bowtie2_build_spades"]
+depends_on = ["bowtie2_build_spades", "cohort_samples_guard"]
 description = "Align all cohort reads against the SPAdes assembly (upstream BOWTIE2_ASSEMBLY_ALIGN, group mode)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/alignments/SPAdes {config.out_dir}/Assembly/SPAdes/QC/{sample}
-mkdir -p .tmp/align_spades_{sample} && cd .tmp/align_spades_{sample}
-# find the index base like the upstream module (works on symlinked dirs via find -L)
+# Clear rule-scoped stale outputs before running; publishing happens only
+# after every cohort alignment succeeded and validated, so a failed loop
+# iteration cannot leave stale or partial outputs behind.
+for f in "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-"*.bam \\
+         "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-"*.bam.bai; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+for f in "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}"/SPAdes-{sample}*.bowtie2.log; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-align-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/intermediates/binning/assembly_index/SPAdes" index
-# the index dir is shared by both samples' builds — scope the find to
-# THIS instance's assembly or -x gets "S2 S1" as one prefix (live:
-# bowtie2 died, the empty pipeline still passed the dir-only output)
-INDEX=$(find -L ./ -name "SPAdes-{sample}*.rev.1.bt2l" -o -name "SPAdes-{sample}*.rev.1.bt2" | sed 's/.rev.1.bt2l//' | sed 's/.rev.1.bt2//')
-[ -z "$INDEX" ] && echo "Bowtie2 index files not found" 1>&2 && exit 1
+# Scope the index lookup to this instance's assembly; the shared index
+# directory holds every sample's index files.
+INDEX=$(find -L ./ \\
+    \\( -name "SPAdes-{sample}*.rev.1.bt2l" -o -name "SPAdes-{sample}*.rev.1.bt2" \\) \\
+    | sed -e 's/\\.rev\\.1\\.bt2l$//' -e 's/\\.rev\\.1\\.bt2$//')
+if [ -z "$INDEX" ]; then
+    echo "Bowtie2 index files not found for SPAdes-{sample}" 1>&2
+    exit 1
+fi
 for r in {config.cohort_samples}; do
     name="SPAdes-{sample}-$r"
+    r1="$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_1.unmapped.fastq.gz"
+    r2="$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_2.unmapped.fastq.gz"
+    [ -s "$r1" ] || { echo "bowtie2: missing reads $r1" 1>&2; exit 1; }
+    [ -s "$r2" ] || { echo "bowtie2: missing reads $r2" 1>&2; exit 1; }
     bowtie2 -p {threads} \\
-            -x "$INDEX" \\
-            -1 "$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_1.unmapped.fastq.gz" \\
-            -2 "$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_2.unmapped.fastq.gz" \\
-            2> ${name}.bowtie2.log | \\
+        -x "$INDEX" \\
+        -1 "$r1" \\
+        -2 "$r2" \\
+        2> "${name}.bowtie2.log" | \\
         samtools view -@ {threads} -bS | \\
-        samtools sort -@ {threads} -o ${name}.bam
-    samtools index ${name}.bam
+        samtools sort -@ {threads} -o "${name}.bam"
+    [ -s "${name}.bam" ] || { echo "bowtie2: missing/empty BAM ${name}.bam" 1>&2; exit 1; }
+    samtools quickcheck "${name}.bam"
+    samtools index "${name}.bam"
+    [ -s "${name}.bam.bai" ] || { echo "bowtie2: missing BAM index for ${name}" 1>&2; exit 1; }
+done
+mkdir -p "$wd/intermediates/binning/alignments/SPAdes" "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}"
+for r in {config.cohort_samples}; do
+    name="SPAdes-{sample}-$r"
+    mv "${name}.bam" "${name}.bam.bai" "$wd/intermediates/binning/alignments/SPAdes/"
     # own-alignment log is renamed (upstream: if name == {asm}-{id}-{id})
     if [ "$r" = "{sample}" ]; then
-        mv ${name}.bowtie2.log "SPAdes-{sample}.bowtie2.log"
+        mv "${name}.bowtie2.log" "SPAdes-{sample}.bowtie2.log"
         mv "SPAdes-{sample}.bowtie2.log" "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}/"
     else
-        mv ${name}.bowtie2.log "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}/"
+        mv "${name}.bowtie2.log" "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}/"
     fi
-    mv ${name}.bam ${name}.bam.bai "$wd/intermediates/binning/alignments/SPAdes/"
 done
-cd "$wd"
-rm -rf .tmp/align_spades_{sample}
 """
 
 [rules.resources]
@@ -148,49 +169,71 @@ input = [
 ]
 output = [
     "intermediates/binning/alignments/MEGAHIT",
-    # the full row this instance writes (own + cross-sample bams):
-    # declared so re-runs propagate to the depth/binning consumers —
-    # dir-only outputs left stale cross-bams behind a fresh assembly
-    # (live: the depth matrix had zero columns and MetaBAT2 spun).
-    # The cohort names are hard-coded like the rest of the port's
-    # per-assembler/per-sample expansion (config.cohort_samples).
+    # The full row this instance writes (own + cross-sample bams). The
+    # default paired-end mode validates cohort_samples == 'S1 S2' via
+    # cohort_samples_guard; other cohort shapes use reads_sheet mode.
     "intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-S1.bam",
     "intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-S2.bam",
     "{config.out_dir}/Assembly/MEGAHIT/QC/{sample}/MEGAHIT-{sample}.bowtie2.log",
 ]
-depends_on = ["bowtie2_build_megahit"]
+depends_on = ["bowtie2_build_megahit", "cohort_samples_guard"]
 description = "Align all cohort reads against the MEGAHIT assembly (upstream BOWTIE2_ASSEMBLY_ALIGN, group mode)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/alignments/MEGAHIT {config.out_dir}/Assembly/MEGAHIT/QC/{sample}
-mkdir -p .tmp/align_megahit_{sample} && cd .tmp/align_megahit_{sample}
+# Clear rule-scoped stale outputs before running; publishing happens only
+# after every cohort alignment succeeded and validated, so a failed loop
+# iteration cannot leave stale or partial outputs behind.
+for f in "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-"*.bam \\
+         "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-"*.bam.bai; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+for f in "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}"/MEGAHIT-{sample}*.bowtie2.log; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-align-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/intermediates/binning/assembly_index/MEGAHIT" index
-# the index dir is shared by both samples' builds — scope the find to
-# THIS instance's assembly or -x gets "S2 S1" as one prefix (live:
-# bowtie2 died, the empty pipeline still passed the dir-only output)
-INDEX=$(find -L ./ -name "MEGAHIT-{sample}*.rev.1.bt2l" -o -name "MEGAHIT-{sample}*.rev.1.bt2" | sed 's/.rev.1.bt2l//' | sed 's/.rev.1.bt2//')
-[ -z "$INDEX" ] && echo "Bowtie2 index files not found" 1>&2 && exit 1
+# Scope the index lookup to this instance's assembly; the shared index
+# directory holds every sample's index files.
+INDEX=$(find -L ./ \\
+    \\( -name "MEGAHIT-{sample}*.rev.1.bt2l" -o -name "MEGAHIT-{sample}*.rev.1.bt2" \\) \\
+    | sed -e 's/\\.rev\\.1\\.bt2l$//' -e 's/\\.rev\\.1\\.bt2$//')
+if [ -z "$INDEX" ]; then
+    echo "Bowtie2 index files not found for MEGAHIT-{sample}" 1>&2
+    exit 1
+fi
 for r in {config.cohort_samples}; do
     name="MEGAHIT-{sample}-$r"
+    r1="$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_1.unmapped.fastq.gz"
+    r2="$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_2.unmapped.fastq.gz"
+    [ -s "$r1" ] || { echo "bowtie2: missing reads $r1" 1>&2; exit 1; }
+    [ -s "$r2" ] || { echo "bowtie2: missing reads $r2" 1>&2; exit 1; }
     bowtie2 -p {threads} \\
-            -x "$INDEX" \\
-            -1 "$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_1.unmapped.fastq.gz" \\
-            -2 "$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_2.unmapped.fastq.gz" \\
-            2> ${name}.bowtie2.log | \\
+        -x "$INDEX" \\
+        -1 "$r1" \\
+        -2 "$r2" \\
+        2> "${name}.bowtie2.log" | \\
         samtools view -@ {threads} -bS | \\
-        samtools sort -@ {threads} -o ${name}.bam
-    samtools index ${name}.bam
+        samtools sort -@ {threads} -o "${name}.bam"
+    [ -s "${name}.bam" ] || { echo "bowtie2: missing/empty BAM ${name}.bam" 1>&2; exit 1; }
+    samtools quickcheck "${name}.bam"
+    samtools index "${name}.bam"
+    [ -s "${name}.bam.bai" ] || { echo "bowtie2: missing BAM index for ${name}" 1>&2; exit 1; }
+done
+mkdir -p "$wd/intermediates/binning/alignments/MEGAHIT" "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}"
+for r in {config.cohort_samples}; do
+    name="MEGAHIT-{sample}-$r"
+    mv "${name}.bam" "${name}.bam.bai" "$wd/intermediates/binning/alignments/MEGAHIT/"
     # own-alignment log is renamed (upstream: if name == {asm}-{id}-{id})
     if [ "$r" = "{sample}" ]; then
-        mv ${name}.bowtie2.log "MEGAHIT-{sample}.bowtie2.log"
+        mv "${name}.bowtie2.log" "MEGAHIT-{sample}.bowtie2.log"
         mv "MEGAHIT-{sample}.bowtie2.log" "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}/"
     else
-        mv ${name}.bowtie2.log "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}/"
+        mv "${name}.bowtie2.log" "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}/"
     fi
-    mv ${name}.bam ${name}.bam.bai "$wd/intermediates/binning/alignments/MEGAHIT/"
 done
-cd "$wd"
-rm -rf .tmp/align_megahit_{sample}
 """
 
 [rules.resources]
@@ -221,44 +264,71 @@ output = [
 depends_on = ["bowtie2_build_spades"]
 description = "Align all cohort reads against the SPAdes assembly from the reads sheet (upstream BOWTIE2_ASSEMBLY_ALIGN, group mode)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/alignments/SPAdes {config.out_dir}/Assembly/SPAdes/QC/{sample}
-mkdir -p .tmp/align_spades_{sample} && cd .tmp/align_spades_{sample}
+# Clear rule-scoped stale outputs before running; publishing happens only
+# after every cohort alignment succeeded and validated, so a failed loop
+# iteration cannot leave stale or partial outputs behind.
+for f in "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-"*.bam \\
+         "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-"*.bam.bai; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+for f in "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}"/SPAdes-{sample}*.bowtie2.log; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-align-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/intermediates/binning/assembly_index/SPAdes" index
-INDEX=$(find -L ./ -name "SPAdes-{sample}*.rev.1.bt2l" -o -name "SPAdes-{sample}*.rev.1.bt2" | sed 's/.rev.1.bt2l//' | sed 's/.rev.1.bt2//')
-[ -z "$INDEX" ] && echo "Bowtie2 index files not found" 1>&2 && exit 1
+# Scope the index lookup to this instance's assembly; the shared index
+# directory holds every sample's index files.
+INDEX=$(find -L ./ \\
+    \\( -name "SPAdes-{sample}*.rev.1.bt2l" -o -name "SPAdes-{sample}*.rev.1.bt2" \\) \\
+    | sed -e 's/\\.rev\\.1\\.bt2l$//' -e 's/\\.rev\\.1\\.bt2$//')
+if [ -z "$INDEX" ]; then
+    echo "Bowtie2 index files not found for SPAdes-{sample}" 1>&2
+    exit 1
+fi
 for r in {config.cohort_samples}; do
     name="SPAdes-{sample}-$r"
-    if [ -s "$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_2.unmapped.fastq.gz" ]; then
+    r1="$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_1.unmapped.fastq.gz"
+    r2="$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_2.unmapped.fastq.gz"
+    [ -s "$r1" ] || { echo "bowtie2: missing reads $r1" 1>&2; exit 1; }
+    if [ -s "$r2" ]; then
         # pe row: concordant -1/-2 (upstream paired branch)
-        bowtie2 -p {threads} \
-                -x "$INDEX" \
-                -1 "$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_1.unmapped.fastq.gz" \
-                -2 "$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_2.unmapped.fastq.gz" \
-                2> ${name}.bowtie2.log | \
-            samtools view -@ {threads} -bS | \
-            samtools sort -@ {threads} -o ${name}.bam
+        bowtie2 -p {threads} \\
+            -x "$INDEX" \\
+            -1 "$r1" \\
+            -2 "$r2" \\
+            2> "${name}.bowtie2.log" | \\
+            samtools view -@ {threads} -bS | \\
+            samtools sort -@ {threads} -o "${name}.bam"
     else
         # single/interleaved row: single-read mapping (upstream -U branch)
-        bowtie2 -p {threads} \
-                -x "$INDEX" \
-                -U "$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_1.unmapped.fastq.gz" \
-                2> ${name}.bowtie2.log | \
-            samtools view -@ {threads} -bS | \
-            samtools sort -@ {threads} -o ${name}.bam
+        bowtie2 -p {threads} \\
+            -x "$INDEX" \\
+            -U "$r1" \\
+            2> "${name}.bowtie2.log" | \\
+            samtools view -@ {threads} -bS | \\
+            samtools sort -@ {threads} -o "${name}.bam"
     fi
-    samtools index ${name}.bam
+    [ -s "${name}.bam" ] || { echo "bowtie2: missing/empty BAM ${name}.bam" 1>&2; exit 1; }
+    samtools quickcheck "${name}.bam"
+    samtools index "${name}.bam"
+    [ -s "${name}.bam.bai" ] || { echo "bowtie2: missing BAM index for ${name}" 1>&2; exit 1; }
+done
+mkdir -p "$wd/intermediates/binning/alignments/SPAdes" "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}"
+for r in {config.cohort_samples}; do
+    name="SPAdes-{sample}-$r"
+    mv "${name}.bam" "${name}.bam.bai" "$wd/intermediates/binning/alignments/SPAdes/"
     # own-alignment log is renamed (upstream: if name == {asm}-{id}-{id})
     if [ "$r" = "{sample}" ]; then
-        mv ${name}.bowtie2.log "SPAdes-{sample}.bowtie2.log"
+        mv "${name}.bowtie2.log" "SPAdes-{sample}.bowtie2.log"
         mv "SPAdes-{sample}.bowtie2.log" "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}/"
     else
-        mv ${name}.bowtie2.log "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}/"
+        mv "${name}.bowtie2.log" "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}/"
     fi
-    mv ${name}.bam ${name}.bam.bai "$wd/intermediates/binning/alignments/SPAdes/"
 done
-cd "$wd"
-rm -rf .tmp/align_spades_{sample}
 """
 
 [rules.resources]
@@ -291,44 +361,71 @@ output = [
 depends_on = ["bowtie2_build_megahit"]
 description = "Align all cohort reads against the MEGAHIT assembly from the reads sheet (upstream BOWTIE2_ASSEMBLY_ALIGN, group mode)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/alignments/MEGAHIT {config.out_dir}/Assembly/MEGAHIT/QC/{sample}
-mkdir -p .tmp/align_megahit_{sample} && cd .tmp/align_megahit_{sample}
+# Clear rule-scoped stale outputs before running; publishing happens only
+# after every cohort alignment succeeded and validated, so a failed loop
+# iteration cannot leave stale or partial outputs behind.
+for f in "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-"*.bam \\
+         "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-"*.bam.bai; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+for f in "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}"/MEGAHIT-{sample}*.bowtie2.log; do
+    if [ -e "$f" ]; then rm -f "$f"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-align-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/intermediates/binning/assembly_index/MEGAHIT" index
-INDEX=$(find -L ./ -name "MEGAHIT-{sample}*.rev.1.bt2l" -o -name "MEGAHIT-{sample}*.rev.1.bt2" | sed 's/.rev.1.bt2l//' | sed 's/.rev.1.bt2//')
-[ -z "$INDEX" ] && echo "Bowtie2 index files not found" 1>&2 && exit 1
+# Scope the index lookup to this instance's assembly; the shared index
+# directory holds every sample's index files.
+INDEX=$(find -L ./ \\
+    \\( -name "MEGAHIT-{sample}*.rev.1.bt2l" -o -name "MEGAHIT-{sample}*.rev.1.bt2" \\) \\
+    | sed -e 's/\\.rev\\.1\\.bt2l$//' -e 's/\\.rev\\.1\\.bt2$//')
+if [ -z "$INDEX" ]; then
+    echo "Bowtie2 index files not found for MEGAHIT-{sample}" 1>&2
+    exit 1
+fi
 for r in {config.cohort_samples}; do
     name="MEGAHIT-{sample}-$r"
-    if [ -s "$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_2.unmapped.fastq.gz" ]; then
+    r1="$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_1.unmapped.fastq.gz"
+    r2="$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_2.unmapped.fastq.gz"
+    [ -s "$r1" ] || { echo "bowtie2: missing reads $r1" 1>&2; exit 1; }
+    if [ -s "$r2" ]; then
         # pe row: concordant -1/-2 (upstream paired branch)
-        bowtie2 -p {threads} \
-                -x "$INDEX" \
-                -1 "$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_1.unmapped.fastq.gz" \
-                -2 "$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_2.unmapped.fastq.gz" \
-                2> ${name}.bowtie2.log | \
-            samtools view -@ {threads} -bS | \
-            samtools sort -@ {threads} -o ${name}.bam
+        bowtie2 -p {threads} \\
+            -x "$INDEX" \\
+            -1 "$r1" \\
+            -2 "$r2" \\
+            2> "${name}.bowtie2.log" | \\
+            samtools view -@ {threads} -bS | \\
+            samtools sort -@ {threads} -o "${name}.bam"
     else
         # single/interleaved row: single-read mapping (upstream -U branch)
-        bowtie2 -p {threads} \
-                -x "$INDEX" \
-                -U "$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_1.unmapped.fastq.gz" \
-                2> ${name}.bowtie2.log | \
-            samtools view -@ {threads} -bS | \
-            samtools sort -@ {threads} -o ${name}.bam
+        bowtie2 -p {threads} \\
+            -x "$INDEX" \\
+            -U "$r1" \\
+            2> "${name}.bowtie2.log" | \\
+            samtools view -@ {threads} -bS | \\
+            samtools sort -@ {threads} -o "${name}.bam"
     fi
-    samtools index ${name}.bam
+    [ -s "${name}.bam" ] || { echo "bowtie2: missing/empty BAM ${name}.bam" 1>&2; exit 1; }
+    samtools quickcheck "${name}.bam"
+    samtools index "${name}.bam"
+    [ -s "${name}.bam.bai" ] || { echo "bowtie2: missing BAM index for ${name}" 1>&2; exit 1; }
+done
+mkdir -p "$wd/intermediates/binning/alignments/MEGAHIT" "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}"
+for r in {config.cohort_samples}; do
+    name="MEGAHIT-{sample}-$r"
+    mv "${name}.bam" "${name}.bam.bai" "$wd/intermediates/binning/alignments/MEGAHIT/"
     # own-alignment log is renamed (upstream: if name == {asm}-{id}-{id})
     if [ "$r" = "{sample}" ]; then
-        mv ${name}.bowtie2.log "MEGAHIT-{sample}.bowtie2.log"
+        mv "${name}.bowtie2.log" "MEGAHIT-{sample}.bowtie2.log"
         mv "MEGAHIT-{sample}.bowtie2.log" "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}/"
     else
-        mv ${name}.bowtie2.log "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}/"
+        mv "${name}.bowtie2.log" "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}/"
     fi
-    mv ${name}.bam ${name}.bam.bai "$wd/intermediates/binning/alignments/MEGAHIT/"
 done
-cd "$wd"
-rm -rf .tmp/align_megahit_{sample}
 """
 
 [rules.resources]
@@ -338,3 +435,25 @@ time_limit = "8h"
 
 [rules.environment]
 conda = "envs/bowtie2_samtools.yaml"
+
+# Fail-fast guard: the default paired-end rules declare the shipped S1/S2
+# cohort's per-file alignment outputs; any other cohort must use reads_sheet
+# mode (whose alignment rules loop over the configured cohort dynamically).
+[[rules]]
+name = "cohort_samples_guard"
+when = "config.reads_sheet == '' && config.cohort_samples != 'S1 S2'"
+output = ["intermediates/binning/cohort_guard.ok"]
+description = "Fail fast when default paired-end mode receives a cohort outside the hard-coded S1/S2 alignment contract"
+shell = """
+set -euo pipefail
+echo "config.cohort_samples='{config.cohort_samples}' is not supported in default paired-end mode (declared alignment outputs are fixed to the shipped S1/S2 cohort); keep cohort_samples='S1 S2' or use reads_sheet for other cohorts" 1>&2
+exit 1
+"""
+
+[rules.resources]
+threads = 1
+memory = "1G"
+time_limit = "10m"
+
+[rules.environment]
+conda = "envs/core.yaml"

@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# Static acceptance test for oxo-flow-mag port.
+# Acceptance test for the oxo-flow-mag port.
 # Usage: ./test/run.sh            (uses ./main.oxoflow)
 #
-# NOTE: this is a static acceptance test (validate + lint + dry-run + debug),
-# NOT an end-to-end run. An `oxo-flow run` would need the ~100 GB GTDB-Tk
-# reference database and per-tool conda environments, which is impractical
-# for CI; the pipeline has not been executed end-to-end (see README "Test").
+# Two layers, both offline:
+#   1. static acceptance (validate + lint + dry-run + debug + gated plan checks)
+#   2. executed deterministic boundary-stub shell tests for the real rendered
+#      rule shells (tool failure injection, stale/rerun cleanup, zero-input
+#      honest paths, wired config knobs, sheet branches, mutations) plus an
+#      env-pin/container-directive audit.
+# An `oxo-flow run` end-to-end execution is still not performed here: it needs
+# the ~100 GB GTDB-Tk database and per-tool conda environments (see README).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OXO=${OXO:-oxo-flow}
+export OXO
 
 # The suite asserts `[run` plan states, but oxo-flow's freshness gate skips a
 # rule when its complete output set already exists on disk. results/ is
@@ -176,4 +181,13 @@ rm -f .lane-merge-test-tmp.oxoflow
 trap - EXIT
 echo "  concat_lane_mate{1,2} instantiate for lane-named sheet ids; off by default"
 
-echo "PASS (static acceptance + BigMAG + Long-read QC + Hybrid/pypolca + MetaEuk + Lane-merge branch flips)"
+echo "==> env-pin and container-directive audit"
+python3 -B test/env_pin_audit.py
+
+echo "==> executed boundary-stub tests (binning, bowtie2, prodigal, BUSCO, QUAST)"
+python3 -B test/boundary_tests.py
+
+echo "==> executed knob / sheet-branch / mutation tests and rendered-shell syntax"
+python3 -B test/boundary_knobs.py
+
+echo "PASS (static acceptance + gated flips + executed boundary/knob/mutation tests + env-pin audit)"

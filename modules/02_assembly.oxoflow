@@ -609,19 +609,32 @@ output = [
 ]
 description = "Gene prediction on the SPAdes assembly (upstream PRODIGAL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Annotation/Prodigal/SPAdes/{sample}
+rm -f "$wd/{config.out_dir}/Annotation/Prodigal/SPAdes/{sample}/SPAdes-{sample}_prodigal.fna.gz" \\
+      "$wd/{config.out_dir}/Annotation/Prodigal/SPAdes/{sample}/SPAdes-{sample}_prodigal.gff.gz" \\
+      "$wd/{config.out_dir}/Annotation/Prodigal/SPAdes/{sample}/SPAdes-{sample}_prodigal.faa.gz" \\
+      "$wd/{config.out_dir}/Annotation/Prodigal/SPAdes/{sample}/SPAdes-{sample}_prodigal_all.txt.gz"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prodigal-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 prefix=SPAdes-{sample}_prodigal
-pigz -cdf {input[0]} | prodigal \\
+pigz -cdf "$wd/{input[0]}" | prodigal \\
     -p meta \\
     -f gff \\
     -d $prefix.fna \\
     -o $prefix.gff \\
     -a $prefix.faa \\
     -s ${prefix}_all.txt
+for f in $prefix.fna $prefix.gff $prefix.faa ${prefix}_all.txt; do
+    [ -s "$f" ] || { echo "prodigal: missing or empty output $f for SPAdes-{sample}" 1>&2; exit 1; }
+done
 pigz -nm $prefix.fna $prefix.gff $prefix.faa ${prefix}_all.txt
-mv $prefix.fna.gz $prefix.gff.gz $prefix.faa.gz ${prefix}_all.txt.gz \\
-    "{config.out_dir}/Annotation/Prodigal/SPAdes/{sample}/"
+for f in $prefix.fna.gz $prefix.gff.gz $prefix.faa.gz ${prefix}_all.txt.gz; do
+    [ -s "$f" ] || { echo "prodigal: missing or empty compressed output $f for SPAdes-{sample}" 1>&2; exit 1; }
+done
+mkdir -p "$wd/{config.out_dir}/Annotation/Prodigal/SPAdes/{sample}"
+mv $prefix.fna.gz $prefix.gff.gz $prefix.faa.gz ${prefix}_all.txt.gz "$wd/{config.out_dir}/Annotation/Prodigal/SPAdes/{sample}/"
 """
 
 [rules.resources]
@@ -643,19 +656,32 @@ output = [
 ]
 description = "Gene prediction on the MEGAHIT assembly (upstream PRODIGAL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Annotation/Prodigal/MEGAHIT/{sample}
+rm -f "$wd/{config.out_dir}/Annotation/Prodigal/MEGAHIT/{sample}/MEGAHIT-{sample}_prodigal.fna.gz" \\
+      "$wd/{config.out_dir}/Annotation/Prodigal/MEGAHIT/{sample}/MEGAHIT-{sample}_prodigal.gff.gz" \\
+      "$wd/{config.out_dir}/Annotation/Prodigal/MEGAHIT/{sample}/MEGAHIT-{sample}_prodigal.faa.gz" \\
+      "$wd/{config.out_dir}/Annotation/Prodigal/MEGAHIT/{sample}/MEGAHIT-{sample}_prodigal_all.txt.gz"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prodigal-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 prefix=MEGAHIT-{sample}_prodigal
-pigz -cdf {input[0]} | prodigal \\
+pigz -cdf "$wd/{input[0]}" | prodigal \\
     -p meta \\
     -f gff \\
     -d $prefix.fna \\
     -o $prefix.gff \\
     -a $prefix.faa \\
     -s ${prefix}_all.txt
+for f in $prefix.fna $prefix.gff $prefix.faa ${prefix}_all.txt; do
+    [ -s "$f" ] || { echo "prodigal: missing or empty output $f for MEGAHIT-{sample}" 1>&2; exit 1; }
+done
 pigz -nm $prefix.fna $prefix.gff $prefix.faa ${prefix}_all.txt
-mv $prefix.fna.gz $prefix.gff.gz $prefix.faa.gz ${prefix}_all.txt.gz \\
-    "{config.out_dir}/Annotation/Prodigal/MEGAHIT/{sample}/"
+for f in $prefix.fna.gz $prefix.gff.gz $prefix.faa.gz ${prefix}_all.txt.gz; do
+    [ -s "$f" ] || { echo "prodigal: missing or empty compressed output $f for MEGAHIT-{sample}" 1>&2; exit 1; }
+done
+mkdir -p "$wd/{config.out_dir}/Annotation/Prodigal/MEGAHIT/{sample}"
+mv $prefix.fna.gz $prefix.gff.gz $prefix.faa.gz ${prefix}_all.txt.gz "$wd/{config.out_dir}/Annotation/Prodigal/MEGAHIT/{sample}/"
 """
 
 [rules.resources]

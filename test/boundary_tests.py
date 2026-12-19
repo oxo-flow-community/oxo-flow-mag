@@ -1,0 +1,868 @@
+#!/usr/bin/env python3
+"""Executed deterministic boundary-stub tests for oxo-flow-mag rule shells.
+
+No conda environments, databases or network are needed: the real rendered
+rule shells (from `oxo-flow debug`) run under bash with deterministic stub
+tools on PATH. Failures are injected at the tool boundary so fail-closed
+strict-shell behaviour, stale-output clearing, zero-input honest paths and
+all-or-nothing publishing are exercised directly.
+"""
+import sys
+sys.dont_write_bytecode = True
+import gzip
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import boundary_stubs as stubs
+from audit_testlib import (
+    REPO, OXO, TestFailure, assert_clean_tmp, check, clone_repo,
+    make_variant, make_workdir, mutate_rule_shell, read_gz, render_shells,
+    run_shell, shell_for,
+)
+
+DEFAULT_SHELLS = None
+ALL_ON_SHELLS = None
+SHEET_SHELLS = None
+
+
+def default_shells():
+    global DEFAULT_SHELLS
+    if DEFAULT_SHELLS is None:
+        DEFAULT_SHELLS = render_shells("main.oxoflow", cwd=REPO)
+    return DEFAULT_SHELLS
+
+
+def variant_shells(name, replacements):
+    tmp = Path(tempfile.mkdtemp(prefix=f"oxo-mag-{name}-"))
+    root = make_variant(tmp, replacements)
+    try:
+        return render_shells("main.oxoflow", cwd=root), root
+    except Exception:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+
+
+def write_file_gz(root, rel, data):
+    p = Path(root) / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with gzip.open(p, "wb") as fh:
+        fh.write(data if isinstance(data, bytes) else data.encode())
+
+
+def write_file(root, rel, data):
+    p = Path(root) / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(data)
+
+
+def gz_nonempty(path):
+    data = read_gz(path)
+    return len(data) > 0
+
+
+# --------------------------------------------------------------------------
+# Binning tools
+# --------------------------------------------------------------------------
+def test_metabat2_spades():
+    shell = shell_for(default_shells(), "metabat2_spades")
+    check("set -euo pipefail" in shell, "metabat2 shell not strict")
+    # Normal success
+    tmp = tempfile.mkdtemp(prefix="oxo-metabat2-ok-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_timeout_and_bgzip(root / "stubs")
+        stubs.install_metabat2(root / "stubs")
+        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+                   ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n")
+        write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
+                      "contigName\tcontigLen\ttotalAvgDepth\nc1\t12\t5\n")
+        # stale rule outputs to prove cleanup
+        write_file_gz(root, "intermediates/binning/metabat2/S1/SPAdes-MetaBAT2-S1.unbinned.fa.gz", b">old\nA\n")
+        write_file_gz(root, "results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-S1.999.fa.gz", b">old\nA\n")
+        p = run_shell(shell, root)
+        check(p.returncode == 0, f"metabat2 normal failed: {p.stderr}")
+        check("--saveCls" not in (root / "stub_args.txt").read_text(), "--saveCls unexpectedly used")
+        check(gz_nonempty(root / "intermediates/binning/metabat2/S1/SPAdes-MetaBAT2-S1.unbinned.fa.gz"),
+              "metabat2 unbinned output missing/empty")
+        check(gz_nonempty(root / "results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-S1.1.fa.gz"),
+              "metabat2 bin missing/empty")
+        check(not (root / "results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-S1.999.fa.gz").exists(),
+              "stale metabat2 bin not cleared")
+        check(gz_nonempty(root / "results/GenomeBinning/MetaBAT2/discarded/SPAdes-MetaBAT2-S1.tooShort.fa.gz"),
+              "metabat2 tooShort missing")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # Tool failure after writing valid outputs must fail closed (strict mode).
+    tmp = tempfile.mkdtemp(prefix="oxo-metabat2-fail-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_timeout_and_bgzip(root / "stubs")
+        stubs.install_metabat2(root / "stubs")
+        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\n" + "ACGT" * 600 + "\n")
+        write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
+                      "contigName\tcontigLen\ttotalAvgDepth\nc1\t12\t5\n")
+        write_file_gz(root, "results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-S1.999.fa.gz", b">old\nA\n")
+        p = run_shell(shell, root, {"METABAT2_STUB_MODE": "fail_after_output"})
+        check(p.returncode != 0, "metabat2 failure was masked as success")
+        check(not list((root / "results/GenomeBinning/MetaBAT2/bins").glob("*")) if (root / "results/GenomeBinning/MetaBAT2/bins").exists() else True,
+              "metabat2 failure published outputs")
+        check(not (root / "intermediates/binning/metabat2/S1/SPAdes-MetaBAT2-S1.unbinned.fa.gz").exists(),
+              "metabat2 failure left intermediate output")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # Timeout exit 124 is a failure, not an empty-bin result.
+    tmp = tempfile.mkdtemp(prefix="oxo-metabat2-timeout-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_timeout_and_bgzip(root / "stubs")
+        stubs.install_metabat2(root / "stubs")
+        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\n" + "ACGT" * 600 + "\n")
+        write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
+                      "contigName\tcontigLen\ttotalAvgDepth\nc1\t12\t5\n")
+        p = run_shell(shell, root, {"TIMEOUT_STUB_RC": "124"})
+        check(p.returncode != 0, "metabat2 timeout was masked")
+        check(not list((root / "results/GenomeBinning/MetaBAT2/bins").glob("*"))
+              if (root / "results/GenomeBinning/MetaBAT2/bins").exists() else True,
+              "metabat2 timeout published outputs")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # Verified zero-eligible-contig path: tool must not be called; empty artifacts.
+    tmp = tempfile.mkdtemp(prefix="oxo-metabat2-zero-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_timeout_and_bgzip(root / "stubs")
+        stubs.install_metabat2(root / "stubs")
+        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">short\nACGT\n")
+        write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
+                      "contigName\tcontigLen\ttotalAvgDepth\nshort\t4\t5\n")
+        p = run_shell(shell, root, {"METABAT2_STUB_MODE": "forbid"})
+        check(p.returncode == 0, f"metabat2 zero-contig honest path failed: {p.stderr}")
+        z = root / "intermediates/binning/metabat2/S1/SPAdes-MetaBAT2-S1.unbinned.fa.gz"
+        check(z.exists() and read_gz(z) == b"",
+              "metabat2 zero-contig unbinned archive should be valid empty gzip")
+        check(not list((root / "results/GenomeBinning/MetaBAT2/bins").glob("*")),
+              "metabat2 zero-contig produced bins")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_maxbin2_spades():
+    shell = shell_for(default_shells(), "maxbin2_spades")
+    check("set -euo pipefail" in shell, "maxbin2 shell not strict")
+
+    def setup(tmp):
+        root = make_workdir(tmp)
+        stubs.install_timeout_and_bgzip(root / "stubs")
+        stubs.install_maxbin2(root / "stubs")
+        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+                   ">c1\nACGTACGTACGT\n>c2\nACGTACGT\n")
+        write_file(root, "intermediates/binning/maxbin2_abund/SPAdes/SPAdes-S1-S1.abund",
+                   "c1\t5\nc2\t3\n")
+        return root
+
+    tmp = tempfile.mkdtemp(prefix="oxo-maxbin2-ok-")
+    try:
+        root = setup(tmp)
+        write_file_gz(root, "results/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-S1.999.fa.gz", b">old\nA\n")
+        p = run_shell(shell, root)
+        check(p.returncode == 0, f"maxbin2 normal failed: {p.stderr}")
+        check(gz_nonempty(root / "intermediates/binning/maxbin2/S1/SPAdes-MaxBin2-S1.noclass.gz"),
+              "maxbin2 noclass missing")
+        check(gz_nonempty(root / "results/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-S1.001.fa.gz"),
+              "maxbin2 bin missing")
+        check((root / "results/GenomeBinning/MaxBin2/SPAdes-MaxBin2-S1.summary").stat().st_size > 0,
+              "maxbin2 summary missing/empty")
+        check(gz_nonempty(root / "results/GenomeBinning/MaxBin2/discarded/SPAdes-MaxBin2-S1.tooshort.gz"),
+              "maxbin2 tooshort missing")
+        check(not (root / "results/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-S1.999.fa.gz").exists(),
+              "stale maxbin2 bin not cleared")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    for mode, label in [("fail_after_output", "failure"), ("missing_summary", "missing summary")]:
+        tmp = tempfile.mkdtemp(prefix="oxo-maxbin2-fail-")
+        try:
+            root = setup(tmp)
+            write_file_gz(root, "results/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-S1.999.fa.gz", b">old\nA\n")
+            p = run_shell(shell, root, {"MAXBIN_STUB_MODE": mode})
+            check(p.returncode != 0, f"maxbin2 {label} was masked as success")
+            check(not list((root / "results/GenomeBinning/MaxBin2/bins").glob("*"))
+                  if (root / "results/GenomeBinning/MaxBin2/bins").exists() else True,
+                  f"maxbin2 {label} published bins")
+            check(not (root / "intermediates/binning/maxbin2/S1/SPAdes-MaxBin2-S1.noclass.gz").exists(),
+                  f"maxbin2 {label} published noclass")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    tmp = tempfile.mkdtemp(prefix="oxo-maxbin2-zero-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_timeout_and_bgzip(root / "stubs")
+        stubs.install_maxbin2(root / "stubs")
+        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", "")
+        write_file(root, "intermediates/binning/maxbin2_abund/SPAdes/SPAdes-S1-S1.abund", "c1\t5\n")
+        p = run_shell(shell, root, {"MAXBIN_STUB_MODE": "forbid"})
+        check(p.returncode == 0, f"maxbin2 zero-contig path failed: {p.stderr}")
+        z = root / "intermediates/binning/maxbin2/S1/SPAdes-MaxBin2-S1.noclass.gz"
+        check(z.exists() and read_gz(z) == b"",
+              "maxbin2 zero-contig noclass should be valid empty gzip")
+        check("0 bins" in (root / "results/GenomeBinning/MaxBin2/SPAdes-MaxBin2-S1.summary").read_text(),
+              "maxbin2 zero-contig summary missing explanatory text")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_comebin_spades():
+    shell = shell_for(default_shells(), "comebin_spades")
+    check("set -euo pipefail" in shell, "comebin shell not strict")
+
+    def setup(tmp):
+        root = make_workdir(tmp)
+        stubs.install_timeout_and_bgzip(root / "stubs")
+        stubs.install_comebin(root / "stubs")
+        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGTACGT\n")
+        write_file(root, "intermediates/binning/alignments/SPAdes/SPAdes-S1-S1.bam", "bam1")
+        write_file(root, "intermediates/binning/alignments/SPAdes/SPAdes-S1-S2.bam", "bam2")
+        return root
+
+    tmp = tempfile.mkdtemp(prefix="oxo-comebin-ok-")
+    try:
+        root = setup(tmp)
+        write_file_gz(root, "results/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-S1.999.fa.gz", b">old\nA\n")
+        p = run_shell(shell, root)
+        check(p.returncode == 0, f"comebin normal failed: {p.stderr}")
+        bins = list((root / "results/GenomeBinning/COMEBin/bins").glob("SPAdes-COMEBin-S1.*.fa.gz"))
+        check(len(bins) == 1 and gz_nonempty(bins[0]), "comebin bin missing/empty")
+        check(not (root / "results/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-S1.999.fa.gz").exists(),
+              "stale comebin bin not cleared")
+        check((root / "results/GenomeBinning/COMEBin/stats/comebin_res.tsv").stat().st_size > 0,
+              "comebin stats tsv missing")
+        check((root / "results/GenomeBinning/COMEBin/stats/comebin.log").stat().st_size > 0,
+              "comebin log missing")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    for mode, label in [("fail_after_output", "failure"), ("no_bins", "no bins")]:
+        tmp = tempfile.mkdtemp(prefix="oxo-comebin-fail-")
+        try:
+            root = setup(tmp)
+            write_file_gz(root, "results/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-S1.999.fa.gz", b">old\nA\n")
+            p = run_shell(shell, root, {"COMEBIN_STUB_MODE": mode})
+            check(p.returncode != 0, f"comebin {label} was masked as success")
+            check(not list((root / "results/GenomeBinning/COMEBin/bins").glob("*"))
+                  if (root / "results/GenomeBinning/COMEBin/bins").exists() else True,
+                  f"comebin {label} published bins")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_semibin_spades():
+    shell = shell_for(default_shells(), "semibin_spades")
+    check("set -euo pipefail" in shell, "semibin shell not strict")
+
+    def setup(tmp):
+        root = make_workdir(tmp)
+        stubs.install_timeout_and_bgzip(root / "stubs")
+        stubs.install_semibin(root / "stubs")
+        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGTACGT\n")
+        write_file(root, "intermediates/binning/alignments/SPAdes/SPAdes-S1-S1.bam", "bam1")
+        return root
+
+    tmp = tempfile.mkdtemp(prefix="oxo-semibin-ok-")
+    try:
+        root = setup(tmp)
+        write_file_gz(root, "results/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-S1.999.fa.gz", b">old\nA\n")
+        p = run_shell(shell, root)
+        check(p.returncode == 0, f"semibin normal failed: {p.stderr}")
+        bins = list((root / "results/GenomeBinning/SemiBin2/bins").glob("*.fa.gz"))
+        unb = list((root / "results/GenomeBinning/SemiBin2/unbinned").glob("*.fa.gz"))
+        check(len(bins) >= 1 and gz_nonempty(bins[0]), "semibin bin missing/empty")
+        check(len(unb) >= 1 and gz_nonempty(unb[0]), "semibin unbinned missing/empty")
+        check(list((root / "results/GenomeBinning/SemiBin2/log").glob("*.log")),
+              "semibin log missing")
+        check(not (root / "results/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-S1.999.fa.gz").exists(),
+              "stale semibin bin not cleared")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    for mode, label in [("fail_after_output", "failure"), ("fail_no_output", "no output")]:
+        tmp = tempfile.mkdtemp(prefix="oxo-semibin-fail-")
+        try:
+            root = setup(tmp)
+            p = run_shell(shell, root, {"SEMIBIN_STUB_MODE": mode})
+            check(p.returncode != 0, f"semibin {label} was masked as success")
+            check(not list((root / "results/GenomeBinning/SemiBin2/bins").glob("*"))
+                  if (root / "results/GenomeBinning/SemiBin2/bins").exists() else True,
+                  f"semibin {label} published bins")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_metabinner():
+    shells = default_shells()
+    # kmer
+    for rule, mode, label in [
+        ("metabinner_kmer_spades", "success", "normal"),
+        ("metabinner_kmer_spades", "fail_after_output", "failure"),
+        ("metabinner_tooshort_spades", "success", "normal"),
+        ("metabinner_tooshort_spades", "fail_after_output", "failure"),
+    ]:
+        shell = shell_for(shells, rule)
+        check("set -euo pipefail" in shell, f"{rule} not strict")
+        tmp = tempfile.mkdtemp(prefix=f"oxo-{rule}-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_metabinner(root / "stubs")
+            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\n" + "ACGT" * 600 + "\n")
+            p = run_shell(shell, root, {"METABINNER_STUB_MODE": mode})
+            if mode == "success":
+                check(p.returncode == 0, f"{rule} normal failed: {p.stderr}")
+                out = (root / "intermediates/binning/metabinner/S1").glob("SPAdes-MetaBinner-S1*")
+                outs = list(out)
+                check(len(outs) == 1 and outs[0].stat().st_size > 0, f"{rule} output missing/empty")
+            else:
+                check(p.returncode != 0, f"{rule} failure masked as success")
+                check(not (root / "intermediates/binning/metabinner/S1").exists()
+                      or not list((root / "intermediates/binning/metabinner/S1").glob("*")),
+                      f"{rule} failure left outputs")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    # run
+    for mode, label in [("success", "normal"), ("fail_after_output", "failure")]:
+        shell = shell_for(shells, "metabinner_run_spades")
+        check("set -euo pipefail" in shell, "metabinner_run not strict")
+        tmp = tempfile.mkdtemp(prefix="oxo-mb-run-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_metabinner(root / "stubs")
+            write_file_gz(root, "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.1500.fa",
+                          ">c1\n" + "ACGT" * 600 + "\n")
+            write_file_gz(root, "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1_kmer_4_f1500.csv.gz",
+                          "contig,kmer4\nc1,ACGT\n")
+            write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
+                          "contigName\tcontigLen\ttotalAvgDepth\nc1\t5000\t5\n")
+            p = run_shell(shell, root, {"METABINNER_RUN_STUB_MODE": mode})
+            if mode == "success":
+                check(p.returncode == 0, f"metabinner_run normal failed: {p.stderr}")
+                check(gz_nonempty(root / "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.tsv.gz"),
+                      "metabinner_run tsv missing")
+                check(gz_nonempty(root / "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.metabinner.log.gz"),
+                      "metabinner_run log missing")
+                check("-s large" in (root / "stub_args.txt").read_text(), "metabinner scale arg missing")
+            else:
+                check(p.returncode != 0, "metabinner_run failure masked")
+                for outname in ("SPAdes-MetaBinner-S1.tsv.gz", "SPAdes-MetaBinner-S1.metabinner.log.gz"):
+                    check(not (root / "intermediates/binning/metabinner/S1" / outname).exists(),
+                          "metabinner_run failure left output " + outname)
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    # bins: normal, zero-unbinned honest path, failure, no-bins failure
+    for mode, expect_ok, label in [
+        ("success", True, "normal"),
+        ("no_unbinned", True, "zero-unbinned"),
+        ("fail_after_output", False, "failure"),
+        ("no_bins", False, "no-bins"),
+    ]:
+        shell = shell_for(shells, "metabinner_bins_spades")
+        check("set -euo pipefail" in shell, "metabinner_bins not strict")
+        tmp = tempfile.mkdtemp(prefix="oxo-mb-bins-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_metabinner(root / "stubs")
+            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\n" + "ACGT" * 600 + "\n")
+            write_file_gz(root, "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.tsv.gz",
+                          "c1\tb1\n")
+            p = run_shell(shell, root, {"METABINNER_STUB_MODE": mode})
+            if expect_ok:
+                check(p.returncode == 0, f"metabinner_bins {label} failed: {p.stderr}")
+                unb = root / "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.unbinned.fa.gz"
+                if mode == "no_unbinned":
+                    check(unb.exists() and read_gz(unb) == b"",
+                          "metabinner_bins zero-unbinned should be valid empty gzip")
+                else:
+                    check(gz_nonempty(unb), f"metabinner_bins {label} unbinned missing")
+                bins = list((root / "results/GenomeBinning/MetaBinner/bins").glob("*.fa.gz"))
+                check(len(bins) >= 1 and gz_nonempty(bins[0]), f"metabinner_bins {label} bins missing")
+            else:
+                check(p.returncode != 0, f"metabinner_bins {label} masked as success")
+                check(not list((root / "results/GenomeBinning/MetaBinner/bins").glob("*"))
+                      if (root / "results/GenomeBinning/MetaBinner/bins").exists() else True,
+                      f"metabinner_bins {label} published bins")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+# --------------------------------------------------------------------------
+# Bowtie2 / samtools alignment
+# --------------------------------------------------------------------------
+def test_bowtie2_align():
+    shells = default_shells()
+    for asm, rule, suffix, fa in [
+        ("SPAdes", "bowtie2_align_spades", "scaffolds.fa", "spades"),
+        ("MEGAHIT", "bowtie2_align_megahit", "contigs.fa", "megahit"),
+    ]:
+        shell = shell_for(shells, rule)
+        check("set -euo pipefail" in shell, f"{rule} not strict")
+
+        def setup(tmp):
+            root = make_workdir(tmp)
+            stubs.install_bowtie2_samtools(root / "stubs")
+            write_file(root, f"intermediates/binning/assembly_index/{asm}/{asm}-S1.1.bt2", "idx")
+            write_file(root, f"intermediates/binning/assembly_index/{asm}/{asm}-S1.rev.1.bt2", "idx")
+            for s in ("S1", "S2"):
+                write_file_gz(root, f"intermediates/QC_shortreads/remove_phix/{s}_run1_phix_removed_1.unmapped.fastq.gz", "@r\nACGT\n+\nIIII\n")
+                write_file_gz(root, f"intermediates/QC_shortreads/remove_phix/{s}_run1_phix_removed_2.unmapped.fastq.gz", "@r\nTGCA\n+\nIIII\n")
+            return root
+
+        tmp = tempfile.mkdtemp(prefix=f"oxo-{fa}-align-ok-")
+        try:
+            root = setup(tmp)
+            write_file(root, f"intermediates/binning/alignments/{asm}/{asm}-S1-S1.bam", "stale")
+            p = run_shell(shell, root)
+            check(p.returncode == 0, f"{rule} normal failed: {p.stderr}")
+            for s in ("S1", "S2"):
+                bam = root / f"intermediates/binning/alignments/{asm}/{asm}-S1-{s}.bam"
+                check(bam.exists() and bam.stat().st_size > 0, f"{rule} bam {s} missing")
+                check((root / f"intermediates/binning/alignments/{asm}/{asm}-S1-{s}.bam.bai").stat().st_size > 0,
+                      f"{rule} bai {s} missing")
+            check((root / f"results/Assembly/{asm}/QC/S1/{asm}-S1.bowtie2.log").stat().st_size > 0,
+                  f"{rule} own log missing")
+            check((root / f"results/Assembly/{asm}/QC/S1/{asm}-S1-S2.bowtie2.log").stat().st_size > 0,
+                  f"{rule} cross log missing")
+            check("stale" not in (root / f"intermediates/binning/alignments/{asm}/{asm}-S1-S1.bam").read_text(),
+                  f"{rule} stale bam not replaced")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+        # Failure on the second cohort member: pipefail must fail and nothing
+        # (including the first successfully aligned member) may be published.
+        tmp = tempfile.mkdtemp(prefix=f"oxo-{fa}-align-fail-")
+        try:
+            root = setup(tmp)
+            p = run_shell(shell, root, {"BOWTIE2_FAIL_ON": "S2_run1_phix_removed_1"})
+            check(p.returncode != 0, f"{rule} bowtie2 failure was masked")
+            for s in ("S1", "S2"):
+                check(not (root / f"intermediates/binning/alignments/{asm}/{asm}-S1-{s}.bam").exists(),
+                      f"{rule} failure left partial bam {s}")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+        # Bowtie2 exits 0 but produces no header -> quickcheck fails closed.
+        tmp = tempfile.mkdtemp(prefix=f"oxo-{fa}-align-nohdr-")
+        try:
+            root = setup(tmp)
+            p = run_shell(shell, root, {"BOWTIE2_STUB_MODE": "no_header"})
+            check(p.returncode != 0, f"{rule} missing BAM header was masked")
+            check(not list((root / f"intermediates/binning/alignments/{asm}").glob("*.bam"))
+                  if (root / f"intermediates/binning/alignments/{asm}").exists() else True,
+                  f"{rule} published headerless bam")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+# --------------------------------------------------------------------------
+# Prodigal
+# --------------------------------------------------------------------------
+def test_prodigal():
+    shells = default_shells()
+    for asm, rule, inpath in [
+        ("SPAdes", "prodigal_spades", "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa"),
+        ("MEGAHIT", "prodigal_megahit", "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa"),
+    ]:
+        shell = shell_for(shells, rule)
+        check("set -euo pipefail" in shell, f"{rule} not strict")
+        outdir = f"results/Annotation/Prodigal/{asm}/S1"
+        prefix = f"{asm}-S1_prodigal"
+
+        def setup(tmp):
+            root = make_workdir(tmp)
+            stubs.install_prodigal(root / "stubs")
+            write_file(root, inpath, ">c1\nACGTACGT\n")
+            return root
+
+        tmp = tempfile.mkdtemp(prefix=f"oxo-{asm}-prodigal-ok-")
+        try:
+            root = setup(tmp)
+            write_file_gz(root, f"{outdir}/{prefix}.fna.gz", b">old\nA\n")
+            p = run_shell(shell, root)
+            check(p.returncode == 0, f"{rule} normal failed: {p.stderr}")
+            for suffix in (".fna.gz", ".gff.gz", ".faa.gz", "_all.txt.gz"):
+                f = root / outdir / (prefix + suffix)
+                check(f.exists() and f.stat().st_size > 0 and gz_nonempty(f),
+                      f"{rule} output {suffix} missing/empty")
+            check(b">old" not in read_gz(root / outdir / (prefix + ".fna.gz")),
+                  f"{rule} stale output not cleared")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+        for mode, label in [("fail_after_output", "failure"), ("empty_faa", "empty output")]:
+            tmp = tempfile.mkdtemp(prefix=f"oxo-{asm}-prodigal-fail-")
+            try:
+                root = setup(tmp)
+                write_file_gz(root, f"{outdir}/{prefix}.fna.gz", b">old\nA\n")
+                p = run_shell(shell, root, {"PRODIGAL_STUB_MODE": mode})
+                check(p.returncode != 0, f"{rule} {label} was masked")
+                for suffix in (".fna.gz", ".gff.gz", ".faa.gz", "_all.txt.gz"):
+                    check(not (root / outdir / (prefix + suffix)).exists(),
+                          f"{rule} {label} left published output {suffix}")
+                assert_clean_tmp(root)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+
+
+# --------------------------------------------------------------------------
+# BUSCO / QUAST
+# --------------------------------------------------------------------------
+def test_busco():
+    shell = shell_for(default_shells(), "busco_spades_metabat2")
+    check("set -euo pipefail" in shell, "busco shell not strict")
+    g1 = "results/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined-S1"
+    g2 = "results/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-S1"
+
+    def setup(tmp):
+        root = make_workdir(tmp)
+        stubs.install_busco(root / "stubs")
+        (root / "augustus").mkdir()
+        write_file_gz(root, "results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-S1.1.fa.gz", ">c1\nACGTACGT\n")
+        write_file_gz(root, "results/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-S1.unbinned.1.fa.gz", ">c1\nTTTT\n")
+        return root
+
+    env = lambda root: {"AUGUSTUS_CONFIG_PATH": root / "augustus"}
+    tmp = tempfile.mkdtemp(prefix="oxo-busco-ok-")
+    try:
+        root = setup(tmp)
+        write_file(root, g1 + "/stale_old.txt", "old")
+        p = run_shell(shell, root, env(root))
+        check(p.returncode == 0, f"busco normal failed: {p.stderr}")
+        for g in (g1, g2):
+            s = root / g / "S1-auto-busco.batch_summary.txt"
+            check(s.exists() and s.stat().st_size > 0, f"busco summary missing in {g}")
+            check("Run failed" not in s.read_text(), "busco summary kept failure line")
+        check(not (root / g1 / "stale_old.txt").exists(), "busco stale output not cleared")
+        check(any((root / g1).glob("short_summary.*.txt")), "busco short summary missing")
+        check((root / g1 / "S1-auto-busco.log").stat().st_size > 0, "busco log missing")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    for mode, label in [("fail_after_output", "tool failure"), ("missing_summary", "missing summary")]:
+        tmp = tempfile.mkdtemp(prefix="oxo-busco-fail-")
+        try:
+            root = setup(tmp)
+            write_file(root, g1 + "/stale_old.txt", "old")
+            p = run_shell(shell, root, {**env(root), "BUSCO_STUB_MODE": mode})
+            check(p.returncode != 0, f"busco {label} was masked")
+            check(not (root / g1).exists(), f"busco {label} left group output")
+            check(not (root / g2).exists(), f"busco {label} left chunk output")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    # Second-group failure must not publish the first group (all-or-nothing staging).
+    tmp = tempfile.mkdtemp(prefix="oxo-busco-failsecond-")
+    try:
+        root = setup(tmp)
+        write_file(root, g1 + "/stale_old.txt", "old")
+        (root / "count.txt").write_text("0")
+        p = run_shell(shell, root, {**env(root), "BUSCO_STUB_MODE": "fail_on_second",
+                                    "BUSCO_COUNT_FILE": root / "count.txt"})
+        check(p.returncode != 0, "busco second-group failure was masked")
+        check(not (root / g1).exists(), "busco second-group failure published first-group output")
+        check(not (root / g2).exists(), "busco second-group failure published second-group output")
+        check(int((root / "count.txt").read_text()) == 2, "busco stub did not reach second group")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # BUSCO's own explicit 'Run failed' marker is preserved honestly.
+    tmp = tempfile.mkdtemp(prefix="oxo-busco-runfailed-")
+    try:
+        root = setup(tmp)
+        p = run_shell(shell, root, {**env(root), "BUSCO_STUB_MODE": "run_failed"})
+        check(p.returncode == 0, f"busco run_failed branch failed unexpectedly: {p.stderr}")
+        for g in (g1, g2):
+            check((root / g / "S1-auto-busco.batch_summary.txt").exists(), "busco failed summary missing")
+            check((root / g / "S1-auto-busco.batch_summary.failed.txt").stat().st_size > 0,
+                  "busco failed marker missing")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # Zero-input honest path: busco not invoked; explicit empty summary + marker.
+    tmp = tempfile.mkdtemp(prefix="oxo-busco-zero-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_busco(root / "stubs")
+        (root / "augustus").mkdir()
+        p = run_shell(shell, root, {**env(root), "BUSCO_STUB_MODE": "forbid"})
+        check(p.returncode == 0, f"busco zero-input path failed: {p.stderr}")
+        for g in (g1, g2):
+            s = root / g / "S1-auto-busco.batch_summary.txt"
+            m = root / g / "S1-auto-busco.batch_summary.failed.txt"
+            check(s.exists() and s.stat().st_size == 0, "busco zero-input summary should be empty")
+            check(m.exists() and m.stat().st_size > 0, "busco zero-input marker missing")
+        check(not (root / "stub_args.txt").exists(), "busco was invoked for zero-input group")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_quast():
+    shell = shell_for(default_shells(), "quast_bins_spades_metabat2")
+    check("set -euo pipefail" in shell, "quast shell not strict")
+    s1 = "results/GenomeBinning/QC/SPAdes-MetaBAT2-unclassified-unrefined-S1-quast_summary.tsv"
+    s2 = "results/GenomeBinning/QC/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-S1-quast_summary.tsv"
+    qdir = "results/GenomeBinning/QC/QUAST"
+
+    def setup(tmp):
+        root = make_workdir(tmp)
+        stubs.install_quast(root / "stubs")
+        write_file_gz(root, "results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-S1.1.fa.gz", ">c1\nACGT\n")
+        write_file_gz(root, "results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-S1.2.fa.gz", ">c2\nACGT\n")
+        write_file_gz(root, "results/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-S1.unbinned.1.fa.gz", ">c3\nACG\n")
+        return root
+
+    tmp = tempfile.mkdtemp(prefix="oxo-quast-ok-")
+    try:
+        root = setup(tmp)
+        write_file(root, s1, "old\n")
+        write_file(root, qdir + "/SPAdes-MetaBAT2-S1.old.fa.gz/old.txt", "old")
+        p = run_shell(shell, root)
+        check(p.returncode == 0, f"quast normal failed: {p.stderr}")
+        check((root / s1).stat().st_size > 0 and (root / s2).stat().st_size > 0, "quast summaries missing")
+        lines = (root / s1).read_text().splitlines()
+        check(len(lines) == 3, f"quast summary expected header+2 rows, got {lines}")
+        check(not (root / qdir / "SPAdes-MetaBAT2-S1.old.fa.gz").exists(), "quast stale dir not cleared")
+        check(len(list((root / qdir).glob("*.fa.gz"))) >= 3, "quast per-bin dirs missing")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    for mode, label in [
+        ("fail_on_second", "second-bin failure"),
+        ("missing_report", "missing report"),
+        ("fail_first", "first-bin failure"),
+    ]:
+        tmp = tempfile.mkdtemp(prefix="oxo-quast-fail-")
+        try:
+            root = setup(tmp)
+            write_file(root, s1, "old\n")
+            write_file(root, qdir + "/SPAdes-MetaBAT2-S1.old.fa.gz/old.txt", "old")
+            (root / "count.txt").write_text("0")
+            p = run_shell(shell, root, {"QUAST_STUB_MODE": mode, "QUAST_COUNT_FILE": root / "count.txt"})
+            check(p.returncode != 0, f"quast {label} was masked")
+            check(not (root / s1).exists() and not (root / s2).exists(),
+                  f"quast {label} left summary")
+            check(not list((root / qdir).glob("*.fa.gz")) if (root / qdir).exists() else True,
+                  f"quast {label} left public QUAST dirs")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    # Second-group (chunk) failure after a successful bins group must leave no public output.
+    tmp = tempfile.mkdtemp(prefix="oxo-quast-failsecond-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_quast(root / "stubs")
+        write_file_gz(root, "results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-S1.1.fa.gz", ">c1\nACGT\n")
+        write_file_gz(root, "results/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-S1.unbinned.1.fa.gz", ">c2\nTTTT\n")
+        write_file(root, s1, "old\n")
+        (root / "count.txt").write_text("0")
+        p = run_shell(shell, root, {"QUAST_STUB_MODE": "fail_on_second",
+                                    "QUAST_COUNT_FILE": root / "count.txt"})
+        check(p.returncode != 0, "quast second-group failure was masked")
+        check(not (root / s1).exists() and not (root / s2).exists(),
+              "quast second-group failure left public summary")
+        check(not list((root / qdir).glob("*.fa.gz")) if (root / qdir).exists() else True,
+              "quast second-group failure left public QUAST dir from first group")
+        check(int((root / "count.txt").read_text()) == 2, "quast stub did not reach second group")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # Zero-input honest path
+    tmp = tempfile.mkdtemp(prefix="oxo-quast-zero-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_quast(root / "stubs")
+        p = run_shell(shell, root, {"QUAST_STUB_MODE": "forbid"})
+        check(p.returncode == 0, f"quast zero-input path failed: {p.stderr}")
+        for s in (s1, s2):
+            check((root / s).exists() and (root / s).stat().st_size == 0,
+                  f"quast zero-input summary should be empty: {s}")
+        check(not (root / "stub_args.txt").exists(), "quast invoked for zero-input group")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_extra_04_rules():
+    shells = default_shells()
+    # seqkit stats
+    shell = shell_for(shells, "seqkit_spades_metabat2")
+    check("set -euo pipefail" in shell, "seqkit shell not strict")
+    for mode, expect_ok, label in [("success", True, "normal"), ("fail_after_output", False, "failure")]:
+        tmp = tempfile.mkdtemp(prefix="oxo-seqkit-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_seqkit_split_concoct_stubs(root / "stubs")
+            write_file_gz(root, "results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-S1.1.fa.gz", ">c1\nACGT\n")
+            write_file(root, "intermediates/binning/seqkit/SPAdes-MetaBAT2-S1.tsv", "old")
+            p = run_shell(shell, root, {"SEQKIT_STUB_MODE": mode})
+            out = root / "intermediates/binning/seqkit/SPAdes-MetaBAT2-S1.tsv"
+            if expect_ok:
+                check(p.returncode == 0, f"seqkit {label} failed: {p.stderr}")
+                check(out.stat().st_size > 0 and "old" not in out.read_text(), "seqkit output missing/stale")
+            else:
+                check(p.returncode != 0, f"seqkit {label} masked as success")
+                check(not out.exists(), f"seqkit {label} left output")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    tmp = tempfile.mkdtemp(prefix="oxo-seqkit-zero-")
+    try:
+        root = make_workdir(tmp)
+        stubs.install_seqkit_split_concoct_stubs(root / "stubs")
+        p = run_shell(shell, root, {"SEQKIT_STUB_MODE": "forbid"})
+        check(p.returncode == 0, f"seqkit zero-bin failed: {p.stderr}")
+        out = root / "intermediates/binning/seqkit/SPAdes-MetaBAT2-S1.tsv"
+        check(out.exists() and out.stat().st_size == 0, "seqkit zero-bin output should be empty")
+        check(not (root / "stub_args.txt").exists(), "seqkit invoked for zero-bin input")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # split_fasta
+    shell = shell_for(shells, "split_fasta_metabat2_spades")
+    check("set -euo pipefail" in shell, "split_fasta shell not strict")
+    for mode, expect_ok, label in [("success", True, "normal"),
+                                   ("no_chunks", True, "zero-chunk"),
+                                   ("fail_after_output", False, "failure")]:
+        tmp = tempfile.mkdtemp(prefix="oxo-split-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_seqkit_split_concoct_stubs(root / "stubs")
+            write_file_gz(root, "intermediates/binning/metabat2/S1/SPAdes-MetaBAT2-S1.unbinned.fa.gz", ">c1\nACGT\n")
+            write_file_gz(root, "results/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-S1.unbinned.999.fa.gz", b">old\nA\n")
+            p = run_shell(shell, root, {"SPLIT_STUB_MODE": mode})
+            if expect_ok:
+                check(p.returncode == 0, f"split_fasta {label} failed: {p.stderr}")
+                disc = root / "results/GenomeBinning/MetaBAT2/unbinned/discarded"
+                check(gz_nonempty(disc / "SPAdes-MetaBAT2-S1.unbinned.pooled.fa.gz"),
+                      f"split_fasta {label} pooled missing")
+                check(gz_nonempty(disc / "SPAdes-MetaBAT2-S1.unbinned.remaining.fa.gz"),
+                      f"split_fasta {label} remaining missing")
+                check(not (root / "results/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-S1.unbinned.999.fa.gz").exists(),
+                      "split_fasta stale chunk not cleared")
+                chunk = root / "results/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-S1.unbinned.1.fa.gz"
+                if mode == "success":
+                    check(chunk.exists() and gz_nonempty(chunk), "split_fasta chunk missing")
+                else:
+                    check(not chunk.exists(), "split_fasta zero-chunk path created a chunk")
+            else:
+                check(p.returncode != 0, f"split_fasta {label} masked as success")
+                check(not list((root / "results/GenomeBinning/MetaBAT2/unbinned/discarded").glob("*"))
+                      if (root / "results/GenomeBinning/MetaBAT2/unbinned/discarded").exists() else True,
+                      "split_fasta failure published discarded files")
+                check(not (root / "results/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-S1.unbinned.1.fa.gz").exists(),
+                      "split_fasta failure published chunk")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    # concoct extract (real CONCOCT behavior: no mkdir in script, numeric
+    # cluster files, contig_id/cluster_id CSV, upstream prefixed names)
+    shell = shell_for(shells, "concoct_extract_spades")
+    check("set -euo pipefail" in shell, "concoct_extract shell not strict")
+    for mode, expect_ok, expect_bins, label in [
+        ("success", True, 2, "normal"),
+        ("partial_cluster", True, 1, "single-cluster"),
+        ("fail_after_output", False, 0, "failure"),
+        ("no_bins", False, 0, "no-bins"),
+    ]:
+        tmp = tempfile.mkdtemp(prefix="oxo-concoct-extract-")
+        try:
+            root = make_workdir(tmp)
+            stubs.install_seqkit_split_concoct_stubs(root / "stubs")
+            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n>c2\nTTTT\n")
+            write_file(root, "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.csv",
+                       "contig_id,cluster_id\nc1,1\nc2,2\n")
+            write_file_gz(root, "results/GenomeBinning/CONCOCT/bins/1.fa.gz", b">stale\nA\n")
+            p = run_shell(shell, root, {"CONCOCT_EXTRACT_STUB_MODE": mode})
+            outdir = root / "results/GenomeBinning/CONCOCT/bins"
+            if expect_ok:
+                check(p.returncode == 0, f"concoct_extract {label} failed: {p.stderr}")
+                bins = sorted(outdir.glob("SPAdes-CONCOCT-S1_*.fa.gz"))
+                check(len(bins) == expect_bins, f"concoct_extract {label} prefixed bins wrong: {bins}")
+                check(all(gz_nonempty(b) for b in bins), f"concoct_extract {label} empty bin")
+                check(not (outdir / "1.fa.gz").exists(), "concoct_extract left unprefixed public residue")
+                check(not list(outdir.glob("[0-9]*.fa.gz")), "concoct_extract left unprefixed numeric files")
+            else:
+                check(p.returncode != 0, f"concoct_extract {label} masked as success")
+                check(not list(outdir.glob("*")) if outdir.exists() else True,
+                      f"concoct_extract {label} published bins")
+            assert_clean_tmp(root)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+
+TESTS = [
+    test_metabat2_spades,
+    test_maxbin2_spades,
+    test_comebin_spades,
+    test_semibin_spades,
+    test_metabinner,
+    test_bowtie2_align,
+    test_prodigal,
+    test_busco,
+    test_quast,
+    test_extra_04_rules,
+]
+
+
+def main():
+    failures = []
+    for fn in TESTS:
+        try:
+            fn()
+            print(f"PASS {fn.__name__}")
+        except Exception as exc:
+            failures.append((fn.__name__, exc))
+            print(f"FAIL {fn.__name__}: {exc}")
+    if failures:
+        print(f"\n{len(failures)} boundary test group(s) failed")
+        return 1
+    print("\nAll boundary-stub tests passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
