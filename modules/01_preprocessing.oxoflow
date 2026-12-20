@@ -420,16 +420,20 @@ wd=$(pwd)
 out1="$wd/intermediates/QC_shortreads/adapterremoval/{sample}_run1_ar2.pair1.truncated.fastq.gz"
 out2="$wd/intermediates/QC_shortreads/adapterremoval/{sample}_run1_ar2.pair2.truncated.fastq.gz"
 outset="$wd/{config.out_dir}/QC_shortreads/adapterremoval/{sample}/{sample}_run1_ar2.settings"
-[ -s "$wd/{input[0]}" ] || { echo "adapterremoval: missing/empty R1 input for {sample}" 1>&2; exit 1; }
-[ -s "$wd/{input[1]}" ] || { echo "adapterremoval: missing/empty R2 input for {sample}" 1>&2; exit 1; }
+src1="{input[0]}"
+src2="{input[1]}"
+case "$src1" in /*) ;; *) src1="$wd/$src1" ;; esac
+case "$src2" in /*) ;; *) src2="$wd/$src2" ;; esac
+[ -s "$src1" ] || { echo "adapterremoval: missing/empty R1 input $src1" 1>&2; exit 1; }
+[ -s "$src2" ] || { echo "adapterremoval: missing/empty R2 input $src2" 1>&2; exit 1; }
 rm -f "$out1" "$out2" "$outset"
 mkdir -p "$wd/intermediates/QC_shortreads/adapterremoval" "$wd/{config.out_dir}/QC_shortreads/adapterremoval/{sample}"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-adapterremoval-{sample}-XXXXXX")
 cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
 cd "$scratch"
-ln -sf "$wd/{input[0]}" r1.fastq.gz
-ln -sf "$wd/{input[1]}" r2.fastq.gz
+ln -sf "$src1" r1.fastq.gz
+ln -sf "$src2" r2.fastq.gz
 if [ "{config.adapterremoval_trim_quality_stretch}" = "true" ]; then
     trim_arg="--trim_qualities"
 else
@@ -492,16 +496,20 @@ out_p2="$wd/intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.pa
 out_u1="$wd/intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.unpaired.trim_1.fastq.gz"
 out_u2="$wd/intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.unpaired.trim_2.fastq.gz"
 outlog="$wd/{config.out_dir}/QC_shortreads/trimmomatic/{sample}/{sample}_run1_trimmomatic_trim.log"
-[ -s "$wd/{input[0]}" ] || { echo "trimmomatic: missing/empty R1 input for {sample}" 1>&2; exit 1; }
-[ -s "$wd/{input[1]}" ] || { echo "trimmomatic: missing/empty R2 input for {sample}" 1>&2; exit 1; }
+src1="{input[0]}"
+src2="{input[1]}"
+case "$src1" in /*) ;; *) src1="$wd/$src1" ;; esac
+case "$src2" in /*) ;; *) src2="$wd/$src2" ;; esac
+[ -s "$src1" ] || { echo "trimmomatic: missing/empty R1 input $src1" 1>&2; exit 1; }
+[ -s "$src2" ] || { echo "trimmomatic: missing/empty R2 input $src2" 1>&2; exit 1; }
 rm -f "$out_p1" "$out_p2" "$out_u1" "$out_u2" "$outlog"
 mkdir -p "$wd/intermediates/QC_shortreads/trimmomatic" "$wd/{config.out_dir}/QC_shortreads/trimmomatic/{sample}"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-trimmomatic-{sample}-XXXXXX")
 cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
 cd "$scratch"
-ln -sf "$wd/{input[0]}" r1.fastq.gz
-ln -sf "$wd/{input[1]}" r2.fastq.gz
+ln -sf "$src1" r1.fastq.gz
+ln -sf "$src2" r2.fastq.gz
 trimmomatic \
     PE \
     -threads {threads} \

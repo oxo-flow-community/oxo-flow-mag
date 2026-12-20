@@ -373,8 +373,8 @@ cd "$scratch"
 ln -sf "$r1" r1.fastq.gz
 ln -sf "$r2" r2.fastq.gz
 ln -sf "$lr_input" lr.fastq.gz
-spades.py --meta $LR_MODE --threads {threads} --memory $(( {effective_memory_mb} / 1024 )) \\
-    -1 r1.fastq.gz -2 r2.fastq.gz lr.fastq.gz -o ./
+spades.py --meta "$LR_MODE" lr.fastq.gz --threads {threads} --memory $(( {effective_memory_mb} / 1024 )) \\
+    -1 r1.fastq.gz -2 r2.fastq.gz -o ./
 [ -s scaffolds.fasta ] || { echo "spades_hybrid: spades.py produced no non-empty scaffolds for {sample}" 1>&2; exit 1; }
 [ -s spades.log ] || { echo "spades_hybrid: spades.py produced no log for {sample}" 1>&2; exit 1; }
 gzip -n -c scaffolds.fasta > SpAdesHybrid-{sample}.scaffolds.fa.gz

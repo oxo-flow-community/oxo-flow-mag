@@ -6,14 +6,17 @@ description = "nf-core/mag 5.5.0 tiara fragment (--bin_domain_classification; of
 # config.bin_domain_classification): TIARA_TIARA classifies the contigs of
 # each assembly, DASTOOL_FASTATOCONTIG2BIN builds the contig-to-bin tables
 # for the bins and the unbinned chunks (upstream SPLIT_FASTA unbins only for
-# MetaBAT2/MaxBin2/MetaBinner), TIARA_CLASSIFY splits each bin set into the
-# six domain dirs with bin/domain_classification.R, and CONCAT_TIARA_TSV
-# fuses all classification tables into tiara_summary.tsv. Everything is
+# MetaBAT2/MaxBin2/MetaBinner), TIARA_CLASSIFY runs
+# bin/domain_classification.R in per-rule scratch on the classification and
+# contig-to-bin tables, and CONCAT_TIARA_TSV fuses all classification tables
+# into tiara_summary.tsv. The tiara_classify_* shells validate the emitted
+# classification TSV and the script's bin2classification.tsv, and publish
+# only that classification TSV; upstream's per-domain bin directories are
+# created only inside scratch and are not published because no ported
+# downstream rule consumes them (MetaEuk runs on all bins; see
+# modules/14_metaeuk.oxoflow). Everything is
 # when-gated on config.bin_domain_classification (upstream
 # params.bin_domain_classification=false), so the default plan is untouched.
-# The domain-classified bins themselves stay as work intermediates (upstream
-# publishes nothing for TIARA_CLASSIFY either; the classification tables are
-# the published outputs).
 # ---------------------------------------------------------------------------
 
 # TIARA_TIARA (label process_medium; upstream ext.args
@@ -962,9 +965,12 @@ conda = "envs/dastool.yaml"
 
 # TIARA_CLASSIFY (label process_single; upstream ext.args
 # --join_prokaryotes, prefix {assembler}-{binner}-{bin}-{id}). The R script
-# is copied verbatim from upstream bin/domain_classification.R. Deviation:
-# the upstream while-loop uses IFS=$"\t" which does not split on tabs in
-# bash; the port uses IFS=$'\t' so the bin->domain copy actually works.
+# is copied verbatim from upstream bin/domain_classification.R and is run in
+# per-rule scratch; the rule validates the classification TSV and the
+# script's bin2classification.tsv, then publishes only the classification
+# TSV. Upstream's per-domain bin directories are created only inside scratch
+# and are not published because no ported downstream rule consumes them
+# (MetaEuk runs on all bins).
 [[rules]]
 name = "tiara_classify_spades_metabat2_bins"
 when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"

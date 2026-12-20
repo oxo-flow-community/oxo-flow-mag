@@ -193,10 +193,65 @@ import os, sys
 args = sys.argv[1:]
 with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
     fh.write("spades.py " + " ".join(args) + "\n")
+
+
+def fail(msg):
+    sys.stderr.write("spades.py stub: invalid CLI: " + msg + "\n")
+    sys.exit(2)
+
+
+# SPAdes 4.1.0 contract: --meta is a flag; --nanopore/--pacbio each take a
+# long-read filename value (nargs=1); -1/-2/-o take values; no positionals.
+opts = {}
+lr_opt = None
+i = 0
+while i < len(args):
+    arg = args[i]
+    if arg == "--meta":
+        if opts.get("meta"):
+            fail("duplicate --meta")
+        opts["meta"] = True
+        i += 1
+    elif arg in ("--nanopore", "--pacbio"):
+        if lr_opt is not None:
+            fail("multiple long-read platform options")
+        if i + 1 >= len(args) or args[i + 1].startswith("-"):
+            fail(arg + " requires a long-read filename value")
+        val = args[i + 1]
+        if val != "lr.fastq.gz":
+            fail("unexpected long-read filename for " + arg + ": " + repr(val))
+        lr_opt = arg
+        i += 2
+    elif arg in ("--threads", "--memory", "-1", "-2", "-o"):
+        if arg in opts:
+            fail("duplicate " + arg)
+        if i + 1 >= len(args) or not args[i + 1]:
+            fail(arg + " requires a value")
+        opts[arg] = args[i + 1]
+        i += 2
+    else:
+        fail("unexpected argument (positional or unknown): " + repr(arg))
+if opts.get("meta") is not True:
+    fail("missing --meta")
+if lr_opt is None:
+    fail("missing --nanopore/--pacbio with long-read filename value")
+expect_mode = os.environ.get("SPADES_EXPECT_MODE", "")
+if expect_mode and lr_opt != "--" + expect_mode:
+    fail("expected --" + expect_mode + ", got " + lr_opt)
+if opts.get("-1") != "r1.fastq.gz" or opts.get("-2") != "r2.fastq.gz":
+    fail("expected -1 r1.fastq.gz -2 r2.fastq.gz")
+if opts.get("-o") != "./":
+    fail("expected -o ./")
+for key in ("--threads", "--memory"):
+    if key not in opts or not opts[key].isdigit():
+        fail(key + " requires a numeric value")
+for fname in (opts["-1"], opts["-2"], "lr.fastq.gz"):
+    if not os.path.isfile(fname) or os.path.getsize(fname) == 0:
+        fail("missing/empty input " + fname)
 mode = os.environ.get("SPADES_HYBRID_STUB_MODE", "success")
 if mode == "fail_no_output":
     sys.exit(1)
-out = args[args.index("-o") + 1]
+out = opts["-o"]
 os.makedirs(out, exist_ok=True)
 if mode == "empty_assembly":
     open(os.path.join(out, "scaffolds.fasta"), "w").close()

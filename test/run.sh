@@ -101,9 +101,10 @@ trap - EXIT
 echo "  LR QC chain on when long_reads + long_reads_qc are set; off by default"
 
 echo "==> Hybrid assembly + pypolca branches"
-# Upstream HYBRID_ASSEMBLY (METASPADESHYBRID, --meta --nanopore/--pacbio;
-# skip_spadeshybrid default false upstream — the port ships it off, gated like
-# every branch) and PYPOLCA_RUN (--run_pypolca, --careful default).
+# Upstream HYBRID_ASSEMBLY (METASPADESHYBRID, `--meta --nanopore <lr>` /
+# `--meta --pacbio <lr>`; skip_spadeshybrid default false upstream — the port
+# ships it off, gated like every branch) and PYPOLCA_RUN (--run_pypolca,
+# --careful default).
 sed -e 's|^long_reads = ""$|long_reads = "test/fixtures/longreads_IL1.fastq.gz"|' \
     -e 's|^skip_spadeshybrid = true$|skip_spadeshybrid = false|' \
     main.oxoflow > .hybrid-test-tmp.oxoflow

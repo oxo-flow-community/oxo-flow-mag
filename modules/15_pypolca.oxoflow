@@ -14,15 +14,23 @@ output = [
     "intermediates/binning_lr/pypolca/alignments/FLYE/{sample}/{sample}.bam",
     "intermediates/binning_lr/pypolca/alignments/FLYE/{sample}/{sample}.bam.bai",
 ]
-depends_on = ["pypolca"]
+depends_on = ["pypolca", "nanoplot_filtered_lr", "host_removal_lr", "filtlong_lr", "nanoq_lr", "chopper_lr", "nanolyse_lr", "porechop_lr", "porechop_abi_lr"]
 description = "minimap2 alignment of the pypolca-polished FLYE assembly to the long reads"
 shell = """
 set -euo pipefail
 wd=$(pwd)
 asm="$wd/{input[0]}"
 [ -s "$asm" ] || { echo "pypolca_minimap2: missing/empty polished assembly $asm for FLYE-{sample}" 1>&2; exit 1; }
-lr="{config.long_reads}"
-case "$lr" in /*) ;; *) lr="$wd/$lr" ;; esac
+lr=""
+for cand in hostremoved filtered nanolyse trimmed; do
+    if [ -s "$wd/intermediates/longread_qc/${cand}.fastq.gz" ]; then lr="$wd/intermediates/longread_qc/${cand}.fastq.gz"; break; fi
+done
+if [ -z "$lr" ]; then
+    case "{config.long_reads}" in
+        /*) lr="{config.long_reads}" ;;
+        *)  lr="$wd/{config.long_reads}" ;;
+    esac
+fi
 [ -s "$lr" ] || { echo "pypolca_minimap2: missing/empty long-read input $lr" 1>&2; exit 1; }
 out_bam="$wd/{output[0]}"
 out_bai="$wd/{output[1]}"
@@ -92,6 +100,7 @@ when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
 input = [
     "intermediates/assembly/pypolca/pypolca-{sample}-flye.fasta",
     "intermediates/binning_lr/pypolca/depths/FLYE-{sample}-depth.txt",
+    "scripts/longread_binning.sh",
 ]
 output = [
     "{config.out_dir}/GenomeBinning/pypolca/FLYE/MetaBAT2/{sample}/bins",
@@ -123,6 +132,7 @@ when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
 input = [
     "intermediates/assembly/pypolca/pypolca-{sample}-flye.fasta",
     "intermediates/binning_lr/pypolca/depths/FLYE-{sample}-depth.txt",
+    "scripts/longread_binning.sh",
 ]
 output = [
     "{config.out_dir}/GenomeBinning/pypolca/FLYE/MaxBin2/{sample}/bins",
@@ -154,6 +164,7 @@ when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
 input = [
     "intermediates/assembly/pypolca/pypolca-{sample}-flye.fasta",
     "intermediates/binning_lr/pypolca/alignments/FLYE/{sample}/{sample}.bam",
+    "scripts/longread_binning.sh",
 ]
 output = [
     "{config.out_dir}/GenomeBinning/pypolca/FLYE/CONCOCT/{sample}/bins",
@@ -229,15 +240,23 @@ output = [
     "intermediates/binning_lr/pypolca/alignments/METAMDBG/{sample}/{sample}.bam",
     "intermediates/binning_lr/pypolca/alignments/METAMDBG/{sample}/{sample}.bam.bai",
 ]
-depends_on = ["pypolca"]
+depends_on = ["pypolca", "nanoplot_filtered_lr", "host_removal_lr", "filtlong_lr", "nanoq_lr", "chopper_lr", "nanolyse_lr", "porechop_lr", "porechop_abi_lr"]
 description = "minimap2 alignment of the pypolca-polished METAMDBG assembly to the long reads"
 shell = """
 set -euo pipefail
 wd=$(pwd)
 asm="$wd/{input[0]}"
 [ -s "$asm" ] || { echo "pypolca_minimap2: missing/empty polished assembly $asm for METAMDBG-{sample}" 1>&2; exit 1; }
-lr="{config.long_reads}"
-case "$lr" in /*) ;; *) lr="$wd/$lr" ;; esac
+lr=""
+for cand in hostremoved filtered nanolyse trimmed; do
+    if [ -s "$wd/intermediates/longread_qc/${cand}.fastq.gz" ]; then lr="$wd/intermediates/longread_qc/${cand}.fastq.gz"; break; fi
+done
+if [ -z "$lr" ]; then
+    case "{config.long_reads}" in
+        /*) lr="{config.long_reads}" ;;
+        *)  lr="$wd/{config.long_reads}" ;;
+    esac
+fi
 [ -s "$lr" ] || { echo "pypolca_minimap2: missing/empty long-read input $lr" 1>&2; exit 1; }
 out_bam="$wd/{output[0]}"
 out_bai="$wd/{output[1]}"
@@ -307,6 +326,7 @@ when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
 input = [
     "intermediates/assembly/pypolca/pypolca-{sample}-metamdbg.fasta",
     "intermediates/binning_lr/pypolca/depths/METAMDBG-{sample}-depth.txt",
+    "scripts/longread_binning.sh",
 ]
 output = [
     "{config.out_dir}/GenomeBinning/pypolca/METAMDBG/MetaBAT2/{sample}/bins",
@@ -338,6 +358,7 @@ when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
 input = [
     "intermediates/assembly/pypolca/pypolca-{sample}-metamdbg.fasta",
     "intermediates/binning_lr/pypolca/depths/METAMDBG-{sample}-depth.txt",
+    "scripts/longread_binning.sh",
 ]
 output = [
     "{config.out_dir}/GenomeBinning/pypolca/METAMDBG/MaxBin2/{sample}/bins",
@@ -369,6 +390,7 @@ when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
 input = [
     "intermediates/assembly/pypolca/pypolca-{sample}-metamdbg.fasta",
     "intermediates/binning_lr/pypolca/alignments/METAMDBG/{sample}/{sample}.bam",
+    "scripts/longread_binning.sh",
 ]
 output = [
     "{config.out_dir}/GenomeBinning/pypolca/METAMDBG/CONCOCT/{sample}/bins",

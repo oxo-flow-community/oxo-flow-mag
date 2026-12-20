@@ -334,11 +334,139 @@ def test_hybrid_pypolca_wiring():
     assert_clean_tmp(root)
 
 
+def test_pypolca_longread_qc_stream():
+    longreads = str(REPO / "test/fixtures/longreads_IL1.fastq.gz")
+    qc_repl = [
+        ('long_reads = ""', f'long_reads = "{longreads}"'),
+        ("long_reads_qc = false", "long_reads_qc = true"),
+    ]
+    repl = qc_repl + [("run_pypolca = false", "run_pypolca = true")]
+
+    # Graph: long_reads_qc + run_pypolca schedules QC and pypolca downstream.
+    vroot = g2.make_variant(g2.temp_dir("g2-pypolca-qc-plan-"), repl)
+    plan = g2.dryrun_plan(vroot, samples="S1")
+    status = {p["name"]: p["status"] for p in plan["plan"]}
+    for n in ("porechop_abi_lr", "chopper_lr", "nanoplot_filtered_lr",
+              "pypolca_minimap2_flye_cohort_S1",
+              "pypolca_minimap2_metamdbg_cohort_S1",
+              "pypolca_depths_flye_cohort_S1",
+              "pypolca_metabat2_flye_cohort_S1",
+              "pypolca_concoct_metamdbg_cohort_S1"):
+        check(status.get(n) == "run",
+              f"pypolca+QC rule {n} not scheduled: {status.get(n)}")
+
+    # Static graph contract: both minimap rules depend on the QC chain and all
+    # six binning rules list the helper script as an input (freshness).
+    mod = tomllib.loads((REPO / "modules/15_pypolca.oxoflow").read_text())
+    rules = {r["name"]: r for r in mod["rules"]}
+    for name in ("pypolca_minimap2_flye", "pypolca_minimap2_metamdbg"):
+        deps = set(rules[name]["depends_on"])
+        for dep in ("pypolca", "nanoplot_filtered_lr", "host_removal_lr",
+                    "filtlong_lr", "nanoq_lr", "chopper_lr", "nanolyse_lr",
+                    "porechop_lr", "porechop_abi_lr"):
+            check(dep in deps, f"{name} missing dependency {dep}")
+    for name in ("pypolca_metabat2_flye", "pypolca_maxbin2_flye",
+                 "pypolca_concoct_flye", "pypolca_metabat2_metamdbg",
+                 "pypolca_maxbin2_metamdbg", "pypolca_concoct_metamdbg"):
+        check("scripts/longread_binning.sh" in rules[name]["input"],
+              f"{name} input omits scripts/longread_binning.sh")
+
+    # Executed combo: run real QC rule shells (porechop_abi + chopper) and then
+    # both pypolca minimap2 shells; they must consume filtered.fastq.gz, not
+    # config.long_reads.
+    pore_shell, _ = g2.shell_variant("porechop_abi_lr", qc_repl)
+    chop_shell, _ = g2.shell_variant("chopper_lr", qc_repl)
+    flye_shell, _ = g2.shell_variant("pypolca_minimap2_flye", repl)
+    meta_shell, _ = g2.shell_variant("pypolca_minimap2_metamdbg", repl)
+
+    root = fresh("g2-pypolca-qc-exec-", gstubs.install_lr_qc_stubs,
+                 gstubs.install_lr_binning_stubs)
+    os.symlink(REPO / "assets", root / "assets")
+    g2.write_file(root, "intermediates/assembly/pypolca/pypolca-S1-flye.fasta",
+                  ">c1\nACGTACGT\n")
+    g2.write_file(root, "intermediates/assembly/pypolca/pypolca-S1-metamdbg.fasta",
+                  ">c1\nACGTACGT\n")
+    p = run_shell(pore_shell, root)
+    check(p.returncode == 0, f"porechop_abi_lr failed: {p.stderr}")
+    p = run_shell(chop_shell, root)
+    check(p.returncode == 0, f"chopper_lr failed: {p.stderr}")
+    filtered = root / "intermediates/longread_qc/filtered.fastq.gz"
+    check(filtered.exists() and read_gz(filtered), "QC filtered output missing")
+
+    def selected_input(run_root=None):
+        run_root = run_root or root
+        args = (run_root / "stub_args.txt").read_text()
+        lines = [ln for ln in args.splitlines()
+                 if ln.startswith("minimap2 ") and " -a " in ln]
+        check(lines, f"minimap2 alignment not invoked: {args}")
+        return Path(lines[-1].split()[-1]).resolve()
+
+    p = run_shell(flye_shell, root, {"MINIMAP2_STUB_MODE": "success"})
+    check(p.returncode == 0, f"pypolca_minimap2_flye with QC failed: {p.stderr}")
+    check(selected_input() == filtered.resolve(),
+          f"pypolca FLYE used {selected_input()}, expected {filtered}")
+    p = run_shell(meta_shell, root)
+    check(p.returncode == 0, f"pypolca_minimap2_metamdbg with QC failed: {p.stderr}")
+    check(selected_input() == filtered.resolve(),
+          f"pypolca METAMDBG used {selected_input()}, expected {filtered}")
+
+    # Priority: hostremoved > filtered > nanolyse > trimmed.
+    for name in ("hostremoved", "filtered", "nanolyse", "trimmed"):
+        g2.write_gz(root, f"intermediates/longread_qc/{name}.fastq.gz",
+                    "@r\nACGT\n+\nIIII\n")
+    for expected, remove_after in (("hostremoved", "hostremoved"),
+                                   ("filtered", "filtered"),
+                                   ("nanolyse", "nanolyse"),
+                                   ("trimmed", None)):
+        p = run_shell(flye_shell, root)
+        check(p.returncode == 0,
+              f"pypolca minimap2 priority {expected} failed: {p.stderr}")
+        want = (root / f"intermediates/longread_qc/{expected}.fastq.gz").resolve()
+        check(selected_input() == want,
+              f"pypolca minimap2 picked {selected_input()}, expected {want}")
+        if remove_after:
+            (root / f"intermediates/longread_qc/{remove_after}.fastq.gz").unlink()
+
+    # Mutation: restoring the old raw-read assignment must ignore QC output.
+    new_lr = '''lr=""
+for cand in hostremoved filtered nanolyse trimmed; do
+    if [ -s "$wd/intermediates/longread_qc/${cand}.fastq.gz" ]; then lr="$wd/intermediates/longread_qc/${cand}.fastq.gz"; break; fi
+done
+if [ -z "$lr" ]; then
+    case "{config.long_reads}" in
+        /*) lr="{config.long_reads}" ;;
+        *)  lr="$wd/{config.long_reads}" ;;
+    esac
+fi'''
+    old_lr = 'lr="{config.long_reads}"\ncase "$lr" in /*) ;; *) lr="$wd/$lr" ;; esac'
+    mut_shell, _ = g2.shell_variant(
+        "pypolca_minimap2_flye", repl,
+        patches=[("modules/15_pypolca.oxoflow", "pypolca_minimap2_flye",
+                  new_lr, old_lr)])
+    rootm = fresh("g2-pypolca-qc-mut-", gstubs.install_lr_qc_stubs,
+                  gstubs.install_lr_binning_stubs)
+    g2.write_file(rootm, "intermediates/assembly/pypolca/pypolca-S1-flye.fasta",
+                  ">c1\nACGTACGT\n")
+    g2.write_gz(rootm, "intermediates/longread_qc/filtered.fastq.gz",
+                "@r\nACGT\n+\nIIII\n")
+    p = run_shell(mut_shell, rootm)
+    check(p.returncode == 0,
+          f"pypolca raw-input mutation failed unexpectedly: {p.stderr}")
+    gotm = selected_input(rootm)
+    check(gotm == Path(longreads).resolve(),
+          f"pypolca raw-input mutation did not use config.long_reads: {gotm}")
+    check(gotm != (rootm / "intermediates/longread_qc/filtered.fastq.gz").resolve(),
+          "pypolca raw-input mutation still selected the QC stream")
+    assert_clean_tmp(root)
+    assert_clean_tmp(rootm)
+
+
 def main():
     tests = [
         test_tiara_branch,
         test_ancient_dna_scripts_and_summary,
         test_hybrid_pypolca_wiring,
+        test_pypolca_longread_qc_stream,
     ]
     for fn in tests:
         fn()

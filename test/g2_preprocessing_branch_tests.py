@@ -99,6 +99,45 @@ def test_bbnorm_adapter_trimmomatic():
     check(p.returncode == 0, "trimmomatic strict-mode mutation not caught")
     assert_clean_tmp(root)
 
+    # Absolute config.input_dir: both shells must resolve absolute input paths
+    # before [ -s ]/ln -sf (regression from the prior $wd/{input} form).
+    absdir = g2.temp_dir("g2-abs-input-")
+    g2.write_gz(absdir, "S1_R1.fastq.gz", "@r\nACGT\n+\nIIII\n")
+    g2.write_gz(absdir, "S1_R2.fastq.gz", "@r\nTGCA\n+\nIIII\n")
+    abs_repl = [('input_dir = "test/fixtures/raw"', f'input_dir = "{absdir}"')]
+    cases = [
+        ("adapterremoval_pe",
+         [('clip_tool = "fastp"', 'clip_tool = "adapterremoval"')] + abs_repl,
+         "g2-adapter-abs-",
+         "intermediates/QC_shortreads/adapterremoval/S1_run1_ar2.pair1.truncated.fastq.gz",
+         "adapterremoval"),
+        ("trimmomatic",
+         [('clip_tool = "fastp"', 'clip_tool = "trimmomatic"')] + abs_repl,
+         "g2-trim-abs-",
+         "intermediates/QC_shortreads/trimmomatic/S1_run1_trimmomatic.paired.trim_1.fastq.gz",
+         "trimmomatic"),
+    ]
+    for rule, repl, prefix, out_rel, label in cases:
+        shell_abs, _ = g2.shell_variant(rule, repl)
+        root_abs = fresh(prefix, bstubs.install_preprocessing_branch_stubs)
+        p = run_shell(shell_abs, root_abs)
+        check(p.returncode == 0, f"{label} absolute input_dir failed: {p.stderr}")
+        check((root_abs / out_rel).exists() and read_gz(root_abs / out_rel),
+              f"{label} absolute input_dir output missing")
+        mut = shell_abs.replace(
+            'case "$src1" in /*) ;; *) src1="$wd/$src1" ;; esac',
+            'src1="$wd/$src1"', 1)
+        mut = mut.replace(
+            'case "$src2" in /*) ;; *) src2="$wd/$src2" ;; esac',
+            'src2="$wd/$src2"', 1)
+        check(mut != shell_abs, f"{label} absolute-path mutation anchor missing")
+        root_mut = fresh(prefix + "mut-", bstubs.install_preprocessing_branch_stubs)
+        p = run_shell(mut, root_mut)
+        check(p.returncode != 0,
+              f"{label} absolute input_dir regression mutation not caught")
+        assert_clean_tmp(root_abs)
+        assert_clean_tmp(root_mut)
+
 
 def test_preprocessing_plan_flips():
     def run_names(repl):
@@ -291,12 +330,22 @@ def test_spades_hybrid_and_pypolca_shells():
                     "@r\nACGT\n+\nIIII\n")
         g2.write_gz(root, "intermediates/QC_shortreads/remove_phix/S1_run1_phix_removed_2.unmapped.fastq.gz",
                     "@r\nTGCA\n+\nIIII\n")
-        p = run_shell(shell, root, {"SPADES_HYBRID_STUB_MODE": mode})
+        p = run_shell(shell, root, {"SPADES_HYBRID_STUB_MODE": mode,
+                                    "SPADES_EXPECT_MODE": "nanopore"})
         hyb = root / "intermediates/assembly/SPAdesHybrid/SPAdesHybrid-S1.scaffolds.fa.gz"
         canon = root / "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa.gz"
         log = root / "results/Assembly/SPAdesHybrid/SPAdesHybrid-S1.spades.log"
         if ok:
             check(p.returncode == 0, f"spades_hybrid failed: {p.stderr}")
+            args = (root / "stub_args.txt").read_text()
+            spades_lines = [ln for ln in args.splitlines()
+                            if ln.startswith("spades.py ")]
+            check(spades_lines, "spades.py stub was not invoked")
+            line = spades_lines[-1]
+            check("--meta" in line and "--nanopore lr.fastq.gz" in line,
+                  f"unexpected SPAdes hybrid CLI: {line}")
+            check(line.split().count("lr.fastq.gz") == 1,
+                  f"long-read input passed more than once in SPAdes CLI: {line}")
             check(hyb.exists() and read_gz(hyb), "spades_hybrid output missing/empty")
             check(canon.exists() and read_gz(canon), "hybrid canonical SPAdes assembly missing")
             check(log.exists() and log.stat().st_size > 0, "spades_hybrid log missing")
@@ -316,6 +365,49 @@ def test_spades_hybrid_and_pypolca_shells():
             check(not hyb.exists() and not canon.exists() and not log.exists(),
                   f"spades_hybrid {mode} published outputs")
         assert_clean_tmp(root)
+
+    # PacBio platform maps to --pacbio with its filename value (not a bare flag).
+    lr_repl_pacbio = lr_repl + [
+        ('long_reads_platform = "--nano-raw"', 'long_reads_platform = "--pacbio-raw"')]
+    shell_pb, _ = g2.shell_variant("spades_hybrid", lr_repl_pacbio)
+    root = fresh("g2-spades-hybrid-pacbio-", bstubs.install_hybrid_stubs)
+    g2.write_gz(root, "intermediates/QC_shortreads/remove_phix/S1_run1_phix_removed_1.unmapped.fastq.gz",
+                "@r\nACGT\n+\nIIII\n")
+    g2.write_gz(root, "intermediates/QC_shortreads/remove_phix/S1_run1_phix_removed_2.unmapped.fastq.gz",
+                "@r\nTGCA\n+\nIIII\n")
+    p = run_shell(shell_pb, root, {"SPADES_HYBRID_STUB_MODE": "success",
+                                   "SPADES_EXPECT_MODE": "pacbio"})
+    check(p.returncode == 0, f"spades_hybrid pacbio failed: {p.stderr}")
+    args = (root / "stub_args.txt").read_text()
+    pb_lines = [ln for ln in args.splitlines() if ln.startswith("spades.py ")]
+    check(pb_lines and "--meta" in pb_lines[-1]
+          and "--pacbio lr.fastq.gz" in pb_lines[-1],
+          f"unexpected SPAdes hybrid pacbio CLI: {pb_lines}")
+    assert_clean_tmp(root)
+
+    # Mutation: pre-fix bare flag + trailing positional CLI must be rejected by
+    # the SPAdes 4.1.0 contract stub and publish no outputs.
+    mut = shell.replace(
+        'spades.py --meta "$LR_MODE" lr.fastq.gz --threads',
+        'spades.py --meta "$LR_MODE" --threads', 1)
+    mut = mut.replace(
+        '-1 r1.fastq.gz -2 r2.fastq.gz -o ./',
+        '-1 r1.fastq.gz -2 r2.fastq.gz lr.fastq.gz -o ./', 1)
+    check(mut != shell and " lr.fastq.gz --threads" not in mut,
+          "spades_hybrid CLI mutation anchor changed")
+    root = fresh("g2-spades-hybrid-oldcli-", bstubs.install_hybrid_stubs)
+    g2.write_gz(root, "intermediates/QC_shortreads/remove_phix/S1_run1_phix_removed_1.unmapped.fastq.gz",
+                "@r\nACGT\n+\nIIII\n")
+    g2.write_gz(root, "intermediates/QC_shortreads/remove_phix/S1_run1_phix_removed_2.unmapped.fastq.gz",
+                "@r\nTGCA\n+\nIIII\n")
+    p = run_shell(mut, root, {"SPADES_EXPECT_MODE": "nanopore"})
+    check(p.returncode != 0, "old SPAdes hybrid CLI was accepted")
+    hyb = root / "intermediates/assembly/SPAdesHybrid/SPAdesHybrid-S1.scaffolds.fa.gz"
+    canon = root / "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa.gz"
+    log = root / "results/Assembly/SPAdesHybrid/SPAdesHybrid-S1.spades.log"
+    check(not hyb.exists() and not canon.exists() and not log.exists(),
+          "old SPAdes hybrid CLI left outputs")
+    assert_clean_tmp(root)
 
     # pypolca paired and single-read sheet paths.
     repl = [('long_reads = ""', f'long_reads = "{longreads}"'),
