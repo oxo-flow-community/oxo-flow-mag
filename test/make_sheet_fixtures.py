@@ -76,12 +76,12 @@ def build(repo_root):
         write_gz_records(fix / f"S1_lane{lane}_R2.fastq.gz", [r2[i] for i in keep])
 
     rows = [
-        "sample\treads_1\treads_2\treads_layout",
-        f"S2\t{RAW_REL}/S2_R1.fastq.gz\t{RAW_REL}/S2_R2.fastq.gz\tpe",
-        f"SE1\t{RAW_REL}/S1_R1.fastq.gz\t\tsingle",
-        f"IL1\t{FIX_REL}/interleaved_IL1.fastq.gz\t\tinterleaved",
-        f"S1_lane1\t{FIX_REL}/S1_lane1_R1.fastq.gz\t{FIX_REL}/S1_lane1_R2.fastq.gz\tpe",
-        f"S1_lane2\t{FIX_REL}/S1_lane2_R1.fastq.gz\t{FIX_REL}/S1_lane2_R2.fastq.gz\tpe",
+        "sample\treads_1\treads_2\treads_layout\tlane_base",
+        f"S2\t{RAW_REL}/S2_R1.fastq.gz\t{RAW_REL}/S2_R2.fastq.gz\tpe\t",
+        f"SE1\t{RAW_REL}/S1_R1.fastq.gz\t\tsingle\t",
+        f"IL1\t{FIX_REL}/interleaved_IL1.fastq.gz\t\tinterleaved\t",
+        f"S1_lane1\t{FIX_REL}/S1_lane1_R1.fastq.gz\t{FIX_REL}/S1_lane1_R2.fastq.gz\tpe\tS1",
+        f"S1_lane2\t{FIX_REL}/S1_lane2_R1.fastq.gz\t{FIX_REL}/S1_lane2_R2.fastq.gz\tpe\tS1",
     ]
     with open(fix / "reads_sheet.tsv", "w", newline="\n") as fh:
         fh.write("\n".join(rows) + "\n")

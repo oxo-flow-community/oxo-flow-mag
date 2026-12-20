@@ -17,24 +17,27 @@ description = "nf-core/mag 5.5.0 binning_refinement fragment (--refine_bins_dast
 # handles one (assembler, binner) pair; zero-bin groups emit an empty dir.
 [[rules]]
 name = "dastool_rename_pre_spades_metabat2"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBAT2/bins"]
 output = ["intermediates/refinement/renamed_bins/SPAdes-MetaBAT2Refined-{sample}"]
 depends_on = ["metabat2_spades"]
 description = "Rename and decompress the SPAdes MetaBAT2 bins for DAS Tool (upstream RENAME_PREDASTOOL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-outdir=intermediates/refinement/renamed_bins/SPAdes-MetaBAT2Refined-{sample}
+outdir="$wd/intermediates/refinement/renamed_bins/SPAdes-MetaBAT2Refined-{sample}"
+rm -rf "$outdir"
 mkdir -p "$outdir"
-for bin in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}"*.fa.gz; do
+for bin in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}"[._]*.fa.gz; do
     [ -e "$bin" ] || continue
     base=$(basename "$bin" .gz)
-    # DAS Tool works on uncompressed fasta, so decompress gzipped bins first
-    if [[ "$base" =~ SPAdes-MetaBAT2-{sample}.([_[:alnum:]]+).fa ]]; then
+    if [[ "$base" =~ ^SPAdes-MetaBAT2-{sample}[._]([_[:alnum:]]+)[.]fa$ ]]; then
         num=${BASH_REMATCH[1]}
-        gzip -cdf "$bin" > "$wd/$outdir/SPAdes-MetaBAT2Refined-{sample}.${num}.fa"
+        gzip -cdf "$bin" > "$outdir/SPAdes-MetaBAT2Refined-{sample}.${num}.fa"
+        [ -s "$outdir/SPAdes-MetaBAT2Refined-{sample}.${num}.fa" ] || { echo "dastool rename: empty bin $base for {sample}" 1>&2; exit 1; }
     else
-        echo "ERROR: the bin filename $base does not match the expected format 'SPAdes-MetaBAT2-{sample}.([_[:alnum:]]+).fa'!" 1>&2
+        echo "ERROR: the bin filename $base does not match the expected format 'SPAdes-MetaBAT2-{sample}[._]([_[:alnum:]]+).fa'!" 1>&2
         exit 1
     fi
 done
@@ -50,24 +53,27 @@ conda = "envs/gunzip.yaml"
 
 [[rules]]
 name = "dastool_rename_pre_spades_maxbin2"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MaxBin2/bins"]
 output = ["intermediates/refinement/renamed_bins/SPAdes-MaxBin2Refined-{sample}"]
 depends_on = ["maxbin2_spades"]
 description = "Rename and decompress the SPAdes MaxBin2 bins for DAS Tool (upstream RENAME_PREDASTOOL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-outdir=intermediates/refinement/renamed_bins/SPAdes-MaxBin2Refined-{sample}
+outdir="$wd/intermediates/refinement/renamed_bins/SPAdes-MaxBin2Refined-{sample}"
+rm -rf "$outdir"
 mkdir -p "$outdir"
-for bin in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}"*.fa.gz; do
+for bin in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}"[._]*.fa.gz; do
     [ -e "$bin" ] || continue
     base=$(basename "$bin" .gz)
-    # DAS Tool works on uncompressed fasta, so decompress gzipped bins first
-    if [[ "$base" =~ SPAdes-MaxBin2-{sample}.([_[:alnum:]]+).fa ]]; then
+    if [[ "$base" =~ ^SPAdes-MaxBin2-{sample}[._]([_[:alnum:]]+)[.]fa$ ]]; then
         num=${BASH_REMATCH[1]}
-        gzip -cdf "$bin" > "$wd/$outdir/SPAdes-MaxBin2Refined-{sample}.${num}.fa"
+        gzip -cdf "$bin" > "$outdir/SPAdes-MaxBin2Refined-{sample}.${num}.fa"
+        [ -s "$outdir/SPAdes-MaxBin2Refined-{sample}.${num}.fa" ] || { echo "dastool rename: empty bin $base for {sample}" 1>&2; exit 1; }
     else
-        echo "ERROR: the bin filename $base does not match the expected format 'SPAdes-MaxBin2-{sample}.([_[:alnum:]]+).fa'!" 1>&2
+        echo "ERROR: the bin filename $base does not match the expected format 'SPAdes-MaxBin2-{sample}[._]([_[:alnum:]]+).fa'!" 1>&2
         exit 1
     fi
 done
@@ -83,24 +89,27 @@ conda = "envs/gunzip.yaml"
 
 [[rules]]
 name = "dastool_rename_pre_spades_concoct"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/CONCOCT/bins"]
 output = ["intermediates/refinement/renamed_bins/SPAdes-CONCOCTRefined-{sample}"]
 depends_on = ["concoct_extract_spades"]
 description = "Rename and decompress the SPAdes CONCOCT bins for DAS Tool (upstream RENAME_PREDASTOOL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-outdir=intermediates/refinement/renamed_bins/SPAdes-CONCOCTRefined-{sample}
+outdir="$wd/intermediates/refinement/renamed_bins/SPAdes-CONCOCTRefined-{sample}"
+rm -rf "$outdir"
 mkdir -p "$outdir"
-for bin in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"*.fa.gz; do
+for bin in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"[._]*.fa.gz; do
     [ -e "$bin" ] || continue
     base=$(basename "$bin" .gz)
-    # DAS Tool works on uncompressed fasta, so decompress gzipped bins first
-    if [[ "$base" =~ SPAdes-CONCOCT-{sample}.([_[:alnum:]]+).fa ]]; then
+    if [[ "$base" =~ ^SPAdes-CONCOCT-{sample}[._]([_[:alnum:]]+)[.]fa$ ]]; then
         num=${BASH_REMATCH[1]}
-        gzip -cdf "$bin" > "$wd/$outdir/SPAdes-CONCOCTRefined-{sample}.${num}.fa"
+        gzip -cdf "$bin" > "$outdir/SPAdes-CONCOCTRefined-{sample}.${num}.fa"
+        [ -s "$outdir/SPAdes-CONCOCTRefined-{sample}.${num}.fa" ] || { echo "dastool rename: empty bin $base for {sample}" 1>&2; exit 1; }
     else
-        echo "ERROR: the bin filename $base does not match the expected format 'SPAdes-CONCOCT-{sample}.([_[:alnum:]]+).fa'!" 1>&2
+        echo "ERROR: the bin filename $base does not match the expected format 'SPAdes-CONCOCT-{sample}[._]([_[:alnum:]]+).fa'!" 1>&2
         exit 1
     fi
 done
@@ -116,24 +125,27 @@ conda = "envs/gunzip.yaml"
 
 [[rules]]
 name = "dastool_rename_pre_spades_comebin"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/COMEBin/bins"]
 output = ["intermediates/refinement/renamed_bins/SPAdes-COMEBinRefined-{sample}"]
 depends_on = ["comebin_spades"]
 description = "Rename and decompress the SPAdes COMEBin bins for DAS Tool (upstream RENAME_PREDASTOOL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-outdir=intermediates/refinement/renamed_bins/SPAdes-COMEBinRefined-{sample}
+outdir="$wd/intermediates/refinement/renamed_bins/SPAdes-COMEBinRefined-{sample}"
+rm -rf "$outdir"
 mkdir -p "$outdir"
-for bin in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}"*.fa.gz; do
+for bin in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}"[._]*.fa.gz; do
     [ -e "$bin" ] || continue
     base=$(basename "$bin" .gz)
-    # DAS Tool works on uncompressed fasta, so decompress gzipped bins first
-    if [[ "$base" =~ SPAdes-COMEBin-{sample}.([_[:alnum:]]+).fa ]]; then
+    if [[ "$base" =~ ^SPAdes-COMEBin-{sample}[._]([_[:alnum:]]+)[.]fa$ ]]; then
         num=${BASH_REMATCH[1]}
-        gzip -cdf "$bin" > "$wd/$outdir/SPAdes-COMEBinRefined-{sample}.${num}.fa"
+        gzip -cdf "$bin" > "$outdir/SPAdes-COMEBinRefined-{sample}.${num}.fa"
+        [ -s "$outdir/SPAdes-COMEBinRefined-{sample}.${num}.fa" ] || { echo "dastool rename: empty bin $base for {sample}" 1>&2; exit 1; }
     else
-        echo "ERROR: the bin filename $base does not match the expected format 'SPAdes-COMEBin-{sample}.([_[:alnum:]]+).fa'!" 1>&2
+        echo "ERROR: the bin filename $base does not match the expected format 'SPAdes-COMEBin-{sample}[._]([_[:alnum:]]+).fa'!" 1>&2
         exit 1
     fi
 done
@@ -149,24 +161,27 @@ conda = "envs/gunzip.yaml"
 
 [[rules]]
 name = "dastool_rename_pre_spades_metabinner"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBinner/bins"]
 output = ["intermediates/refinement/renamed_bins/SPAdes-MetaBinnerRefined-{sample}"]
 depends_on = ["metabinner_bins_spades"]
 description = "Rename and decompress the SPAdes MetaBinner bins for DAS Tool (upstream RENAME_PREDASTOOL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-outdir=intermediates/refinement/renamed_bins/SPAdes-MetaBinnerRefined-{sample}
+outdir="$wd/intermediates/refinement/renamed_bins/SPAdes-MetaBinnerRefined-{sample}"
+rm -rf "$outdir"
 mkdir -p "$outdir"
-for bin in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}"*.fa.gz; do
+for bin in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}"[._]*.fa.gz; do
     [ -e "$bin" ] || continue
     base=$(basename "$bin" .gz)
-    # DAS Tool works on uncompressed fasta, so decompress gzipped bins first
-    if [[ "$base" =~ SPAdes-MetaBinner-{sample}.([_[:alnum:]]+).fa ]]; then
+    if [[ "$base" =~ ^SPAdes-MetaBinner-{sample}[._]([_[:alnum:]]+)[.]fa$ ]]; then
         num=${BASH_REMATCH[1]}
-        gzip -cdf "$bin" > "$wd/$outdir/SPAdes-MetaBinnerRefined-{sample}.${num}.fa"
+        gzip -cdf "$bin" > "$outdir/SPAdes-MetaBinnerRefined-{sample}.${num}.fa"
+        [ -s "$outdir/SPAdes-MetaBinnerRefined-{sample}.${num}.fa" ] || { echo "dastool rename: empty bin $base for {sample}" 1>&2; exit 1; }
     else
-        echo "ERROR: the bin filename $base does not match the expected format 'SPAdes-MetaBinner-{sample}.([_[:alnum:]]+).fa'!" 1>&2
+        echo "ERROR: the bin filename $base does not match the expected format 'SPAdes-MetaBinner-{sample}[._]([_[:alnum:]]+).fa'!" 1>&2
         exit 1
     fi
 done
@@ -182,24 +197,27 @@ conda = "envs/gunzip.yaml"
 
 [[rules]]
 name = "dastool_rename_pre_spades_semibin2"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/SemiBin2/bins"]
 output = ["intermediates/refinement/renamed_bins/SPAdes-SemiBin2Refined-{sample}"]
 depends_on = ["semibin_spades"]
 description = "Rename and decompress the SPAdes SemiBin2 bins for DAS Tool (upstream RENAME_PREDASTOOL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-outdir=intermediates/refinement/renamed_bins/SPAdes-SemiBin2Refined-{sample}
+outdir="$wd/intermediates/refinement/renamed_bins/SPAdes-SemiBin2Refined-{sample}"
+rm -rf "$outdir"
 mkdir -p "$outdir"
-for bin in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"*.fa.gz; do
+for bin in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"[._]*.fa.gz; do
     [ -e "$bin" ] || continue
     base=$(basename "$bin" .gz)
-    # DAS Tool works on uncompressed fasta, so decompress gzipped bins first
-    if [[ "$base" =~ SPAdes-SemiBin2-{sample}.([_[:alnum:]]+).fa ]]; then
+    if [[ "$base" =~ ^SPAdes-SemiBin2-{sample}[._]([_[:alnum:]]+)[.]fa$ ]]; then
         num=${BASH_REMATCH[1]}
-        gzip -cdf "$bin" > "$wd/$outdir/SPAdes-SemiBin2Refined-{sample}.${num}.fa"
+        gzip -cdf "$bin" > "$outdir/SPAdes-SemiBin2Refined-{sample}.${num}.fa"
+        [ -s "$outdir/SPAdes-SemiBin2Refined-{sample}.${num}.fa" ] || { echo "dastool rename: empty bin $base for {sample}" 1>&2; exit 1; }
     else
-        echo "ERROR: the bin filename $base does not match the expected format 'SPAdes-SemiBin2-{sample}.([_[:alnum:]]+).fa'!" 1>&2
+        echo "ERROR: the bin filename $base does not match the expected format 'SPAdes-SemiBin2-{sample}[._]([_[:alnum:]]+).fa'!" 1>&2
         exit 1
     fi
 done
@@ -215,24 +233,27 @@ conda = "envs/gunzip.yaml"
 
 [[rules]]
 name = "dastool_rename_pre_megahit_metabat2"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBAT2/bins"]
 output = ["intermediates/refinement/renamed_bins/MEGAHIT-MetaBAT2Refined-{sample}"]
 depends_on = ["metabat2_megahit"]
 description = "Rename and decompress the MEGAHIT MetaBAT2 bins for DAS Tool (upstream RENAME_PREDASTOOL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-outdir=intermediates/refinement/renamed_bins/MEGAHIT-MetaBAT2Refined-{sample}
+outdir="$wd/intermediates/refinement/renamed_bins/MEGAHIT-MetaBAT2Refined-{sample}"
+rm -rf "$outdir"
 mkdir -p "$outdir"
-for bin in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}"*.fa.gz; do
+for bin in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}"[._]*.fa.gz; do
     [ -e "$bin" ] || continue
     base=$(basename "$bin" .gz)
-    # DAS Tool works on uncompressed fasta, so decompress gzipped bins first
-    if [[ "$base" =~ MEGAHIT-MetaBAT2-{sample}.([_[:alnum:]]+).fa ]]; then
+    if [[ "$base" =~ ^MEGAHIT-MetaBAT2-{sample}[._]([_[:alnum:]]+)[.]fa$ ]]; then
         num=${BASH_REMATCH[1]}
-        gzip -cdf "$bin" > "$wd/$outdir/MEGAHIT-MetaBAT2Refined-{sample}.${num}.fa"
+        gzip -cdf "$bin" > "$outdir/MEGAHIT-MetaBAT2Refined-{sample}.${num}.fa"
+        [ -s "$outdir/MEGAHIT-MetaBAT2Refined-{sample}.${num}.fa" ] || { echo "dastool rename: empty bin $base for {sample}" 1>&2; exit 1; }
     else
-        echo "ERROR: the bin filename $base does not match the expected format 'MEGAHIT-MetaBAT2-{sample}.([_[:alnum:]]+).fa'!" 1>&2
+        echo "ERROR: the bin filename $base does not match the expected format 'MEGAHIT-MetaBAT2-{sample}[._]([_[:alnum:]]+).fa'!" 1>&2
         exit 1
     fi
 done
@@ -248,24 +269,27 @@ conda = "envs/gunzip.yaml"
 
 [[rules]]
 name = "dastool_rename_pre_megahit_maxbin2"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MaxBin2/bins"]
 output = ["intermediates/refinement/renamed_bins/MEGAHIT-MaxBin2Refined-{sample}"]
 depends_on = ["maxbin2_megahit"]
 description = "Rename and decompress the MEGAHIT MaxBin2 bins for DAS Tool (upstream RENAME_PREDASTOOL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-outdir=intermediates/refinement/renamed_bins/MEGAHIT-MaxBin2Refined-{sample}
+outdir="$wd/intermediates/refinement/renamed_bins/MEGAHIT-MaxBin2Refined-{sample}"
+rm -rf "$outdir"
 mkdir -p "$outdir"
-for bin in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}"*.fa.gz; do
+for bin in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}"[._]*.fa.gz; do
     [ -e "$bin" ] || continue
     base=$(basename "$bin" .gz)
-    # DAS Tool works on uncompressed fasta, so decompress gzipped bins first
-    if [[ "$base" =~ MEGAHIT-MaxBin2-{sample}.([_[:alnum:]]+).fa ]]; then
+    if [[ "$base" =~ ^MEGAHIT-MaxBin2-{sample}[._]([_[:alnum:]]+)[.]fa$ ]]; then
         num=${BASH_REMATCH[1]}
-        gzip -cdf "$bin" > "$wd/$outdir/MEGAHIT-MaxBin2Refined-{sample}.${num}.fa"
+        gzip -cdf "$bin" > "$outdir/MEGAHIT-MaxBin2Refined-{sample}.${num}.fa"
+        [ -s "$outdir/MEGAHIT-MaxBin2Refined-{sample}.${num}.fa" ] || { echo "dastool rename: empty bin $base for {sample}" 1>&2; exit 1; }
     else
-        echo "ERROR: the bin filename $base does not match the expected format 'MEGAHIT-MaxBin2-{sample}.([_[:alnum:]]+).fa'!" 1>&2
+        echo "ERROR: the bin filename $base does not match the expected format 'MEGAHIT-MaxBin2-{sample}[._]([_[:alnum:]]+).fa'!" 1>&2
         exit 1
     fi
 done
@@ -281,24 +305,27 @@ conda = "envs/gunzip.yaml"
 
 [[rules]]
 name = "dastool_rename_pre_megahit_concoct"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/CONCOCT/bins"]
 output = ["intermediates/refinement/renamed_bins/MEGAHIT-CONCOCTRefined-{sample}"]
 depends_on = ["concoct_extract_megahit"]
 description = "Rename and decompress the MEGAHIT CONCOCT bins for DAS Tool (upstream RENAME_PREDASTOOL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-outdir=intermediates/refinement/renamed_bins/MEGAHIT-CONCOCTRefined-{sample}
+outdir="$wd/intermediates/refinement/renamed_bins/MEGAHIT-CONCOCTRefined-{sample}"
+rm -rf "$outdir"
 mkdir -p "$outdir"
-for bin in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"*.fa.gz; do
+for bin in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"[._]*.fa.gz; do
     [ -e "$bin" ] || continue
     base=$(basename "$bin" .gz)
-    # DAS Tool works on uncompressed fasta, so decompress gzipped bins first
-    if [[ "$base" =~ MEGAHIT-CONCOCT-{sample}.([_[:alnum:]]+).fa ]]; then
+    if [[ "$base" =~ ^MEGAHIT-CONCOCT-{sample}[._]([_[:alnum:]]+)[.]fa$ ]]; then
         num=${BASH_REMATCH[1]}
-        gzip -cdf "$bin" > "$wd/$outdir/MEGAHIT-CONCOCTRefined-{sample}.${num}.fa"
+        gzip -cdf "$bin" > "$outdir/MEGAHIT-CONCOCTRefined-{sample}.${num}.fa"
+        [ -s "$outdir/MEGAHIT-CONCOCTRefined-{sample}.${num}.fa" ] || { echo "dastool rename: empty bin $base for {sample}" 1>&2; exit 1; }
     else
-        echo "ERROR: the bin filename $base does not match the expected format 'MEGAHIT-CONCOCT-{sample}.([_[:alnum:]]+).fa'!" 1>&2
+        echo "ERROR: the bin filename $base does not match the expected format 'MEGAHIT-CONCOCT-{sample}[._]([_[:alnum:]]+).fa'!" 1>&2
         exit 1
     fi
 done
@@ -314,24 +341,27 @@ conda = "envs/gunzip.yaml"
 
 [[rules]]
 name = "dastool_rename_pre_megahit_comebin"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/COMEBin/bins"]
 output = ["intermediates/refinement/renamed_bins/MEGAHIT-COMEBinRefined-{sample}"]
 depends_on = ["comebin_megahit"]
 description = "Rename and decompress the MEGAHIT COMEBin bins for DAS Tool (upstream RENAME_PREDASTOOL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-outdir=intermediates/refinement/renamed_bins/MEGAHIT-COMEBinRefined-{sample}
+outdir="$wd/intermediates/refinement/renamed_bins/MEGAHIT-COMEBinRefined-{sample}"
+rm -rf "$outdir"
 mkdir -p "$outdir"
-for bin in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}"*.fa.gz; do
+for bin in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}"[._]*.fa.gz; do
     [ -e "$bin" ] || continue
     base=$(basename "$bin" .gz)
-    # DAS Tool works on uncompressed fasta, so decompress gzipped bins first
-    if [[ "$base" =~ MEGAHIT-COMEBin-{sample}.([_[:alnum:]]+).fa ]]; then
+    if [[ "$base" =~ ^MEGAHIT-COMEBin-{sample}[._]([_[:alnum:]]+)[.]fa$ ]]; then
         num=${BASH_REMATCH[1]}
-        gzip -cdf "$bin" > "$wd/$outdir/MEGAHIT-COMEBinRefined-{sample}.${num}.fa"
+        gzip -cdf "$bin" > "$outdir/MEGAHIT-COMEBinRefined-{sample}.${num}.fa"
+        [ -s "$outdir/MEGAHIT-COMEBinRefined-{sample}.${num}.fa" ] || { echo "dastool rename: empty bin $base for {sample}" 1>&2; exit 1; }
     else
-        echo "ERROR: the bin filename $base does not match the expected format 'MEGAHIT-COMEBin-{sample}.([_[:alnum:]]+).fa'!" 1>&2
+        echo "ERROR: the bin filename $base does not match the expected format 'MEGAHIT-COMEBin-{sample}[._]([_[:alnum:]]+).fa'!" 1>&2
         exit 1
     fi
 done
@@ -347,24 +377,27 @@ conda = "envs/gunzip.yaml"
 
 [[rules]]
 name = "dastool_rename_pre_megahit_metabinner"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBinner/bins"]
 output = ["intermediates/refinement/renamed_bins/MEGAHIT-MetaBinnerRefined-{sample}"]
 depends_on = ["metabinner_bins_megahit"]
 description = "Rename and decompress the MEGAHIT MetaBinner bins for DAS Tool (upstream RENAME_PREDASTOOL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-outdir=intermediates/refinement/renamed_bins/MEGAHIT-MetaBinnerRefined-{sample}
+outdir="$wd/intermediates/refinement/renamed_bins/MEGAHIT-MetaBinnerRefined-{sample}"
+rm -rf "$outdir"
 mkdir -p "$outdir"
-for bin in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}"*.fa.gz; do
+for bin in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}"[._]*.fa.gz; do
     [ -e "$bin" ] || continue
     base=$(basename "$bin" .gz)
-    # DAS Tool works on uncompressed fasta, so decompress gzipped bins first
-    if [[ "$base" =~ MEGAHIT-MetaBinner-{sample}.([_[:alnum:]]+).fa ]]; then
+    if [[ "$base" =~ ^MEGAHIT-MetaBinner-{sample}[._]([_[:alnum:]]+)[.]fa$ ]]; then
         num=${BASH_REMATCH[1]}
-        gzip -cdf "$bin" > "$wd/$outdir/MEGAHIT-MetaBinnerRefined-{sample}.${num}.fa"
+        gzip -cdf "$bin" > "$outdir/MEGAHIT-MetaBinnerRefined-{sample}.${num}.fa"
+        [ -s "$outdir/MEGAHIT-MetaBinnerRefined-{sample}.${num}.fa" ] || { echo "dastool rename: empty bin $base for {sample}" 1>&2; exit 1; }
     else
-        echo "ERROR: the bin filename $base does not match the expected format 'MEGAHIT-MetaBinner-{sample}.([_[:alnum:]]+).fa'!" 1>&2
+        echo "ERROR: the bin filename $base does not match the expected format 'MEGAHIT-MetaBinner-{sample}[._]([_[:alnum:]]+).fa'!" 1>&2
         exit 1
     fi
 done
@@ -380,24 +413,27 @@ conda = "envs/gunzip.yaml"
 
 [[rules]]
 name = "dastool_rename_pre_megahit_semibin2"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/SemiBin2/bins"]
 output = ["intermediates/refinement/renamed_bins/MEGAHIT-SemiBin2Refined-{sample}"]
 depends_on = ["semibin_megahit"]
 description = "Rename and decompress the MEGAHIT SemiBin2 bins for DAS Tool (upstream RENAME_PREDASTOOL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-outdir=intermediates/refinement/renamed_bins/MEGAHIT-SemiBin2Refined-{sample}
+outdir="$wd/intermediates/refinement/renamed_bins/MEGAHIT-SemiBin2Refined-{sample}"
+rm -rf "$outdir"
 mkdir -p "$outdir"
-for bin in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"*.fa.gz; do
+for bin in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"[._]*.fa.gz; do
     [ -e "$bin" ] || continue
     base=$(basename "$bin" .gz)
-    # DAS Tool works on uncompressed fasta, so decompress gzipped bins first
-    if [[ "$base" =~ MEGAHIT-SemiBin2-{sample}.([_[:alnum:]]+).fa ]]; then
+    if [[ "$base" =~ ^MEGAHIT-SemiBin2-{sample}[._]([_[:alnum:]]+)[.]fa$ ]]; then
         num=${BASH_REMATCH[1]}
-        gzip -cdf "$bin" > "$wd/$outdir/MEGAHIT-SemiBin2Refined-{sample}.${num}.fa"
+        gzip -cdf "$bin" > "$outdir/MEGAHIT-SemiBin2Refined-{sample}.${num}.fa"
+        [ -s "$outdir/MEGAHIT-SemiBin2Refined-{sample}.${num}.fa" ] || { echo "dastool rename: empty bin $base for {sample}" 1>&2; exit 1; }
     else
-        echo "ERROR: the bin filename $base does not match the expected format 'MEGAHIT-SemiBin2-{sample}.([_[:alnum:]]+).fa'!" 1>&2
+        echo "ERROR: the bin filename $base does not match the expected format 'MEGAHIT-SemiBin2-{sample}[._]([_[:alnum:]]+).fa'!" 1>&2
         exit 1
     fi
 done
@@ -417,26 +453,39 @@ conda = "envs/gunzip.yaml"
 # bins never reach DAS Tool).
 [[rules]]
 name = "dastool_fastatocontig2bin_spades_metabat2"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/refinement/renamed_bins/SPAdes-MetaBAT2Refined-{sample}"]
 output = ["intermediates/refinement/contig2bin/SPAdes-MetaBAT2-{sample}_contiglist.tsv"]
 depends_on = ["dastool_rename_pre_spades_metabat2"]
 description = "Contig-to-bin table for the SPAdes MetaBAT2 refined bins (upstream DASTOOL_FASTATOCONTIG2BIN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/refinement/contig2bin
-mkdir -p .tmp/dastool_f2c2b_spades_metabat2_{sample} && cd .tmp/dastool_f2c2b_spades_metabat2_{sample}
-for f in "$wd/intermediates/refinement/renamed_bins/SPAdes-MetaBAT2Refined-{sample}"/*.fa; do
+in="$wd/intermediates/refinement/renamed_bins/SPAdes-MetaBAT2Refined-{sample}"
+out="$wd/intermediates/refinement/contig2bin/SPAdes-MetaBAT2-{sample}_contiglist.tsv"
+[ -d "$in" ] || { echo "dastool_f2c2b: missing renamed bins dir $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-spades-metabat2-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+n=0
+for f in "$in"/*.fa; do
     [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "dastool_f2c2b: empty renamed bin $f" 1>&2; exit 1; }
     ln -sf "$f" .
+    n=$((n + 1))
 done
-if ls *.fa >/dev/null 2>&1; then
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/refinement/contig2bin/SPAdes-MetaBAT2-{sample}_contiglist.tsv"
+if [ "$n" -gt 0 ]; then
+    Fasta_to_Contig2Bin.sh -i . -e fa > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "dastool_f2c2b: Fasta_to_Contig2Bin produced empty table for SPAdes/MetaBAT2/{sample}" 1>&2; exit 1; }
+    mv contiglist.tsv "$out"
 else
-    touch "$wd/intermediates/refinement/contig2bin/SPAdes-MetaBAT2-{sample}_contiglist.tsv"
+    echo "dastool_f2c2b: no renamed bins for SPAdes/MetaBAT2/{sample}; emitting empty contiglist" 1>&2
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/dastool_f2c2b_spades_metabat2_{sample}
 """
 
 [rules.resources]
@@ -449,26 +498,39 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "dastool_fastatocontig2bin_spades_maxbin2"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/refinement/renamed_bins/SPAdes-MaxBin2Refined-{sample}"]
 output = ["intermediates/refinement/contig2bin/SPAdes-MaxBin2-{sample}_contiglist.tsv"]
 depends_on = ["dastool_rename_pre_spades_maxbin2"]
 description = "Contig-to-bin table for the SPAdes MaxBin2 refined bins (upstream DASTOOL_FASTATOCONTIG2BIN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/refinement/contig2bin
-mkdir -p .tmp/dastool_f2c2b_spades_maxbin2_{sample} && cd .tmp/dastool_f2c2b_spades_maxbin2_{sample}
-for f in "$wd/intermediates/refinement/renamed_bins/SPAdes-MaxBin2Refined-{sample}"/*.fa; do
+in="$wd/intermediates/refinement/renamed_bins/SPAdes-MaxBin2Refined-{sample}"
+out="$wd/intermediates/refinement/contig2bin/SPAdes-MaxBin2-{sample}_contiglist.tsv"
+[ -d "$in" ] || { echo "dastool_f2c2b: missing renamed bins dir $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-spades-maxbin2-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+n=0
+for f in "$in"/*.fa; do
     [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "dastool_f2c2b: empty renamed bin $f" 1>&2; exit 1; }
     ln -sf "$f" .
+    n=$((n + 1))
 done
-if ls *.fa >/dev/null 2>&1; then
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/refinement/contig2bin/SPAdes-MaxBin2-{sample}_contiglist.tsv"
+if [ "$n" -gt 0 ]; then
+    Fasta_to_Contig2Bin.sh -i . -e fa > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "dastool_f2c2b: Fasta_to_Contig2Bin produced empty table for SPAdes/MaxBin2/{sample}" 1>&2; exit 1; }
+    mv contiglist.tsv "$out"
 else
-    touch "$wd/intermediates/refinement/contig2bin/SPAdes-MaxBin2-{sample}_contiglist.tsv"
+    echo "dastool_f2c2b: no renamed bins for SPAdes/MaxBin2/{sample}; emitting empty contiglist" 1>&2
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/dastool_f2c2b_spades_maxbin2_{sample}
 """
 
 [rules.resources]
@@ -481,26 +543,39 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "dastool_fastatocontig2bin_spades_concoct"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/refinement/renamed_bins/SPAdes-CONCOCTRefined-{sample}"]
 output = ["intermediates/refinement/contig2bin/SPAdes-CONCOCT-{sample}_contiglist.tsv"]
 depends_on = ["dastool_rename_pre_spades_concoct"]
 description = "Contig-to-bin table for the SPAdes CONCOCT refined bins (upstream DASTOOL_FASTATOCONTIG2BIN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/refinement/contig2bin
-mkdir -p .tmp/dastool_f2c2b_spades_concoct_{sample} && cd .tmp/dastool_f2c2b_spades_concoct_{sample}
-for f in "$wd/intermediates/refinement/renamed_bins/SPAdes-CONCOCTRefined-{sample}"/*.fa; do
+in="$wd/intermediates/refinement/renamed_bins/SPAdes-CONCOCTRefined-{sample}"
+out="$wd/intermediates/refinement/contig2bin/SPAdes-CONCOCT-{sample}_contiglist.tsv"
+[ -d "$in" ] || { echo "dastool_f2c2b: missing renamed bins dir $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-spades-concoct-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+n=0
+for f in "$in"/*.fa; do
     [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "dastool_f2c2b: empty renamed bin $f" 1>&2; exit 1; }
     ln -sf "$f" .
+    n=$((n + 1))
 done
-if ls *.fa >/dev/null 2>&1; then
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/refinement/contig2bin/SPAdes-CONCOCT-{sample}_contiglist.tsv"
+if [ "$n" -gt 0 ]; then
+    Fasta_to_Contig2Bin.sh -i . -e fa > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "dastool_f2c2b: Fasta_to_Contig2Bin produced empty table for SPAdes/CONCOCT/{sample}" 1>&2; exit 1; }
+    mv contiglist.tsv "$out"
 else
-    touch "$wd/intermediates/refinement/contig2bin/SPAdes-CONCOCT-{sample}_contiglist.tsv"
+    echo "dastool_f2c2b: no renamed bins for SPAdes/CONCOCT/{sample}; emitting empty contiglist" 1>&2
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/dastool_f2c2b_spades_concoct_{sample}
 """
 
 [rules.resources]
@@ -513,26 +588,39 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "dastool_fastatocontig2bin_spades_comebin"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/refinement/renamed_bins/SPAdes-COMEBinRefined-{sample}"]
 output = ["intermediates/refinement/contig2bin/SPAdes-COMEBin-{sample}_contiglist.tsv"]
 depends_on = ["dastool_rename_pre_spades_comebin"]
 description = "Contig-to-bin table for the SPAdes COMEBin refined bins (upstream DASTOOL_FASTATOCONTIG2BIN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/refinement/contig2bin
-mkdir -p .tmp/dastool_f2c2b_spades_comebin_{sample} && cd .tmp/dastool_f2c2b_spades_comebin_{sample}
-for f in "$wd/intermediates/refinement/renamed_bins/SPAdes-COMEBinRefined-{sample}"/*.fa; do
+in="$wd/intermediates/refinement/renamed_bins/SPAdes-COMEBinRefined-{sample}"
+out="$wd/intermediates/refinement/contig2bin/SPAdes-COMEBin-{sample}_contiglist.tsv"
+[ -d "$in" ] || { echo "dastool_f2c2b: missing renamed bins dir $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-spades-comebin-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+n=0
+for f in "$in"/*.fa; do
     [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "dastool_f2c2b: empty renamed bin $f" 1>&2; exit 1; }
     ln -sf "$f" .
+    n=$((n + 1))
 done
-if ls *.fa >/dev/null 2>&1; then
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/refinement/contig2bin/SPAdes-COMEBin-{sample}_contiglist.tsv"
+if [ "$n" -gt 0 ]; then
+    Fasta_to_Contig2Bin.sh -i . -e fa > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "dastool_f2c2b: Fasta_to_Contig2Bin produced empty table for SPAdes/COMEBin/{sample}" 1>&2; exit 1; }
+    mv contiglist.tsv "$out"
 else
-    touch "$wd/intermediates/refinement/contig2bin/SPAdes-COMEBin-{sample}_contiglist.tsv"
+    echo "dastool_f2c2b: no renamed bins for SPAdes/COMEBin/{sample}; emitting empty contiglist" 1>&2
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/dastool_f2c2b_spades_comebin_{sample}
 """
 
 [rules.resources]
@@ -545,26 +633,39 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "dastool_fastatocontig2bin_spades_metabinner"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/refinement/renamed_bins/SPAdes-MetaBinnerRefined-{sample}"]
 output = ["intermediates/refinement/contig2bin/SPAdes-MetaBinner-{sample}_contiglist.tsv"]
 depends_on = ["dastool_rename_pre_spades_metabinner"]
 description = "Contig-to-bin table for the SPAdes MetaBinner refined bins (upstream DASTOOL_FASTATOCONTIG2BIN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/refinement/contig2bin
-mkdir -p .tmp/dastool_f2c2b_spades_metabinner_{sample} && cd .tmp/dastool_f2c2b_spades_metabinner_{sample}
-for f in "$wd/intermediates/refinement/renamed_bins/SPAdes-MetaBinnerRefined-{sample}"/*.fa; do
+in="$wd/intermediates/refinement/renamed_bins/SPAdes-MetaBinnerRefined-{sample}"
+out="$wd/intermediates/refinement/contig2bin/SPAdes-MetaBinner-{sample}_contiglist.tsv"
+[ -d "$in" ] || { echo "dastool_f2c2b: missing renamed bins dir $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-spades-metabinner-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+n=0
+for f in "$in"/*.fa; do
     [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "dastool_f2c2b: empty renamed bin $f" 1>&2; exit 1; }
     ln -sf "$f" .
+    n=$((n + 1))
 done
-if ls *.fa >/dev/null 2>&1; then
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/refinement/contig2bin/SPAdes-MetaBinner-{sample}_contiglist.tsv"
+if [ "$n" -gt 0 ]; then
+    Fasta_to_Contig2Bin.sh -i . -e fa > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "dastool_f2c2b: Fasta_to_Contig2Bin produced empty table for SPAdes/MetaBinner/{sample}" 1>&2; exit 1; }
+    mv contiglist.tsv "$out"
 else
-    touch "$wd/intermediates/refinement/contig2bin/SPAdes-MetaBinner-{sample}_contiglist.tsv"
+    echo "dastool_f2c2b: no renamed bins for SPAdes/MetaBinner/{sample}; emitting empty contiglist" 1>&2
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/dastool_f2c2b_spades_metabinner_{sample}
 """
 
 [rules.resources]
@@ -577,26 +678,39 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "dastool_fastatocontig2bin_spades_semibin2"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/refinement/renamed_bins/SPAdes-SemiBin2Refined-{sample}"]
 output = ["intermediates/refinement/contig2bin/SPAdes-SemiBin2-{sample}_contiglist.tsv"]
 depends_on = ["dastool_rename_pre_spades_semibin2"]
 description = "Contig-to-bin table for the SPAdes SemiBin2 refined bins (upstream DASTOOL_FASTATOCONTIG2BIN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/refinement/contig2bin
-mkdir -p .tmp/dastool_f2c2b_spades_semibin2_{sample} && cd .tmp/dastool_f2c2b_spades_semibin2_{sample}
-for f in "$wd/intermediates/refinement/renamed_bins/SPAdes-SemiBin2Refined-{sample}"/*.fa; do
+in="$wd/intermediates/refinement/renamed_bins/SPAdes-SemiBin2Refined-{sample}"
+out="$wd/intermediates/refinement/contig2bin/SPAdes-SemiBin2-{sample}_contiglist.tsv"
+[ -d "$in" ] || { echo "dastool_f2c2b: missing renamed bins dir $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-spades-semibin2-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+n=0
+for f in "$in"/*.fa; do
     [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "dastool_f2c2b: empty renamed bin $f" 1>&2; exit 1; }
     ln -sf "$f" .
+    n=$((n + 1))
 done
-if ls *.fa >/dev/null 2>&1; then
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/refinement/contig2bin/SPAdes-SemiBin2-{sample}_contiglist.tsv"
+if [ "$n" -gt 0 ]; then
+    Fasta_to_Contig2Bin.sh -i . -e fa > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "dastool_f2c2b: Fasta_to_Contig2Bin produced empty table for SPAdes/SemiBin2/{sample}" 1>&2; exit 1; }
+    mv contiglist.tsv "$out"
 else
-    touch "$wd/intermediates/refinement/contig2bin/SPAdes-SemiBin2-{sample}_contiglist.tsv"
+    echo "dastool_f2c2b: no renamed bins for SPAdes/SemiBin2/{sample}; emitting empty contiglist" 1>&2
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/dastool_f2c2b_spades_semibin2_{sample}
 """
 
 [rules.resources]
@@ -609,26 +723,39 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "dastool_fastatocontig2bin_megahit_metabat2"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["intermediates/refinement/renamed_bins/MEGAHIT-MetaBAT2Refined-{sample}"]
 output = ["intermediates/refinement/contig2bin/MEGAHIT-MetaBAT2-{sample}_contiglist.tsv"]
 depends_on = ["dastool_rename_pre_megahit_metabat2"]
 description = "Contig-to-bin table for the MEGAHIT MetaBAT2 refined bins (upstream DASTOOL_FASTATOCONTIG2BIN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/refinement/contig2bin
-mkdir -p .tmp/dastool_f2c2b_megahit_metabat2_{sample} && cd .tmp/dastool_f2c2b_megahit_metabat2_{sample}
-for f in "$wd/intermediates/refinement/renamed_bins/MEGAHIT-MetaBAT2Refined-{sample}"/*.fa; do
+in="$wd/intermediates/refinement/renamed_bins/MEGAHIT-MetaBAT2Refined-{sample}"
+out="$wd/intermediates/refinement/contig2bin/MEGAHIT-MetaBAT2-{sample}_contiglist.tsv"
+[ -d "$in" ] || { echo "dastool_f2c2b: missing renamed bins dir $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-megahit-metabat2-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+n=0
+for f in "$in"/*.fa; do
     [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "dastool_f2c2b: empty renamed bin $f" 1>&2; exit 1; }
     ln -sf "$f" .
+    n=$((n + 1))
 done
-if ls *.fa >/dev/null 2>&1; then
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/refinement/contig2bin/MEGAHIT-MetaBAT2-{sample}_contiglist.tsv"
+if [ "$n" -gt 0 ]; then
+    Fasta_to_Contig2Bin.sh -i . -e fa > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "dastool_f2c2b: Fasta_to_Contig2Bin produced empty table for MEGAHIT/MetaBAT2/{sample}" 1>&2; exit 1; }
+    mv contiglist.tsv "$out"
 else
-    touch "$wd/intermediates/refinement/contig2bin/MEGAHIT-MetaBAT2-{sample}_contiglist.tsv"
+    echo "dastool_f2c2b: no renamed bins for MEGAHIT/MetaBAT2/{sample}; emitting empty contiglist" 1>&2
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/dastool_f2c2b_megahit_metabat2_{sample}
 """
 
 [rules.resources]
@@ -641,26 +768,39 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "dastool_fastatocontig2bin_megahit_maxbin2"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["intermediates/refinement/renamed_bins/MEGAHIT-MaxBin2Refined-{sample}"]
 output = ["intermediates/refinement/contig2bin/MEGAHIT-MaxBin2-{sample}_contiglist.tsv"]
 depends_on = ["dastool_rename_pre_megahit_maxbin2"]
 description = "Contig-to-bin table for the MEGAHIT MaxBin2 refined bins (upstream DASTOOL_FASTATOCONTIG2BIN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/refinement/contig2bin
-mkdir -p .tmp/dastool_f2c2b_megahit_maxbin2_{sample} && cd .tmp/dastool_f2c2b_megahit_maxbin2_{sample}
-for f in "$wd/intermediates/refinement/renamed_bins/MEGAHIT-MaxBin2Refined-{sample}"/*.fa; do
+in="$wd/intermediates/refinement/renamed_bins/MEGAHIT-MaxBin2Refined-{sample}"
+out="$wd/intermediates/refinement/contig2bin/MEGAHIT-MaxBin2-{sample}_contiglist.tsv"
+[ -d "$in" ] || { echo "dastool_f2c2b: missing renamed bins dir $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-megahit-maxbin2-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+n=0
+for f in "$in"/*.fa; do
     [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "dastool_f2c2b: empty renamed bin $f" 1>&2; exit 1; }
     ln -sf "$f" .
+    n=$((n + 1))
 done
-if ls *.fa >/dev/null 2>&1; then
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/refinement/contig2bin/MEGAHIT-MaxBin2-{sample}_contiglist.tsv"
+if [ "$n" -gt 0 ]; then
+    Fasta_to_Contig2Bin.sh -i . -e fa > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "dastool_f2c2b: Fasta_to_Contig2Bin produced empty table for MEGAHIT/MaxBin2/{sample}" 1>&2; exit 1; }
+    mv contiglist.tsv "$out"
 else
-    touch "$wd/intermediates/refinement/contig2bin/MEGAHIT-MaxBin2-{sample}_contiglist.tsv"
+    echo "dastool_f2c2b: no renamed bins for MEGAHIT/MaxBin2/{sample}; emitting empty contiglist" 1>&2
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/dastool_f2c2b_megahit_maxbin2_{sample}
 """
 
 [rules.resources]
@@ -673,26 +813,39 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "dastool_fastatocontig2bin_megahit_concoct"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["intermediates/refinement/renamed_bins/MEGAHIT-CONCOCTRefined-{sample}"]
 output = ["intermediates/refinement/contig2bin/MEGAHIT-CONCOCT-{sample}_contiglist.tsv"]
 depends_on = ["dastool_rename_pre_megahit_concoct"]
 description = "Contig-to-bin table for the MEGAHIT CONCOCT refined bins (upstream DASTOOL_FASTATOCONTIG2BIN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/refinement/contig2bin
-mkdir -p .tmp/dastool_f2c2b_megahit_concoct_{sample} && cd .tmp/dastool_f2c2b_megahit_concoct_{sample}
-for f in "$wd/intermediates/refinement/renamed_bins/MEGAHIT-CONCOCTRefined-{sample}"/*.fa; do
+in="$wd/intermediates/refinement/renamed_bins/MEGAHIT-CONCOCTRefined-{sample}"
+out="$wd/intermediates/refinement/contig2bin/MEGAHIT-CONCOCT-{sample}_contiglist.tsv"
+[ -d "$in" ] || { echo "dastool_f2c2b: missing renamed bins dir $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-megahit-concoct-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+n=0
+for f in "$in"/*.fa; do
     [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "dastool_f2c2b: empty renamed bin $f" 1>&2; exit 1; }
     ln -sf "$f" .
+    n=$((n + 1))
 done
-if ls *.fa >/dev/null 2>&1; then
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/refinement/contig2bin/MEGAHIT-CONCOCT-{sample}_contiglist.tsv"
+if [ "$n" -gt 0 ]; then
+    Fasta_to_Contig2Bin.sh -i . -e fa > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "dastool_f2c2b: Fasta_to_Contig2Bin produced empty table for MEGAHIT/CONCOCT/{sample}" 1>&2; exit 1; }
+    mv contiglist.tsv "$out"
 else
-    touch "$wd/intermediates/refinement/contig2bin/MEGAHIT-CONCOCT-{sample}_contiglist.tsv"
+    echo "dastool_f2c2b: no renamed bins for MEGAHIT/CONCOCT/{sample}; emitting empty contiglist" 1>&2
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/dastool_f2c2b_megahit_concoct_{sample}
 """
 
 [rules.resources]
@@ -705,26 +858,39 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "dastool_fastatocontig2bin_megahit_comebin"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["intermediates/refinement/renamed_bins/MEGAHIT-COMEBinRefined-{sample}"]
 output = ["intermediates/refinement/contig2bin/MEGAHIT-COMEBin-{sample}_contiglist.tsv"]
 depends_on = ["dastool_rename_pre_megahit_comebin"]
 description = "Contig-to-bin table for the MEGAHIT COMEBin refined bins (upstream DASTOOL_FASTATOCONTIG2BIN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/refinement/contig2bin
-mkdir -p .tmp/dastool_f2c2b_megahit_comebin_{sample} && cd .tmp/dastool_f2c2b_megahit_comebin_{sample}
-for f in "$wd/intermediates/refinement/renamed_bins/MEGAHIT-COMEBinRefined-{sample}"/*.fa; do
+in="$wd/intermediates/refinement/renamed_bins/MEGAHIT-COMEBinRefined-{sample}"
+out="$wd/intermediates/refinement/contig2bin/MEGAHIT-COMEBin-{sample}_contiglist.tsv"
+[ -d "$in" ] || { echo "dastool_f2c2b: missing renamed bins dir $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-megahit-comebin-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+n=0
+for f in "$in"/*.fa; do
     [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "dastool_f2c2b: empty renamed bin $f" 1>&2; exit 1; }
     ln -sf "$f" .
+    n=$((n + 1))
 done
-if ls *.fa >/dev/null 2>&1; then
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/refinement/contig2bin/MEGAHIT-COMEBin-{sample}_contiglist.tsv"
+if [ "$n" -gt 0 ]; then
+    Fasta_to_Contig2Bin.sh -i . -e fa > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "dastool_f2c2b: Fasta_to_Contig2Bin produced empty table for MEGAHIT/COMEBin/{sample}" 1>&2; exit 1; }
+    mv contiglist.tsv "$out"
 else
-    touch "$wd/intermediates/refinement/contig2bin/MEGAHIT-COMEBin-{sample}_contiglist.tsv"
+    echo "dastool_f2c2b: no renamed bins for MEGAHIT/COMEBin/{sample}; emitting empty contiglist" 1>&2
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/dastool_f2c2b_megahit_comebin_{sample}
 """
 
 [rules.resources]
@@ -737,26 +903,39 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "dastool_fastatocontig2bin_megahit_metabinner"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["intermediates/refinement/renamed_bins/MEGAHIT-MetaBinnerRefined-{sample}"]
 output = ["intermediates/refinement/contig2bin/MEGAHIT-MetaBinner-{sample}_contiglist.tsv"]
 depends_on = ["dastool_rename_pre_megahit_metabinner"]
 description = "Contig-to-bin table for the MEGAHIT MetaBinner refined bins (upstream DASTOOL_FASTATOCONTIG2BIN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/refinement/contig2bin
-mkdir -p .tmp/dastool_f2c2b_megahit_metabinner_{sample} && cd .tmp/dastool_f2c2b_megahit_metabinner_{sample}
-for f in "$wd/intermediates/refinement/renamed_bins/MEGAHIT-MetaBinnerRefined-{sample}"/*.fa; do
+in="$wd/intermediates/refinement/renamed_bins/MEGAHIT-MetaBinnerRefined-{sample}"
+out="$wd/intermediates/refinement/contig2bin/MEGAHIT-MetaBinner-{sample}_contiglist.tsv"
+[ -d "$in" ] || { echo "dastool_f2c2b: missing renamed bins dir $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-megahit-metabinner-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+n=0
+for f in "$in"/*.fa; do
     [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "dastool_f2c2b: empty renamed bin $f" 1>&2; exit 1; }
     ln -sf "$f" .
+    n=$((n + 1))
 done
-if ls *.fa >/dev/null 2>&1; then
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/refinement/contig2bin/MEGAHIT-MetaBinner-{sample}_contiglist.tsv"
+if [ "$n" -gt 0 ]; then
+    Fasta_to_Contig2Bin.sh -i . -e fa > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "dastool_f2c2b: Fasta_to_Contig2Bin produced empty table for MEGAHIT/MetaBinner/{sample}" 1>&2; exit 1; }
+    mv contiglist.tsv "$out"
 else
-    touch "$wd/intermediates/refinement/contig2bin/MEGAHIT-MetaBinner-{sample}_contiglist.tsv"
+    echo "dastool_f2c2b: no renamed bins for MEGAHIT/MetaBinner/{sample}; emitting empty contiglist" 1>&2
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/dastool_f2c2b_megahit_metabinner_{sample}
 """
 
 [rules.resources]
@@ -769,26 +948,39 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "dastool_fastatocontig2bin_megahit_semibin2"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["intermediates/refinement/renamed_bins/MEGAHIT-SemiBin2Refined-{sample}"]
 output = ["intermediates/refinement/contig2bin/MEGAHIT-SemiBin2-{sample}_contiglist.tsv"]
 depends_on = ["dastool_rename_pre_megahit_semibin2"]
 description = "Contig-to-bin table for the MEGAHIT SemiBin2 refined bins (upstream DASTOOL_FASTATOCONTIG2BIN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/refinement/contig2bin
-mkdir -p .tmp/dastool_f2c2b_megahit_semibin2_{sample} && cd .tmp/dastool_f2c2b_megahit_semibin2_{sample}
-for f in "$wd/intermediates/refinement/renamed_bins/MEGAHIT-SemiBin2Refined-{sample}"/*.fa; do
+in="$wd/intermediates/refinement/renamed_bins/MEGAHIT-SemiBin2Refined-{sample}"
+out="$wd/intermediates/refinement/contig2bin/MEGAHIT-SemiBin2-{sample}_contiglist.tsv"
+[ -d "$in" ] || { echo "dastool_f2c2b: missing renamed bins dir $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-megahit-semibin2-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+n=0
+for f in "$in"/*.fa; do
     [ -e "$f" ] || continue
+    [ -s "$f" ] || { echo "dastool_f2c2b: empty renamed bin $f" 1>&2; exit 1; }
     ln -sf "$f" .
+    n=$((n + 1))
 done
-if ls *.fa >/dev/null 2>&1; then
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/refinement/contig2bin/MEGAHIT-SemiBin2-{sample}_contiglist.tsv"
+if [ "$n" -gt 0 ]; then
+    Fasta_to_Contig2Bin.sh -i . -e fa > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "dastool_f2c2b: Fasta_to_Contig2Bin produced empty table for MEGAHIT/SemiBin2/{sample}" 1>&2; exit 1; }
+    mv contiglist.tsv "$out"
 else
-    touch "$wd/intermediates/refinement/contig2bin/MEGAHIT-SemiBin2-{sample}_contiglist.tsv"
+    echo "dastool_f2c2b: no renamed bins for MEGAHIT/SemiBin2/{sample}; emitting empty contiglist" 1>&2
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/dastool_f2c2b_megahit_semibin2_{sample}
 """
 
 [rules.resources]
@@ -808,7 +1000,8 @@ conda = "envs/dastool.yaml"
 # intermediates for RENAME_POSTDASTOOL.
 [[rules]]
 name = "dastool_dastool_spades"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz",
     "intermediates/refinement/contig2bin/SPAdes-MetaBAT2-{sample}_contiglist.tsv",
@@ -832,54 +1025,54 @@ depends_on = [
 ]
 description = "Refine the SPAdes bins with DAS Tool (upstream DASTOOL_DASTOOL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/refinement/dastool {config.out_dir}/GenomeBinning/DASTool
-mkdir -p .tmp/dastool_spades_{sample} && cd .tmp/dastool_spades_{sample}
-# decompress the assembly contigs (module behavior: clean_contigs = - .gz)
-cp "$wd/intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz" .
-gunzip -q -f SPAdes-{sample}.scaffolds.fa.gz
-# comma-joined contig2bin tables, skipping empty groups
+out_root="$wd/intermediates/refinement/dastool"
+pub_root="$wd/{config.out_dir}/GenomeBinning/DASTool"
+prefix="SPAdes-DASTool-{sample}"
+rm -rf "$out_root/${prefix}_DASTool_bins"
+mkdir -p "$out_root" "$pub_root"
+for old in "$pub_root/${prefix}"[._]*; do
+    if [ -e "$old" ]; then rm -rf "$old"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-spades-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+gzip -cdf "$wd/intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz" > contigs.fa
+[ -s contigs.fa ] || { echo "dastool: empty assembly contigs for SPAdes-{sample}" 1>&2; exit 1; }
 tsvs=""
 for t in "$wd"/intermediates/refinement/contig2bin/SPAdes-*-{sample}_contiglist.tsv; do
     [ -s "$t" ] || continue
     ln -sf "$t" .
-    tsvs="${tsvs},$(basename "$t")"
+    name=$(basename "$t")
+    if [ -z "$tsvs" ]; then tsvs="$name"; else tsvs="$tsvs,$name"; fi
 done
-tsvs=${tsvs#,}
 if [ -n "$tsvs" ]; then
-    DAS_Tool \\
-        --write_bins \\
-        --write_unbinned \\
-        --write_bin_evals \\
-        --score_threshold {config.refine_bins_dastool_threshold} \\
-        -t {threads} \\
-        -i "$tsvs" \\
-        -c SPAdes-{sample}.scaffolds.fa \\
-        -o SPAdes-DASTool-{sample}
-    [ $? -eq 0 ] || { echo "DAS_Tool failed for SPAdes-{sample}" 1>&2; exit 1; }
+    DAS_Tool \
+        --write_bins \
+        --write_unbinned \
+        --write_bin_evals \
+        --score_threshold {config.refine_bins_dastool_threshold} \
+        -t {threads} \
+        -i "$tsvs" \
+        -c contigs.fa \
+        -o "$prefix"
+    [ -d "${prefix}_DASTool_bins" ] || { echo "dastool: DAS_Tool did not produce ${prefix}_DASTool_bins" 1>&2; exit 1; }
+    if [ ! -s "${prefix}_DASTool_summary.tsv" ] && [ ! -s "${prefix}_DASTool.log" ] && [ ! -s "${prefix}.seqlength" ]; then
+        echo "dastool: DAS_Tool produced no summary/log/seqlength artifacts for $prefix" 1>&2
+        exit 1
+    fi
 else
-    touch SPAdes-DASTool-{sample}_DASTool.log
-    mkdir -p SPAdes-DASTool-{sample}_DASTool_bins
+    echo "dastool: no non-empty contig-to-bin tables for SPAdes-{sample}; emitting explicit zero-bin result" 1>&2
+    mkdir -p "${prefix}_DASTool_bins"
+    printf '%s\n' "DAS_Tool: 0 bins (all contiglist tables empty)" > "${prefix}_DASTool.log"
 fi
-mv SPAdes-DASTool-{sample}_DASTool_bins "$wd/intermediates/refinement/dastool/"
-# publish the auxiliary tables flat (upstream publishDir '*.{tsv,log,eval,seqlength}')
-if [ -f SPAdes-DASTool-{sample}_DASTool.log ]; then
-    mv SPAdes-DASTool-{sample}_DASTool.log "$wd/{config.out_dir}/GenomeBinning/DASTool/"
-fi
-if [ -f SPAdes-DASTool-{sample}_DASTool_summary.tsv ]; then
-    mv SPAdes-DASTool-{sample}_DASTool_summary.tsv "$wd/{config.out_dir}/GenomeBinning/DASTool/"
-fi
-if [ -f SPAdes-DASTool-{sample}_DASTool_contig2bin.tsv ]; then
-    mv SPAdes-DASTool-{sample}_DASTool_contig2bin.tsv "$wd/{config.out_dir}/GenomeBinning/DASTool/"
-fi
-if [ -f SPAdes-DASTool-{sample}_allBins.eval ]; then
-    mv SPAdes-DASTool-{sample}_allBins.eval "$wd/{config.out_dir}/GenomeBinning/DASTool/"
-fi
-if [ -f SPAdes-DASTool-{sample}.seqlength ]; then
-    mv SPAdes-DASTool-{sample}.seqlength "$wd/{config.out_dir}/GenomeBinning/DASTool/"
-fi
-cd "$wd"
-rm -rf .tmp/dastool_spades_{sample}
+mv "${prefix}_DASTool_bins" "$out_root/"
+for f in "${prefix}"_DASTool.log "${prefix}"_DASTool_summary.tsv "${prefix}"_DASTool_contig2bin.tsv "${prefix}"_allBins.eval "${prefix}".seqlength; do
+    if [ -f "$f" ]; then mv "$f" "$pub_root/"; fi
+done
+[ -d "$out_root/${prefix}_DASTool_bins" ] || { echo "dastool: published bin directory missing for $prefix" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -892,7 +1085,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "dastool_dastool_megahit"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz",
     "intermediates/refinement/contig2bin/MEGAHIT-MetaBAT2-{sample}_contiglist.tsv",
@@ -916,54 +1110,54 @@ depends_on = [
 ]
 description = "Refine the MEGAHIT bins with DAS Tool (upstream DASTOOL_DASTOOL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/refinement/dastool {config.out_dir}/GenomeBinning/DASTool
-mkdir -p .tmp/dastool_megahit_{sample} && cd .tmp/dastool_megahit_{sample}
-# decompress the assembly contigs (module behavior: clean_contigs = - .gz)
-cp "$wd/intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz" .
-gunzip -q -f MEGAHIT-{sample}.contigs.fa.gz
-# comma-joined contig2bin tables, skipping empty groups
+out_root="$wd/intermediates/refinement/dastool"
+pub_root="$wd/{config.out_dir}/GenomeBinning/DASTool"
+prefix="MEGAHIT-DASTool-{sample}"
+rm -rf "$out_root/${prefix}_DASTool_bins"
+mkdir -p "$out_root" "$pub_root"
+for old in "$pub_root/${prefix}"[._]*; do
+    if [ -e "$old" ]; then rm -rf "$old"; fi
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-megahit-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+gzip -cdf "$wd/intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz" > contigs.fa
+[ -s contigs.fa ] || { echo "dastool: empty assembly contigs for MEGAHIT-{sample}" 1>&2; exit 1; }
 tsvs=""
 for t in "$wd"/intermediates/refinement/contig2bin/MEGAHIT-*-{sample}_contiglist.tsv; do
     [ -s "$t" ] || continue
     ln -sf "$t" .
-    tsvs="${tsvs},$(basename "$t")"
+    name=$(basename "$t")
+    if [ -z "$tsvs" ]; then tsvs="$name"; else tsvs="$tsvs,$name"; fi
 done
-tsvs=${tsvs#,}
 if [ -n "$tsvs" ]; then
-    DAS_Tool \\
-        --write_bins \\
-        --write_unbinned \\
-        --write_bin_evals \\
-        --score_threshold {config.refine_bins_dastool_threshold} \\
-        -t {threads} \\
-        -i "$tsvs" \\
-        -c MEGAHIT-{sample}.contigs.fa \\
-        -o MEGAHIT-DASTool-{sample}
-    [ $? -eq 0 ] || { echo "DAS_Tool failed for MEGAHIT-{sample}" 1>&2; exit 1; }
+    DAS_Tool \
+        --write_bins \
+        --write_unbinned \
+        --write_bin_evals \
+        --score_threshold {config.refine_bins_dastool_threshold} \
+        -t {threads} \
+        -i "$tsvs" \
+        -c contigs.fa \
+        -o "$prefix"
+    [ -d "${prefix}_DASTool_bins" ] || { echo "dastool: DAS_Tool did not produce ${prefix}_DASTool_bins" 1>&2; exit 1; }
+    if [ ! -s "${prefix}_DASTool_summary.tsv" ] && [ ! -s "${prefix}_DASTool.log" ] && [ ! -s "${prefix}.seqlength" ]; then
+        echo "dastool: DAS_Tool produced no summary/log/seqlength artifacts for $prefix" 1>&2
+        exit 1
+    fi
 else
-    touch MEGAHIT-DASTool-{sample}_DASTool.log
-    mkdir -p MEGAHIT-DASTool-{sample}_DASTool_bins
+    echo "dastool: no non-empty contig-to-bin tables for MEGAHIT-{sample}; emitting explicit zero-bin result" 1>&2
+    mkdir -p "${prefix}_DASTool_bins"
+    printf '%s\n' "DAS_Tool: 0 bins (all contiglist tables empty)" > "${prefix}_DASTool.log"
 fi
-mv MEGAHIT-DASTool-{sample}_DASTool_bins "$wd/intermediates/refinement/dastool/"
-# publish the auxiliary tables flat (upstream publishDir '*.{tsv,log,eval,seqlength}')
-if [ -f MEGAHIT-DASTool-{sample}_DASTool.log ]; then
-    mv MEGAHIT-DASTool-{sample}_DASTool.log "$wd/{config.out_dir}/GenomeBinning/DASTool/"
-fi
-if [ -f MEGAHIT-DASTool-{sample}_DASTool_summary.tsv ]; then
-    mv MEGAHIT-DASTool-{sample}_DASTool_summary.tsv "$wd/{config.out_dir}/GenomeBinning/DASTool/"
-fi
-if [ -f MEGAHIT-DASTool-{sample}_DASTool_contig2bin.tsv ]; then
-    mv MEGAHIT-DASTool-{sample}_DASTool_contig2bin.tsv "$wd/{config.out_dir}/GenomeBinning/DASTool/"
-fi
-if [ -f MEGAHIT-DASTool-{sample}_allBins.eval ]; then
-    mv MEGAHIT-DASTool-{sample}_allBins.eval "$wd/{config.out_dir}/GenomeBinning/DASTool/"
-fi
-if [ -f MEGAHIT-DASTool-{sample}.seqlength ]; then
-    mv MEGAHIT-DASTool-{sample}.seqlength "$wd/{config.out_dir}/GenomeBinning/DASTool/"
-fi
-cd "$wd"
-rm -rf .tmp/dastool_megahit_{sample}
+mv "${prefix}_DASTool_bins" "$out_root/"
+for f in "${prefix}"_DASTool.log "${prefix}"_DASTool_summary.tsv "${prefix}"_DASTool_contig2bin.tsv "${prefix}"_allBins.eval "${prefix}".seqlength; do
+    if [ -f "$f" ]; then mv "$f" "$pub_root/"; fi
+done
+[ -d "$out_root/${prefix}_DASTool_bins" ] || { echo "dastool: published bin directory missing for $prefix" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -980,7 +1174,8 @@ conda = "envs/dastool.yaml"
 # results/GenomeBinning/DASTool/{bins,unbinned} (upstream publishDir).
 [[rules]]
 name = "dastool_rename_post_spades"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/refinement/dastool/SPAdes-DASTool-{sample}_DASTool_bins"]
 output = [
     "{config.out_dir}/GenomeBinning/DASTool/bins",
@@ -989,31 +1184,57 @@ output = [
 depends_on = ["dastool_dastool_spades"]
 description = "Rename the unbinned file and re-compress the SPAdes DAS Tool bins (upstream RENAME_POSTDASTOOL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/DASTool/bins {config.out_dir}/GenomeBinning/DASTool/unbinned
-mkdir -p .tmp/dastool_rename_post_spades_{sample} && cd .tmp/dastool_rename_post_spades_{sample}
-for f in "$wd/intermediates/refinement/dastool/SPAdes-DASTool-{sample}_DASTool_bins/"*.fa; do
+in_bins="$wd/intermediates/refinement/dastool/SPAdes-DASTool-{sample}_DASTool_bins"
+out_bins="$wd/{config.out_dir}/GenomeBinning/DASTool/bins"
+out_unb="$wd/{config.out_dir}/GenomeBinning/DASTool/unbinned"
+[ -d "$in_bins" ] || { echo "dastool_rename_post: missing refined bins dir $in_bins" 1>&2; exit 1; }
+rm -f "$out_bins"/SPAdes-*Refined-{sample}[._]*.fa.gz
+rm -f "$out_unb"/SPAdes-DASToolUnbinned-{sample}[._]*.fa.gz
+mkdir -p "$out_bins" "$out_unb"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-rename-post-spades-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+n_bins=0
+for f in "$in_bins"/*.fa; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    base=$(basename "$f")
+    if [ "$base" = "unbinned.fa" ]; then
+        cp "$f" "SPAdes-DASToolUnbinned-{sample}.fa"
+        continue
+    fi
+    [ -s "$f" ] || { echo "dastool_rename_post: empty refined bin $f" 1>&2; exit 1; }
+    cp "$f" .
+    n_bins=$((n_bins + 1))
 done
-if [ -f unbinned.fa ]; then
-    mv unbinned.fa SPAdes-DASToolUnbinned-{sample}.fa
-fi
-# re-compress bins to match the gzipped bins used across the rest of the pipeline
-if ls *.fa >/dev/null 2>&1; then
-    gzip -f *.fa
-fi
-# the refined bins keep their original binner names ({assembler}-{binner}Refined-...)
+gzip_file() {
+    local f=$1
+    gzip -n -c "$f" > "$f.gz"
+    [ -s "$f.gz" ] || { echo "dastool_rename_post: failed to gzip $f" 1>&2; exit 1; }
+    gzip -t "$f.gz"
+}
+for f in *.fa; do
+    [ -e "$f" ] || continue
+    if [ ! -s "$f" ] && [ "$f" != "SPAdes-DASToolUnbinned-{sample}.fa" ]; then
+        echo "dastool_rename_post: empty FASTA $f" 1>&2
+        exit 1
+    fi
+    gzip_file "$f"
+done
 for f in SPAdes-*Refined-{sample}.*.fa.gz; do
     [ -e "$f" ] || continue
-    mv "$f" "$wd/{config.out_dir}/GenomeBinning/DASTool/bins/"
+    mv "$f" "$out_bins/"
 done
-for f in SPAdes-DASToolUnbinned-{sample}.fa.gz; do
-    [ -e "$f" ] || continue
-    mv "$f" "$wd/{config.out_dir}/GenomeBinning/DASTool/unbinned/"
-done
-cd "$wd"
-rm -rf .tmp/dastool_rename_post_spades_{sample}
+if [ -e "SPAdes-DASToolUnbinned-{sample}.fa.gz" ]; then
+    mv "SPAdes-DASToolUnbinned-{sample}.fa.gz" "$out_unb/"
+fi
+if [ "$n_bins" -eq 0 ]; then
+    printf '%s\n' "DAS_Tool: 0 refined bins for SPAdes-{sample}" > "$out_unb/SPAdes-DASToolUnbinned-{sample}.zero_bins.txt"
+fi
+n_pub=$(find "$out_bins" -maxdepth 1 -type f -name 'SPAdes-*Refined-{sample}.*.fa.gz' | wc -l | tr -d ' ')
+[ "$n_pub" -eq "$n_bins" ] || { echo "dastool_rename_post: published bin count mismatch for SPAdes-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -1026,7 +1247,8 @@ conda = "envs/gunzip.yaml"
 
 [[rules]]
 name = "dastool_rename_post_megahit"
-when = "config.refine_bins_dastool"
+when = "(config.refine_bins_dastool) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["intermediates/refinement/dastool/MEGAHIT-DASTool-{sample}_DASTool_bins"]
 output = [
     "{config.out_dir}/GenomeBinning/DASTool/bins",
@@ -1035,31 +1257,57 @@ output = [
 depends_on = ["dastool_dastool_megahit"]
 description = "Rename the unbinned file and re-compress the MEGAHIT DAS Tool bins (upstream RENAME_POSTDASTOOL)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/DASTool/bins {config.out_dir}/GenomeBinning/DASTool/unbinned
-mkdir -p .tmp/dastool_rename_post_megahit_{sample} && cd .tmp/dastool_rename_post_megahit_{sample}
-for f in "$wd/intermediates/refinement/dastool/MEGAHIT-DASTool-{sample}_DASTool_bins/"*.fa; do
+in_bins="$wd/intermediates/refinement/dastool/MEGAHIT-DASTool-{sample}_DASTool_bins"
+out_bins="$wd/{config.out_dir}/GenomeBinning/DASTool/bins"
+out_unb="$wd/{config.out_dir}/GenomeBinning/DASTool/unbinned"
+[ -d "$in_bins" ] || { echo "dastool_rename_post: missing refined bins dir $in_bins" 1>&2; exit 1; }
+rm -f "$out_bins"/MEGAHIT-*Refined-{sample}[._]*.fa.gz
+rm -f "$out_unb"/MEGAHIT-DASToolUnbinned-{sample}[._]*.fa.gz
+mkdir -p "$out_bins" "$out_unb"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-rename-post-megahit-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+n_bins=0
+for f in "$in_bins"/*.fa; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    base=$(basename "$f")
+    if [ "$base" = "unbinned.fa" ]; then
+        cp "$f" "MEGAHIT-DASToolUnbinned-{sample}.fa"
+        continue
+    fi
+    [ -s "$f" ] || { echo "dastool_rename_post: empty refined bin $f" 1>&2; exit 1; }
+    cp "$f" .
+    n_bins=$((n_bins + 1))
 done
-if [ -f unbinned.fa ]; then
-    mv unbinned.fa MEGAHIT-DASToolUnbinned-{sample}.fa
-fi
-# re-compress bins to match the gzipped bins used across the rest of the pipeline
-if ls *.fa >/dev/null 2>&1; then
-    gzip -f *.fa
-fi
-# the refined bins keep their original binner names ({assembler}-{binner}Refined-...)
+gzip_file() {
+    local f=$1
+    gzip -n -c "$f" > "$f.gz"
+    [ -s "$f.gz" ] || { echo "dastool_rename_post: failed to gzip $f" 1>&2; exit 1; }
+    gzip -t "$f.gz"
+}
+for f in *.fa; do
+    [ -e "$f" ] || continue
+    if [ ! -s "$f" ] && [ "$f" != "MEGAHIT-DASToolUnbinned-{sample}.fa" ]; then
+        echo "dastool_rename_post: empty FASTA $f" 1>&2
+        exit 1
+    fi
+    gzip_file "$f"
+done
 for f in MEGAHIT-*Refined-{sample}.*.fa.gz; do
     [ -e "$f" ] || continue
-    mv "$f" "$wd/{config.out_dir}/GenomeBinning/DASTool/bins/"
+    mv "$f" "$out_bins/"
 done
-for f in MEGAHIT-DASToolUnbinned-{sample}.fa.gz; do
-    [ -e "$f" ] || continue
-    mv "$f" "$wd/{config.out_dir}/GenomeBinning/DASTool/unbinned/"
-done
-cd "$wd"
-rm -rf .tmp/dastool_rename_post_megahit_{sample}
+if [ -e "MEGAHIT-DASToolUnbinned-{sample}.fa.gz" ]; then
+    mv "MEGAHIT-DASToolUnbinned-{sample}.fa.gz" "$out_unb/"
+fi
+if [ "$n_bins" -eq 0 ]; then
+    printf '%s\n' "DAS_Tool: 0 refined bins for MEGAHIT-{sample}" > "$out_unb/MEGAHIT-DASToolUnbinned-{sample}.zero_bins.txt"
+fi
+n_pub=$(find "$out_bins" -maxdepth 1 -type f -name 'MEGAHIT-*Refined-{sample}.*.fa.gz' | wc -l | tr -d ' ')
+[ "$n_pub" -eq "$n_bins" ] || { echo "dastool_rename_post: published bin count mismatch for MEGAHIT-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]

@@ -21,7 +21,8 @@ description = "nf-core/mag 5.5.0 05_binqc fragment"
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "busco_spades_metabat2"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
@@ -39,7 +40,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -115,8 +117,8 @@ run_busco() {
         exit 1
     fi
 }
-run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}*.fa.gz" out_bins
-run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}*[0-9].fa.gz" out_chunks
+run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}[._]*.fa.gz" out_bins
+run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}[._]*[0-9].fa.gz" out_chunks
 mv out_bins "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined-{sample}"
 mv out_chunks "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
 """
@@ -131,7 +133,8 @@ conda = "envs/busco.yaml"
 
 [[rules]]
 name = "mag_depths_spades_metabat2"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
@@ -145,11 +148,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/SPAdes-MetaBAT2-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}"*.fa.gz \\
-         "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}"*[0-9].fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}"[._]*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}"[._]*[0-9].fa.gz; do
     if [ -e "$f" ]; then bins_list="$bins_list $f"; fi
 done
 if [ -n "$bins_list" ]; then
@@ -177,7 +181,8 @@ conda = "envs/mag_depths.yaml"
 
 [[rules]]
 name = "quast_bins_spades_metabat2"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
@@ -193,11 +198,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/SPAdes-MetaBAT2-unclassified-unrefined-{sample}-quast_summary.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv"
-for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-MetaBAT2-{sample}"*; do
+for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-MetaBAT2-{sample}"[._]*; do
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -234,8 +240,8 @@ run_quast() {
         : > "$summary-quast_summary.tsv"
     fi
 }
-run_quast "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}*.fa.gz" "SPAdes-MetaBAT2-unclassified-unrefined-{sample}" out_bins
-run_quast "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}*[0-9].fa.gz" "SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}" out_chunks
+run_quast "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}[._]*.fa.gz" "SPAdes-MetaBAT2-unclassified-unrefined-{sample}" out_bins
+run_quast "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}[._]*[0-9].fa.gz" "SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}" out_chunks
 [ -f "SPAdes-MetaBAT2-unclassified-unrefined-{sample}-quast_summary.tsv" ] && [ -f "SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv" ] || { echo "quast: missing staged summaries for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/QUAST"
 for d in QUAST_public/*; do
@@ -254,7 +260,8 @@ conda = "envs/quast.yaml"
 
 [[rules]]
 name = "busco_spades_maxbin2"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
@@ -272,7 +279,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MaxBin2-unclassified-
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -348,8 +356,8 @@ run_busco() {
         exit 1
     fi
 }
-run_busco "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}*.fa.gz" out_bins
-run_busco "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}*[0-9].fa.gz" out_chunks
+run_busco "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}[._]*.fa.gz" out_bins
+run_busco "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}[._]*[0-9].fa.gz" out_chunks
 mv out_bins "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MaxBin2-unclassified-unrefined-{sample}"
 mv out_chunks "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}"
 """
@@ -364,7 +372,8 @@ conda = "envs/busco.yaml"
 
 [[rules]]
 name = "mag_depths_spades_maxbin2"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
@@ -378,11 +387,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/SPAdes-MaxBin2-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}"*.fa.gz \\
-         "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}"*[0-9].fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}"[._]*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}"[._]*[0-9].fa.gz; do
     if [ -e "$f" ]; then bins_list="$bins_list $f"; fi
 done
 if [ -n "$bins_list" ]; then
@@ -410,7 +420,8 @@ conda = "envs/mag_depths.yaml"
 
 [[rules]]
 name = "quast_bins_spades_maxbin2"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
@@ -426,11 +437,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/SPAdes-MaxBin2-unclassified-unrefined-{sample}-quast_summary.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv"
-for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-MaxBin2-{sample}"*; do
+for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-MaxBin2-{sample}"[._]*; do
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -467,8 +479,8 @@ run_quast() {
         : > "$summary-quast_summary.tsv"
     fi
 }
-run_quast "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}*.fa.gz" "SPAdes-MaxBin2-unclassified-unrefined-{sample}" out_bins
-run_quast "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}*[0-9].fa.gz" "SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}" out_chunks
+run_quast "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}[._]*.fa.gz" "SPAdes-MaxBin2-unclassified-unrefined-{sample}" out_bins
+run_quast "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}[._]*[0-9].fa.gz" "SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}" out_chunks
 [ -f "SPAdes-MaxBin2-unclassified-unrefined-{sample}-quast_summary.tsv" ] && [ -f "SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv" ] || { echo "quast: missing staged summaries for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/QUAST"
 for d in QUAST_public/*; do
@@ -487,7 +499,8 @@ conda = "envs/quast.yaml"
 
 [[rules]]
 name = "busco_spades_concoct"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/bins",
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
@@ -505,7 +518,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-CONCOCT-unclassified-
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -581,8 +595,8 @@ run_busco() {
         exit 1
     fi
 }
-run_busco "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}*.fa.gz" out_bins
-run_busco "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}*[0-9].fa.gz" out_chunks
+run_busco "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}[._]*.fa.gz" out_bins
+run_busco "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}[._]*[0-9].fa.gz" out_chunks
 mv out_bins "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-CONCOCT-unclassified-unrefined-{sample}"
 mv out_chunks "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}"
 """
@@ -597,7 +611,8 @@ conda = "envs/busco.yaml"
 
 [[rules]]
 name = "mag_depths_spades_concoct"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/bins",
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
@@ -611,11 +626,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/SPAdes-CONCOCT-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
-for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"*.fa.gz \\
-         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}"*[0-9].fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"[._]*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}"[._]*[0-9].fa.gz; do
     if [ -e "$f" ]; then bins_list="$bins_list $f"; fi
 done
 if [ -n "$bins_list" ]; then
@@ -643,7 +659,8 @@ conda = "envs/mag_depths.yaml"
 
 [[rules]]
 name = "quast_bins_spades_concoct"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/bins",
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
@@ -659,11 +676,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/SPAdes-CONCOCT-unclassified-unrefined-{sample}-quast_summary.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv"
-for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-CONCOCT-{sample}"*; do
+for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-CONCOCT-{sample}"[._]*; do
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -700,8 +718,8 @@ run_quast() {
         : > "$summary-quast_summary.tsv"
     fi
 }
-run_quast "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}*.fa.gz" "SPAdes-CONCOCT-unclassified-unrefined-{sample}" out_bins
-run_quast "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}*[0-9].fa.gz" "SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}" out_chunks
+run_quast "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}[._]*.fa.gz" "SPAdes-CONCOCT-unclassified-unrefined-{sample}" out_bins
+run_quast "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}[._]*[0-9].fa.gz" "SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}" out_chunks
 [ -f "SPAdes-CONCOCT-unclassified-unrefined-{sample}-quast_summary.tsv" ] && [ -f "SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv" ] || { echo "quast: missing staged summaries for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/QUAST"
 for d in QUAST_public/*; do
@@ -720,7 +738,8 @@ conda = "envs/quast.yaml"
 
 [[rules]]
 name = "busco_spades_comebin"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
@@ -738,7 +757,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-COMEBin-unclassified-
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -814,8 +834,8 @@ run_busco() {
         exit 1
     fi
 }
-run_busco "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}*.fa.gz" out_bins
-run_busco "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/SPAdes-COMEBin-{sample}*[0-9].fa.gz" out_chunks
+run_busco "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}[._]*.fa.gz" out_bins
+run_busco "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/SPAdes-COMEBin-{sample}[._]*[0-9].fa.gz" out_chunks
 mv out_bins "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-COMEBin-unclassified-unrefined-{sample}"
 mv out_chunks "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}"
 """
@@ -830,7 +850,8 @@ conda = "envs/busco.yaml"
 
 [[rules]]
 name = "mag_depths_spades_comebin"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
@@ -844,11 +865,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/SPAdes-COMEBin-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
-for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}"*.fa.gz \\
-         "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/SPAdes-COMEBin-{sample}"*[0-9].fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}"[._]*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/SPAdes-COMEBin-{sample}"[._]*[0-9].fa.gz; do
     if [ -e "$f" ]; then bins_list="$bins_list $f"; fi
 done
 if [ -n "$bins_list" ]; then
@@ -876,7 +898,8 @@ conda = "envs/mag_depths.yaml"
 
 [[rules]]
 name = "quast_bins_spades_comebin"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
@@ -892,11 +915,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/SPAdes-COMEBin-unclassified-unrefined-{sample}-quast_summary.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv"
-for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-COMEBin-{sample}"*; do
+for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-COMEBin-{sample}"[._]*; do
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -933,8 +957,8 @@ run_quast() {
         : > "$summary-quast_summary.tsv"
     fi
 }
-run_quast "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}*.fa.gz" "SPAdes-COMEBin-unclassified-unrefined-{sample}" out_bins
-run_quast "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/SPAdes-COMEBin-{sample}*[0-9].fa.gz" "SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}" out_chunks
+run_quast "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}[._]*.fa.gz" "SPAdes-COMEBin-unclassified-unrefined-{sample}" out_bins
+run_quast "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/SPAdes-COMEBin-{sample}[._]*[0-9].fa.gz" "SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}" out_chunks
 [ -f "SPAdes-COMEBin-unclassified-unrefined-{sample}-quast_summary.tsv" ] && [ -f "SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv" ] || { echo "quast: missing staged summaries for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/QUAST"
 for d in QUAST_public/*; do
@@ -953,7 +977,8 @@ conda = "envs/quast.yaml"
 
 [[rules]]
 name = "busco_spades_metabinner"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/bins",
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
@@ -971,7 +996,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBinner-unclassifi
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -1047,8 +1073,8 @@ run_busco() {
         exit 1
     fi
 }
-run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}*.fa.gz" out_bins
-run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}*[0-9].fa.gz" out_chunks
+run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}[._]*.fa.gz" out_bins
+run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}[._]*[0-9].fa.gz" out_chunks
 mv out_bins "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBinner-unclassified-unrefined-{sample}"
 mv out_chunks "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}"
 """
@@ -1063,7 +1089,8 @@ conda = "envs/busco.yaml"
 
 [[rules]]
 name = "mag_depths_spades_metabinner"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/bins",
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
@@ -1077,11 +1104,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/SPAdes-MetaBinner-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}"*.fa.gz \\
-         "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}"*[0-9].fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}"[._]*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}"[._]*[0-9].fa.gz; do
     if [ -e "$f" ]; then bins_list="$bins_list $f"; fi
 done
 if [ -n "$bins_list" ]; then
@@ -1109,7 +1137,8 @@ conda = "envs/mag_depths.yaml"
 
 [[rules]]
 name = "quast_bins_spades_metabinner"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/bins",
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
@@ -1125,11 +1154,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/SPAdes-MetaBinner-unclassified-unrefined-{sample}-quast_summary.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv"
-for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-MetaBinner-{sample}"*; do
+for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-MetaBinner-{sample}"[._]*; do
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -1166,8 +1196,8 @@ run_quast() {
         : > "$summary-quast_summary.tsv"
     fi
 }
-run_quast "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}*.fa.gz" "SPAdes-MetaBinner-unclassified-unrefined-{sample}" out_bins
-run_quast "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}*[0-9].fa.gz" "SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}" out_chunks
+run_quast "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}[._]*.fa.gz" "SPAdes-MetaBinner-unclassified-unrefined-{sample}" out_bins
+run_quast "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}[._]*[0-9].fa.gz" "SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}" out_chunks
 [ -f "SPAdes-MetaBinner-unclassified-unrefined-{sample}-quast_summary.tsv" ] && [ -f "SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv" ] || { echo "quast: missing staged summaries for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/QUAST"
 for d in QUAST_public/*; do
@@ -1186,7 +1216,8 @@ conda = "envs/quast.yaml"
 
 [[rules]]
 name = "busco_spades_semibin2"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
@@ -1204,7 +1235,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-SemiBin2-unclassified
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -1280,8 +1312,8 @@ run_busco() {
         exit 1
     fi
 }
-run_busco "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}*.fa.gz" out_bins
-run_busco "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}*[0-9].fa.gz" out_chunks
+run_busco "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}[._]*.fa.gz" out_bins
+run_busco "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}[._]*[0-9].fa.gz" out_chunks
 mv out_bins "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-SemiBin2-unclassified-unrefined-{sample}"
 mv out_chunks "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}"
 """
@@ -1296,7 +1328,8 @@ conda = "envs/busco.yaml"
 
 [[rules]]
 name = "mag_depths_spades_semibin2"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
@@ -1310,11 +1343,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/SPAdes-SemiBin2-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
-for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"*.fa.gz \\
-         "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}"*[0-9].fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"[._]*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}"[._]*[0-9].fa.gz; do
     if [ -e "$f" ]; then bins_list="$bins_list $f"; fi
 done
 if [ -n "$bins_list" ]; then
@@ -1342,7 +1376,8 @@ conda = "envs/mag_depths.yaml"
 
 [[rules]]
 name = "quast_bins_spades_semibin2"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
@@ -1358,11 +1393,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/SPAdes-SemiBin2-unclassified-unrefined-{sample}-quast_summary.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv"
-for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-SemiBin2-{sample}"*; do
+for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-SemiBin2-{sample}"[._]*; do
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -1399,8 +1435,8 @@ run_quast() {
         : > "$summary-quast_summary.tsv"
     fi
 }
-run_quast "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}*.fa.gz" "SPAdes-SemiBin2-unclassified-unrefined-{sample}" out_bins
-run_quast "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}*[0-9].fa.gz" "SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}" out_chunks
+run_quast "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}[._]*.fa.gz" "SPAdes-SemiBin2-unclassified-unrefined-{sample}" out_bins
+run_quast "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}[._]*[0-9].fa.gz" "SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}" out_chunks
 [ -f "SPAdes-SemiBin2-unclassified-unrefined-{sample}-quast_summary.tsv" ] && [ -f "SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv" ] || { echo "quast: missing staged summaries for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/QUAST"
 for d in QUAST_public/*; do
@@ -1419,6 +1455,7 @@ conda = "envs/quast.yaml"
 
 [[rules]]
 name = "busco_megahit_metabat2"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
@@ -1436,7 +1473,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBAT2-unclassifie
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -1512,8 +1550,8 @@ run_busco() {
         exit 1
     fi
 }
-run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}*.fa.gz" out_bins
-run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}*[0-9].fa.gz" out_chunks
+run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}[._]*.fa.gz" out_bins
+run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}[._]*[0-9].fa.gz" out_chunks
 mv out_bins "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}"
 mv out_chunks "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
 """
@@ -1528,6 +1566,7 @@ conda = "envs/busco.yaml"
 
 [[rules]]
 name = "mag_depths_megahit_metabat2"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
@@ -1541,11 +1580,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/MEGAHIT-MetaBAT2-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}"*.fa.gz \\
-         "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}"*[0-9].fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}"[._]*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}"[._]*[0-9].fa.gz; do
     if [ -e "$f" ]; then bins_list="$bins_list $f"; fi
 done
 if [ -n "$bins_list" ]; then
@@ -1573,6 +1613,7 @@ conda = "envs/mag_depths.yaml"
 
 [[rules]]
 name = "quast_bins_megahit_metabat2"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
@@ -1588,11 +1629,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}-quast_summary.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv"
-for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-MetaBAT2-{sample}"*; do
+for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-MetaBAT2-{sample}"[._]*; do
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -1629,8 +1671,8 @@ run_quast() {
         : > "$summary-quast_summary.tsv"
     fi
 }
-run_quast "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}*.fa.gz" "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}" out_bins
-run_quast "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}*[0-9].fa.gz" "MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}" out_chunks
+run_quast "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}[._]*.fa.gz" "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}" out_bins
+run_quast "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}[._]*[0-9].fa.gz" "MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}" out_chunks
 [ -f "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}-quast_summary.tsv" ] && [ -f "MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv" ] || { echo "quast: missing staged summaries for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/QUAST"
 for d in QUAST_public/*; do
@@ -1649,6 +1691,7 @@ conda = "envs/quast.yaml"
 
 [[rules]]
 name = "busco_megahit_maxbin2"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
@@ -1666,7 +1709,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MaxBin2-unclassified
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -1742,8 +1786,8 @@ run_busco() {
         exit 1
     fi
 }
-run_busco "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}*.fa.gz" out_bins
-run_busco "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}*[0-9].fa.gz" out_chunks
+run_busco "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}[._]*.fa.gz" out_bins
+run_busco "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}[._]*[0-9].fa.gz" out_chunks
 mv out_bins "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}"
 mv out_chunks "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}"
 """
@@ -1758,6 +1802,7 @@ conda = "envs/busco.yaml"
 
 [[rules]]
 name = "mag_depths_megahit_maxbin2"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
@@ -1771,11 +1816,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/MEGAHIT-MaxBin2-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}"*.fa.gz \\
-         "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}"*[0-9].fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}"[._]*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}"[._]*[0-9].fa.gz; do
     if [ -e "$f" ]; then bins_list="$bins_list $f"; fi
 done
 if [ -n "$bins_list" ]; then
@@ -1803,6 +1849,7 @@ conda = "envs/mag_depths.yaml"
 
 [[rules]]
 name = "quast_bins_megahit_maxbin2"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
@@ -1818,11 +1865,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}-quast_summary.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv"
-for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-MaxBin2-{sample}"*; do
+for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-MaxBin2-{sample}"[._]*; do
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -1859,8 +1907,8 @@ run_quast() {
         : > "$summary-quast_summary.tsv"
     fi
 }
-run_quast "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}*.fa.gz" "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}" out_bins
-run_quast "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}*[0-9].fa.gz" "MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}" out_chunks
+run_quast "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}[._]*.fa.gz" "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}" out_bins
+run_quast "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}[._]*[0-9].fa.gz" "MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}" out_chunks
 [ -f "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}-quast_summary.tsv" ] && [ -f "MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv" ] || { echo "quast: missing staged summaries for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/QUAST"
 for d in QUAST_public/*; do
@@ -1879,6 +1927,7 @@ conda = "envs/quast.yaml"
 
 [[rules]]
 name = "busco_megahit_concoct"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/bins",
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
@@ -1896,7 +1945,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-CONCOCT-unclassified
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -1972,8 +2022,8 @@ run_busco() {
         exit 1
     fi
 }
-run_busco "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}*.fa.gz" out_bins
-run_busco "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}*[0-9].fa.gz" out_chunks
+run_busco "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}[._]*.fa.gz" out_bins
+run_busco "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}[._]*[0-9].fa.gz" out_chunks
 mv out_bins "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}"
 mv out_chunks "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}"
 """
@@ -1988,6 +2038,7 @@ conda = "envs/busco.yaml"
 
 [[rules]]
 name = "mag_depths_megahit_concoct"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/bins",
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
@@ -2001,11 +2052,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/MEGAHIT-CONCOCT-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
-for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"*.fa.gz \\
-         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}"*[0-9].fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"[._]*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}"[._]*[0-9].fa.gz; do
     if [ -e "$f" ]; then bins_list="$bins_list $f"; fi
 done
 if [ -n "$bins_list" ]; then
@@ -2033,6 +2085,7 @@ conda = "envs/mag_depths.yaml"
 
 [[rules]]
 name = "quast_bins_megahit_concoct"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/bins",
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
@@ -2048,11 +2101,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}-quast_summary.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv"
-for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-CONCOCT-{sample}"*; do
+for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-CONCOCT-{sample}"[._]*; do
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -2089,8 +2143,8 @@ run_quast() {
         : > "$summary-quast_summary.tsv"
     fi
 }
-run_quast "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}*.fa.gz" "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}" out_bins
-run_quast "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}*[0-9].fa.gz" "MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}" out_chunks
+run_quast "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}[._]*.fa.gz" "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}" out_bins
+run_quast "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}[._]*[0-9].fa.gz" "MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}" out_chunks
 [ -f "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}-quast_summary.tsv" ] && [ -f "MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv" ] || { echo "quast: missing staged summaries for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/QUAST"
 for d in QUAST_public/*; do
@@ -2109,6 +2163,7 @@ conda = "envs/quast.yaml"
 
 [[rules]]
 name = "busco_megahit_comebin"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
@@ -2126,7 +2181,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-COMEBin-unclassified
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -2202,8 +2258,8 @@ run_busco() {
         exit 1
     fi
 }
-run_busco "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}*.fa.gz" out_bins
-run_busco "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/MEGAHIT-COMEBin-{sample}*[0-9].fa.gz" out_chunks
+run_busco "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}[._]*.fa.gz" out_bins
+run_busco "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/MEGAHIT-COMEBin-{sample}[._]*[0-9].fa.gz" out_chunks
 mv out_bins "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-COMEBin-unclassified-unrefined-{sample}"
 mv out_chunks "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}"
 """
@@ -2218,6 +2274,7 @@ conda = "envs/busco.yaml"
 
 [[rules]]
 name = "mag_depths_megahit_comebin"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
@@ -2231,11 +2288,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/MEGAHIT-COMEBin-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
-for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}"*.fa.gz \\
-         "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/MEGAHIT-COMEBin-{sample}"*[0-9].fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}"[._]*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/MEGAHIT-COMEBin-{sample}"[._]*[0-9].fa.gz; do
     if [ -e "$f" ]; then bins_list="$bins_list $f"; fi
 done
 if [ -n "$bins_list" ]; then
@@ -2263,6 +2321,7 @@ conda = "envs/mag_depths.yaml"
 
 [[rules]]
 name = "quast_bins_megahit_comebin"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
@@ -2278,11 +2337,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/MEGAHIT-COMEBin-unclassified-unrefined-{sample}-quast_summary.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv"
-for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-COMEBin-{sample}"*; do
+for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-COMEBin-{sample}"[._]*; do
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -2319,8 +2379,8 @@ run_quast() {
         : > "$summary-quast_summary.tsv"
     fi
 }
-run_quast "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}*.fa.gz" "MEGAHIT-COMEBin-unclassified-unrefined-{sample}" out_bins
-run_quast "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/MEGAHIT-COMEBin-{sample}*[0-9].fa.gz" "MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}" out_chunks
+run_quast "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}[._]*.fa.gz" "MEGAHIT-COMEBin-unclassified-unrefined-{sample}" out_bins
+run_quast "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/MEGAHIT-COMEBin-{sample}[._]*[0-9].fa.gz" "MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}" out_chunks
 [ -f "MEGAHIT-COMEBin-unclassified-unrefined-{sample}-quast_summary.tsv" ] && [ -f "MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv" ] || { echo "quast: missing staged summaries for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/QUAST"
 for d in QUAST_public/*; do
@@ -2339,6 +2399,7 @@ conda = "envs/quast.yaml"
 
 [[rules]]
 name = "busco_megahit_metabinner"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/bins",
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
@@ -2356,7 +2417,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBinner-unclassif
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -2432,8 +2494,8 @@ run_busco() {
         exit 1
     fi
 }
-run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}*.fa.gz" out_bins
-run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}*[0-9].fa.gz" out_chunks
+run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}[._]*.fa.gz" out_bins
+run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}[._]*[0-9].fa.gz" out_chunks
 mv out_bins "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}"
 mv out_chunks "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}"
 """
@@ -2448,6 +2510,7 @@ conda = "envs/busco.yaml"
 
 [[rules]]
 name = "mag_depths_megahit_metabinner"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/bins",
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
@@ -2461,11 +2524,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/MEGAHIT-MetaBinner-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}"*.fa.gz \\
-         "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}"*[0-9].fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}"[._]*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}"[._]*[0-9].fa.gz; do
     if [ -e "$f" ]; then bins_list="$bins_list $f"; fi
 done
 if [ -n "$bins_list" ]; then
@@ -2493,6 +2557,7 @@ conda = "envs/mag_depths.yaml"
 
 [[rules]]
 name = "quast_bins_megahit_metabinner"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/bins",
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
@@ -2508,11 +2573,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}-quast_summary.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv"
-for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-MetaBinner-{sample}"*; do
+for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-MetaBinner-{sample}"[._]*; do
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -2549,8 +2615,8 @@ run_quast() {
         : > "$summary-quast_summary.tsv"
     fi
 }
-run_quast "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}*.fa.gz" "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}" out_bins
-run_quast "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}*[0-9].fa.gz" "MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}" out_chunks
+run_quast "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}[._]*.fa.gz" "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}" out_bins
+run_quast "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}[._]*[0-9].fa.gz" "MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}" out_chunks
 [ -f "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}-quast_summary.tsv" ] && [ -f "MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv" ] || { echo "quast: missing staged summaries for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/QUAST"
 for d in QUAST_public/*; do
@@ -2569,6 +2635,7 @@ conda = "envs/quast.yaml"
 
 [[rules]]
 name = "busco_megahit_semibin2"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
@@ -2586,7 +2653,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-SemiBin2-unclassifie
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -2662,8 +2730,8 @@ run_busco() {
         exit 1
     fi
 }
-run_busco "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}*.fa.gz" out_bins
-run_busco "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}*[0-9].fa.gz" out_chunks
+run_busco "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}[._]*.fa.gz" out_bins
+run_busco "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}[._]*[0-9].fa.gz" out_chunks
 mv out_bins "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}"
 mv out_chunks "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}"
 """
@@ -2678,6 +2746,7 @@ conda = "envs/busco.yaml"
 
 [[rules]]
 name = "mag_depths_megahit_semibin2"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
@@ -2691,11 +2760,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/MEGAHIT-SemiBin2-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
-for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"*.fa.gz \\
-         "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}"*[0-9].fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"[._]*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}"[._]*[0-9].fa.gz; do
     if [ -e "$f" ]; then bins_list="$bins_list $f"; fi
 done
 if [ -n "$bins_list" ]; then
@@ -2723,6 +2793,7 @@ conda = "envs/mag_depths.yaml"
 
 [[rules]]
 name = "quast_bins_megahit_semibin2"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
@@ -2738,11 +2809,12 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}-quast_summary.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv"
-for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-SemiBin2-{sample}"*; do
+for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-SemiBin2-{sample}"[._]*; do
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -2779,8 +2851,8 @@ run_quast() {
         : > "$summary-quast_summary.tsv"
     fi
 }
-run_quast "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}*.fa.gz" "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}" out_bins
-run_quast "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}*[0-9].fa.gz" "MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}" out_chunks
+run_quast "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}[._]*.fa.gz" "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}" out_bins
+run_quast "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}[._]*[0-9].fa.gz" "MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}" out_chunks
 [ -f "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}-quast_summary.tsv" ] && [ -f "MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}-quast_summary.tsv" ] || { echo "quast: missing staged summaries for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/QUAST"
 for d in QUAST_public/*; do
@@ -2825,7 +2897,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/GenomeBinning/QC/busco_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concat_busco-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export QSV_SKIP_FORMAT_CHECK=1
 files=""
@@ -2885,7 +2958,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/GenomeBinning/depths/bins/bin_depths_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-summary-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 files=""
 for f in "$wd/intermediates/binning/depths/bins/"*-binDepths.tsv; do
@@ -2938,7 +3012,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/GenomeBinning/QC/quast_bin_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concat_quast-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export QSV_SKIP_FORMAT_CHECK=1
 files=""
@@ -2970,23 +3045,21 @@ conda = "envs/qsv.yaml"
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "ale_spades"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
-    # the own-readset bam as a FILE input: the dir alone forms no DAG
-    # edge and no per-file manifest, so ALE could run against a stale
-    # bam next to a fresh assembly and die on its mismatch check (live)
-    "intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam",
     "intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz",
 ]
 output = ["{config.out_dir}/Assembly/SPAdes/QC/{sample}/ALE/{sample}-SPAdes_ALEoutput.txt"]
-depends_on = ["bowtie2_align_spades", "spades"]
+depends_on = ["bowtie2_align_spades", "bowtie2_align_spades_sheet", "spades"]
 description = "Assembly Likelihood Evaluation of the SPAdes assembly (upstream ALE on the own-readset alignment)"
 shell = """
 set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}/ALE/{sample}-SPAdes_ALEoutput.txt"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-ale-spades-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 own_bam=$(LC_ALL=C ls "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam")
 [ -n "$own_bam" ] && [ -s "$own_bam" ] || { echo "ale: missing own-readset bam for SPAdes-{sample}" 1>&2; exit 1; }
@@ -3006,22 +3079,20 @@ conda = "envs/ale.yaml"
 
 [[rules]]
 name = "ale_megahit"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
-    # the own-readset bam as a FILE input: the dir alone forms no DAG
-    # edge and no per-file manifest, so ALE could run against a stale
-    # bam next to a fresh assembly and die on its mismatch check (live)
-    "intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam",
     "intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz",
 ]
 output = ["{config.out_dir}/Assembly/MEGAHIT/QC/{sample}/ALE/{sample}-MEGAHIT_ALEoutput.txt"]
-depends_on = ["bowtie2_align_megahit", "megahit"]
+depends_on = ["bowtie2_align_megahit", "bowtie2_align_megahit_sheet", "megahit"]
 description = "Assembly Likelihood Evaluation of the MEGAHIT assembly (upstream ALE on the own-readset alignment)"
 shell = """
 set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}/ALE/{sample}-MEGAHIT_ALEoutput.txt"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-ale-megahit-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 own_bam=$(LC_ALL=C ls "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam")
 [ -n "$own_bam" ] && [ -s "$own_bam" ] || { echo "ale: missing own-readset bam for MEGAHIT-{sample}" 1>&2; exit 1; }
@@ -3054,7 +3125,8 @@ conda = "envs/ale.yaml"
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "checkm_lineagewf_spades_metabat2"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
@@ -3071,10 +3143,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBAT2-unclassified-unrefined-{sample}_wf" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_wf"
@@ -3108,8 +3183,8 @@ run_checkm() {
         [ -s "$prefix.tsv" ] || { echo "checkm: lineage_wf produced an empty $prefix.tsv" 1>&2; exit 1; }
     fi
 }
-run_checkm "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}*.fa.gz" "SPAdes-MetaBAT2-unclassified-unrefined-{sample}_wf"
-run_checkm "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}*[0-9].fa.gz" "SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}[._]*.fa.gz" "SPAdes-MetaBAT2-unclassified-unrefined-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}[._]*[0-9].fa.gz" "SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_wf"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM"
 for prefix in "SPAdes-MetaBAT2-unclassified-unrefined-{sample}_wf" "SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_wf"; do
     [ -d "$prefix" ] || { echo "checkm: missing staged dir $prefix" 1>&2; exit 1; }
@@ -3128,7 +3203,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_qa_spades_metabat2"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBAT2-unclassified-unrefined-{sample}_wf",
     "{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_wf",
@@ -3143,10 +3219,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBAT2-unclassified-unrefined-{sample}_qa.txt" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_qa.txt"
@@ -3190,7 +3269,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_lineagewf_spades_maxbin2"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
@@ -3207,10 +3287,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MaxBin2-unclassified-unrefined-{sample}_wf" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_wf"
@@ -3244,8 +3327,8 @@ run_checkm() {
         [ -s "$prefix.tsv" ] || { echo "checkm: lineage_wf produced an empty $prefix.tsv" 1>&2; exit 1; }
     fi
 }
-run_checkm "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}*.fa.gz" "SPAdes-MaxBin2-unclassified-unrefined-{sample}_wf"
-run_checkm "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}*[0-9].fa.gz" "SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}[._]*.fa.gz" "SPAdes-MaxBin2-unclassified-unrefined-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}[._]*[0-9].fa.gz" "SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_wf"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM"
 for prefix in "SPAdes-MaxBin2-unclassified-unrefined-{sample}_wf" "SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_wf"; do
     [ -d "$prefix" ] || { echo "checkm: missing staged dir $prefix" 1>&2; exit 1; }
@@ -3264,7 +3347,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_qa_spades_maxbin2"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MaxBin2-unclassified-unrefined-{sample}_wf",
     "{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_wf",
@@ -3279,10 +3363,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MaxBin2-unclassified-unrefined-{sample}_qa.txt" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_qa.txt"
@@ -3326,7 +3413,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_lineagewf_spades_concoct"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/bins",
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
@@ -3343,10 +3431,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-CONCOCT-unclassified-unrefined-{sample}_wf" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_wf"
@@ -3380,8 +3471,8 @@ run_checkm() {
         [ -s "$prefix.tsv" ] || { echo "checkm: lineage_wf produced an empty $prefix.tsv" 1>&2; exit 1; }
     fi
 }
-run_checkm "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}*.fa.gz" "SPAdes-CONCOCT-unclassified-unrefined-{sample}_wf"
-run_checkm "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}*[0-9].fa.gz" "SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}[._]*.fa.gz" "SPAdes-CONCOCT-unclassified-unrefined-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}[._]*[0-9].fa.gz" "SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_wf"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM"
 for prefix in "SPAdes-CONCOCT-unclassified-unrefined-{sample}_wf" "SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_wf"; do
     [ -d "$prefix" ] || { echo "checkm: missing staged dir $prefix" 1>&2; exit 1; }
@@ -3400,7 +3491,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_qa_spades_concoct"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-CONCOCT-unclassified-unrefined-{sample}_wf",
     "{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_wf",
@@ -3415,10 +3507,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-CONCOCT-unclassified-unrefined-{sample}_qa.txt" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_qa.txt"
@@ -3462,7 +3557,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_lineagewf_spades_comebin"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
@@ -3479,10 +3575,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-COMEBin-unclassified-unrefined-{sample}_wf" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_wf"
@@ -3516,8 +3615,8 @@ run_checkm() {
         [ -s "$prefix.tsv" ] || { echo "checkm: lineage_wf produced an empty $prefix.tsv" 1>&2; exit 1; }
     fi
 }
-run_checkm "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}*.fa.gz" "SPAdes-COMEBin-unclassified-unrefined-{sample}_wf"
-run_checkm "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/SPAdes-COMEBin-{sample}*[0-9].fa.gz" "SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}[._]*.fa.gz" "SPAdes-COMEBin-unclassified-unrefined-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/SPAdes-COMEBin-{sample}[._]*[0-9].fa.gz" "SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_wf"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM"
 for prefix in "SPAdes-COMEBin-unclassified-unrefined-{sample}_wf" "SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_wf"; do
     [ -d "$prefix" ] || { echo "checkm: missing staged dir $prefix" 1>&2; exit 1; }
@@ -3536,7 +3635,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_qa_spades_comebin"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-COMEBin-unclassified-unrefined-{sample}_wf",
     "{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_wf",
@@ -3551,10 +3651,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-COMEBin-unclassified-unrefined-{sample}_qa.txt" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_qa.txt"
@@ -3598,7 +3701,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_lineagewf_spades_metabinner"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/bins",
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
@@ -3615,10 +3719,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBinner-unclassified-unrefined-{sample}_wf" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_wf"
@@ -3652,8 +3759,8 @@ run_checkm() {
         [ -s "$prefix.tsv" ] || { echo "checkm: lineage_wf produced an empty $prefix.tsv" 1>&2; exit 1; }
     fi
 }
-run_checkm "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}*.fa.gz" "SPAdes-MetaBinner-unclassified-unrefined-{sample}_wf"
-run_checkm "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}*[0-9].fa.gz" "SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}[._]*.fa.gz" "SPAdes-MetaBinner-unclassified-unrefined-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}[._]*[0-9].fa.gz" "SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_wf"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM"
 for prefix in "SPAdes-MetaBinner-unclassified-unrefined-{sample}_wf" "SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_wf"; do
     [ -d "$prefix" ] || { echo "checkm: missing staged dir $prefix" 1>&2; exit 1; }
@@ -3672,7 +3779,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_qa_spades_metabinner"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBinner-unclassified-unrefined-{sample}_wf",
     "{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_wf",
@@ -3687,10 +3795,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBinner-unclassified-unrefined-{sample}_qa.txt" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_qa.txt"
@@ -3734,7 +3845,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_lineagewf_spades_semibin2"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
@@ -3751,10 +3863,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-SemiBin2-unclassified-unrefined-{sample}_wf" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_wf"
@@ -3788,8 +3903,8 @@ run_checkm() {
         [ -s "$prefix.tsv" ] || { echo "checkm: lineage_wf produced an empty $prefix.tsv" 1>&2; exit 1; }
     fi
 }
-run_checkm "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}*.fa.gz" "SPAdes-SemiBin2-unclassified-unrefined-{sample}_wf"
-run_checkm "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}*[0-9].fa.gz" "SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}[._]*.fa.gz" "SPAdes-SemiBin2-unclassified-unrefined-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}[._]*[0-9].fa.gz" "SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_wf"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM"
 for prefix in "SPAdes-SemiBin2-unclassified-unrefined-{sample}_wf" "SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_wf"; do
     [ -d "$prefix" ] || { echo "checkm: missing staged dir $prefix" 1>&2; exit 1; }
@@ -3808,7 +3923,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_qa_spades_semibin2"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-SemiBin2-unclassified-unrefined-{sample}_wf",
     "{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_wf",
@@ -3823,10 +3939,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-SemiBin2-unclassified-unrefined-{sample}_qa.txt" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_qa.txt"
@@ -3870,7 +3989,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_lineagewf_megahit_metabat2"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
@@ -3887,10 +4007,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_wf" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_wf"
@@ -3924,8 +4047,8 @@ run_checkm() {
         [ -s "$prefix.tsv" ] || { echo "checkm: lineage_wf produced an empty $prefix.tsv" 1>&2; exit 1; }
     fi
 }
-run_checkm "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}*.fa.gz" "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_wf"
-run_checkm "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}*[0-9].fa.gz" "MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}[._]*.fa.gz" "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}[._]*[0-9].fa.gz" "MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_wf"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM"
 for prefix in "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_wf" "MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_wf"; do
     [ -d "$prefix" ] || { echo "checkm: missing staged dir $prefix" 1>&2; exit 1; }
@@ -3944,7 +4067,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_qa_megahit_metabat2"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_wf",
     "{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_wf",
@@ -3959,10 +4083,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_qa.txt" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_qa.txt"
@@ -4006,7 +4133,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_lineagewf_megahit_maxbin2"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
@@ -4023,10 +4151,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_wf" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_wf"
@@ -4060,8 +4191,8 @@ run_checkm() {
         [ -s "$prefix.tsv" ] || { echo "checkm: lineage_wf produced an empty $prefix.tsv" 1>&2; exit 1; }
     fi
 }
-run_checkm "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}*.fa.gz" "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_wf"
-run_checkm "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}*[0-9].fa.gz" "MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}[._]*.fa.gz" "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}[._]*[0-9].fa.gz" "MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_wf"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM"
 for prefix in "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_wf" "MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_wf"; do
     [ -d "$prefix" ] || { echo "checkm: missing staged dir $prefix" 1>&2; exit 1; }
@@ -4080,7 +4211,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_qa_megahit_maxbin2"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_wf",
     "{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_wf",
@@ -4095,10 +4227,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_qa.txt" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_qa.txt"
@@ -4142,7 +4277,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_lineagewf_megahit_concoct"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/bins",
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
@@ -4159,10 +4295,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_wf" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_wf"
@@ -4196,8 +4335,8 @@ run_checkm() {
         [ -s "$prefix.tsv" ] || { echo "checkm: lineage_wf produced an empty $prefix.tsv" 1>&2; exit 1; }
     fi
 }
-run_checkm "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}*.fa.gz" "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_wf"
-run_checkm "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}*[0-9].fa.gz" "MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}[._]*.fa.gz" "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}[._]*[0-9].fa.gz" "MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_wf"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM"
 for prefix in "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_wf" "MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_wf"; do
     [ -d "$prefix" ] || { echo "checkm: missing staged dir $prefix" 1>&2; exit 1; }
@@ -4216,7 +4355,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_qa_megahit_concoct"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_wf",
     "{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_wf",
@@ -4231,10 +4371,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_qa.txt" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_qa.txt"
@@ -4278,7 +4421,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_lineagewf_megahit_comebin"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
@@ -4295,10 +4439,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-COMEBin-unclassified-unrefined-{sample}_wf" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_wf"
@@ -4332,8 +4479,8 @@ run_checkm() {
         [ -s "$prefix.tsv" ] || { echo "checkm: lineage_wf produced an empty $prefix.tsv" 1>&2; exit 1; }
     fi
 }
-run_checkm "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}*.fa.gz" "MEGAHIT-COMEBin-unclassified-unrefined-{sample}_wf"
-run_checkm "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/MEGAHIT-COMEBin-{sample}*[0-9].fa.gz" "MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}[._]*.fa.gz" "MEGAHIT-COMEBin-unclassified-unrefined-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/MEGAHIT-COMEBin-{sample}[._]*[0-9].fa.gz" "MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_wf"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM"
 for prefix in "MEGAHIT-COMEBin-unclassified-unrefined-{sample}_wf" "MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_wf"; do
     [ -d "$prefix" ] || { echo "checkm: missing staged dir $prefix" 1>&2; exit 1; }
@@ -4352,7 +4499,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_qa_megahit_comebin"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-COMEBin-unclassified-unrefined-{sample}_wf",
     "{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_wf",
@@ -4367,10 +4515,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-COMEBin-unclassified-unrefined-{sample}_qa.txt" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_qa.txt"
@@ -4414,7 +4565,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_lineagewf_megahit_metabinner"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/bins",
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
@@ -4431,10 +4583,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_wf" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_wf"
@@ -4468,8 +4623,8 @@ run_checkm() {
         [ -s "$prefix.tsv" ] || { echo "checkm: lineage_wf produced an empty $prefix.tsv" 1>&2; exit 1; }
     fi
 }
-run_checkm "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}*.fa.gz" "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_wf"
-run_checkm "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}*[0-9].fa.gz" "MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}[._]*.fa.gz" "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}[._]*[0-9].fa.gz" "MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_wf"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM"
 for prefix in "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_wf" "MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_wf"; do
     [ -d "$prefix" ] || { echo "checkm: missing staged dir $prefix" 1>&2; exit 1; }
@@ -4488,7 +4643,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_qa_megahit_metabinner"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_wf",
     "{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_wf",
@@ -4503,10 +4659,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_qa.txt" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_qa.txt"
@@ -4550,7 +4709,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_lineagewf_megahit_semibin2"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
@@ -4567,10 +4727,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_wf" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_wf"
@@ -4604,8 +4767,8 @@ run_checkm() {
         [ -s "$prefix.tsv" ] || { echo "checkm: lineage_wf produced an empty $prefix.tsv" 1>&2; exit 1; }
     fi
 }
-run_checkm "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}*.fa.gz" "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_wf"
-run_checkm "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}*[0-9].fa.gz" "MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}[._]*.fa.gz" "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_wf"
+run_checkm "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}[._]*[0-9].fa.gz" "MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_wf"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM"
 for prefix in "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_wf" "MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_wf"; do
     [ -d "$prefix" ] || { echo "checkm: missing staged dir $prefix" 1>&2; exit 1; }
@@ -4624,7 +4787,8 @@ conda = "envs/checkm.yaml"
 
 [[rules]]
 name = "checkm_qa_megahit_semibin2"
-when = "config.run_checkm"
+when = "(config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_wf",
     "{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_wf",
@@ -4639,10 +4803,13 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-if [ -n "{config.checkm_db}" ]; then
-    export CHECKM_DATA_PATH="$wd/{config.checkm_db}"
+checkm_db="{config.checkm_db}"
+if [ -n "$checkm_db" ]; then
+    case "$checkm_db" in /*) ;; *) checkm_db="$wd/$checkm_db" ;; esac
+    export CHECKM_DATA_PATH="$checkm_db"
 fi
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_qa.txt" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_qa.txt"
@@ -4709,7 +4876,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/GenomeBinning/QC/checkm_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concat_checkm_tsv-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export QSV_SKIP_FORMAT_CHECK=1
 files=""
@@ -4742,7 +4910,8 @@ conda = "envs/qsv.yaml"
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "checkm2_spades_metabat2"
-when = "config.run_checkm2"
+when = "(config.run_checkm2) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
@@ -4756,12 +4925,17 @@ description = "CheckM2 predict of the SPAdes MetaBAT2 bins and chunks (upstream 
 shell = """
 set -euo pipefail
 wd=$(pwd)
+checkm2_db="{config.checkm2_db}"
+if [ -n "$checkm2_db" ]; then
+    case "$checkm2_db" in /*) ;; *) checkm2_db="$wd/$checkm2_db" ;; esac
+fi
 if [ -z "{config.checkm2_db}" ]; then
     echo "checkm2: config.checkm2_db must point to a local CheckM2 database (.dmnd) when run_checkm2=true" 1>&2
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBAT2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -4785,14 +4959,14 @@ run_checkm2() {
             --input input_bins/* \\
             --output-directory "$prefix" \\
             --threads {threads} \\
-            --database_path "$wd/{config.checkm2_db}"
+            --database_path "$checkm2_db"
         [ -s "$prefix/quality_report.tsv" ] || { echo "checkm2: missing/empty quality_report.tsv for $prefix" 1>&2; exit 1; }
         cp "$prefix/quality_report.tsv" "${prefix}_checkm2_report.tsv"
         [ -s "${prefix}_checkm2_report.tsv" ] || { echo "checkm2: empty report for $prefix" 1>&2; exit 1; }
     fi
 }
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}*.fa.gz" "SPAdes-MetaBAT2-unclassified-unrefined-{sample}"
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}*[0-9].fa.gz" "SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}[._]*.fa.gz" "SPAdes-MetaBAT2-unclassified-unrefined-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}[._]*[0-9].fa.gz" "SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
 [ -f "SPAdes-MetaBAT2-unclassified-unrefined-{sample}_checkm2_report.tsv" ] && [ -f "SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" ] || { echo "checkm2: missing staged reports for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2"
 mv "SPAdes-MetaBAT2-unclassified-unrefined-{sample}_checkm2_report.tsv" "SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/"
@@ -4808,7 +4982,8 @@ conda = "envs/checkm2.yaml"
 
 [[rules]]
 name = "checkm2_spades_maxbin2"
-when = "config.run_checkm2"
+when = "(config.run_checkm2) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
@@ -4822,12 +4997,17 @@ description = "CheckM2 predict of the SPAdes MaxBin2 bins and chunks (upstream C
 shell = """
 set -euo pipefail
 wd=$(pwd)
+checkm2_db="{config.checkm2_db}"
+if [ -n "$checkm2_db" ]; then
+    case "$checkm2_db" in /*) ;; *) checkm2_db="$wd/$checkm2_db" ;; esac
+fi
 if [ -z "{config.checkm2_db}" ]; then
     echo "checkm2: config.checkm2_db must point to a local CheckM2 database (.dmnd) when run_checkm2=true" 1>&2
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MaxBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -4851,14 +5031,14 @@ run_checkm2() {
             --input input_bins/* \\
             --output-directory "$prefix" \\
             --threads {threads} \\
-            --database_path "$wd/{config.checkm2_db}"
+            --database_path "$checkm2_db"
         [ -s "$prefix/quality_report.tsv" ] || { echo "checkm2: missing/empty quality_report.tsv for $prefix" 1>&2; exit 1; }
         cp "$prefix/quality_report.tsv" "${prefix}_checkm2_report.tsv"
         [ -s "${prefix}_checkm2_report.tsv" ] || { echo "checkm2: empty report for $prefix" 1>&2; exit 1; }
     fi
 }
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}*.fa.gz" "SPAdes-MaxBin2-unclassified-unrefined-{sample}"
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}*[0-9].fa.gz" "SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}[._]*.fa.gz" "SPAdes-MaxBin2-unclassified-unrefined-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}[._]*[0-9].fa.gz" "SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}"
 [ -f "SPAdes-MaxBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" ] && [ -f "SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" ] || { echo "checkm2: missing staged reports for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2"
 mv "SPAdes-MaxBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" "SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/"
@@ -4874,7 +5054,8 @@ conda = "envs/checkm2.yaml"
 
 [[rules]]
 name = "checkm2_spades_concoct"
-when = "config.run_checkm2"
+when = "(config.run_checkm2) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/bins",
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
@@ -4888,12 +5069,17 @@ description = "CheckM2 predict of the SPAdes CONCOCT bins and chunks (upstream C
 shell = """
 set -euo pipefail
 wd=$(pwd)
+checkm2_db="{config.checkm2_db}"
+if [ -n "$checkm2_db" ]; then
+    case "$checkm2_db" in /*) ;; *) checkm2_db="$wd/$checkm2_db" ;; esac
+fi
 if [ -z "{config.checkm2_db}" ]; then
     echo "checkm2: config.checkm2_db must point to a local CheckM2 database (.dmnd) when run_checkm2=true" 1>&2
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-CONCOCT-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -4917,14 +5103,14 @@ run_checkm2() {
             --input input_bins/* \\
             --output-directory "$prefix" \\
             --threads {threads} \\
-            --database_path "$wd/{config.checkm2_db}"
+            --database_path "$checkm2_db"
         [ -s "$prefix/quality_report.tsv" ] || { echo "checkm2: missing/empty quality_report.tsv for $prefix" 1>&2; exit 1; }
         cp "$prefix/quality_report.tsv" "${prefix}_checkm2_report.tsv"
         [ -s "${prefix}_checkm2_report.tsv" ] || { echo "checkm2: empty report for $prefix" 1>&2; exit 1; }
     fi
 }
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}*.fa.gz" "SPAdes-CONCOCT-unclassified-unrefined-{sample}"
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}*[0-9].fa.gz" "SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}[._]*.fa.gz" "SPAdes-CONCOCT-unclassified-unrefined-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}[._]*[0-9].fa.gz" "SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}"
 [ -f "SPAdes-CONCOCT-unclassified-unrefined-{sample}_checkm2_report.tsv" ] && [ -f "SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" ] || { echo "checkm2: missing staged reports for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2"
 mv "SPAdes-CONCOCT-unclassified-unrefined-{sample}_checkm2_report.tsv" "SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/"
@@ -4940,7 +5126,8 @@ conda = "envs/checkm2.yaml"
 
 [[rules]]
 name = "checkm2_spades_comebin"
-when = "config.run_checkm2"
+when = "(config.run_checkm2) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
@@ -4954,12 +5141,17 @@ description = "CheckM2 predict of the SPAdes COMEBin bins and chunks (upstream C
 shell = """
 set -euo pipefail
 wd=$(pwd)
+checkm2_db="{config.checkm2_db}"
+if [ -n "$checkm2_db" ]; then
+    case "$checkm2_db" in /*) ;; *) checkm2_db="$wd/$checkm2_db" ;; esac
+fi
 if [ -z "{config.checkm2_db}" ]; then
     echo "checkm2: config.checkm2_db must point to a local CheckM2 database (.dmnd) when run_checkm2=true" 1>&2
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-COMEBin-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -4983,14 +5175,14 @@ run_checkm2() {
             --input input_bins/* \\
             --output-directory "$prefix" \\
             --threads {threads} \\
-            --database_path "$wd/{config.checkm2_db}"
+            --database_path "$checkm2_db"
         [ -s "$prefix/quality_report.tsv" ] || { echo "checkm2: missing/empty quality_report.tsv for $prefix" 1>&2; exit 1; }
         cp "$prefix/quality_report.tsv" "${prefix}_checkm2_report.tsv"
         [ -s "${prefix}_checkm2_report.tsv" ] || { echo "checkm2: empty report for $prefix" 1>&2; exit 1; }
     fi
 }
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}*.fa.gz" "SPAdes-COMEBin-unclassified-unrefined-{sample}"
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/SPAdes-COMEBin-{sample}*[0-9].fa.gz" "SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}[._]*.fa.gz" "SPAdes-COMEBin-unclassified-unrefined-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/SPAdes-COMEBin-{sample}[._]*[0-9].fa.gz" "SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}"
 [ -f "SPAdes-COMEBin-unclassified-unrefined-{sample}_checkm2_report.tsv" ] && [ -f "SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" ] || { echo "checkm2: missing staged reports for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2"
 mv "SPAdes-COMEBin-unclassified-unrefined-{sample}_checkm2_report.tsv" "SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/"
@@ -5006,7 +5198,8 @@ conda = "envs/checkm2.yaml"
 
 [[rules]]
 name = "checkm2_spades_metabinner"
-when = "config.run_checkm2"
+when = "(config.run_checkm2) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/bins",
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
@@ -5020,12 +5213,17 @@ description = "CheckM2 predict of the SPAdes MetaBinner bins and chunks (upstrea
 shell = """
 set -euo pipefail
 wd=$(pwd)
+checkm2_db="{config.checkm2_db}"
+if [ -n "$checkm2_db" ]; then
+    case "$checkm2_db" in /*) ;; *) checkm2_db="$wd/$checkm2_db" ;; esac
+fi
 if [ -z "{config.checkm2_db}" ]; then
     echo "checkm2: config.checkm2_db must point to a local CheckM2 database (.dmnd) when run_checkm2=true" 1>&2
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBinner-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5049,14 +5247,14 @@ run_checkm2() {
             --input input_bins/* \\
             --output-directory "$prefix" \\
             --threads {threads} \\
-            --database_path "$wd/{config.checkm2_db}"
+            --database_path "$checkm2_db"
         [ -s "$prefix/quality_report.tsv" ] || { echo "checkm2: missing/empty quality_report.tsv for $prefix" 1>&2; exit 1; }
         cp "$prefix/quality_report.tsv" "${prefix}_checkm2_report.tsv"
         [ -s "${prefix}_checkm2_report.tsv" ] || { echo "checkm2: empty report for $prefix" 1>&2; exit 1; }
     fi
 }
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}*.fa.gz" "SPAdes-MetaBinner-unclassified-unrefined-{sample}"
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}*[0-9].fa.gz" "SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}[._]*.fa.gz" "SPAdes-MetaBinner-unclassified-unrefined-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}[._]*[0-9].fa.gz" "SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}"
 [ -f "SPAdes-MetaBinner-unclassified-unrefined-{sample}_checkm2_report.tsv" ] && [ -f "SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" ] || { echo "checkm2: missing staged reports for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2"
 mv "SPAdes-MetaBinner-unclassified-unrefined-{sample}_checkm2_report.tsv" "SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/"
@@ -5072,7 +5270,8 @@ conda = "envs/checkm2.yaml"
 
 [[rules]]
 name = "checkm2_spades_semibin2"
-when = "config.run_checkm2"
+when = "(config.run_checkm2) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
@@ -5086,12 +5285,17 @@ description = "CheckM2 predict of the SPAdes SemiBin2 bins and chunks (upstream 
 shell = """
 set -euo pipefail
 wd=$(pwd)
+checkm2_db="{config.checkm2_db}"
+if [ -n "$checkm2_db" ]; then
+    case "$checkm2_db" in /*) ;; *) checkm2_db="$wd/$checkm2_db" ;; esac
+fi
 if [ -z "{config.checkm2_db}" ]; then
     echo "checkm2: config.checkm2_db must point to a local CheckM2 database (.dmnd) when run_checkm2=true" 1>&2
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-SemiBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5115,14 +5319,14 @@ run_checkm2() {
             --input input_bins/* \\
             --output-directory "$prefix" \\
             --threads {threads} \\
-            --database_path "$wd/{config.checkm2_db}"
+            --database_path "$checkm2_db"
         [ -s "$prefix/quality_report.tsv" ] || { echo "checkm2: missing/empty quality_report.tsv for $prefix" 1>&2; exit 1; }
         cp "$prefix/quality_report.tsv" "${prefix}_checkm2_report.tsv"
         [ -s "${prefix}_checkm2_report.tsv" ] || { echo "checkm2: empty report for $prefix" 1>&2; exit 1; }
     fi
 }
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}*.fa.gz" "SPAdes-SemiBin2-unclassified-unrefined-{sample}"
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}*[0-9].fa.gz" "SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}[._]*.fa.gz" "SPAdes-SemiBin2-unclassified-unrefined-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}[._]*[0-9].fa.gz" "SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}"
 [ -f "SPAdes-SemiBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" ] && [ -f "SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" ] || { echo "checkm2: missing staged reports for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2"
 mv "SPAdes-SemiBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" "SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/"
@@ -5138,7 +5342,8 @@ conda = "envs/checkm2.yaml"
 
 [[rules]]
 name = "checkm2_megahit_metabat2"
-when = "config.run_checkm2"
+when = "(config.run_checkm2) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
@@ -5152,12 +5357,17 @@ description = "CheckM2 predict of the MEGAHIT MetaBAT2 bins and chunks (upstream
 shell = """
 set -euo pipefail
 wd=$(pwd)
+checkm2_db="{config.checkm2_db}"
+if [ -n "$checkm2_db" ]; then
+    case "$checkm2_db" in /*) ;; *) checkm2_db="$wd/$checkm2_db" ;; esac
+fi
 if [ -z "{config.checkm2_db}" ]; then
     echo "checkm2: config.checkm2_db must point to a local CheckM2 database (.dmnd) when run_checkm2=true" 1>&2
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5181,14 +5391,14 @@ run_checkm2() {
             --input input_bins/* \\
             --output-directory "$prefix" \\
             --threads {threads} \\
-            --database_path "$wd/{config.checkm2_db}"
+            --database_path "$checkm2_db"
         [ -s "$prefix/quality_report.tsv" ] || { echo "checkm2: missing/empty quality_report.tsv for $prefix" 1>&2; exit 1; }
         cp "$prefix/quality_report.tsv" "${prefix}_checkm2_report.tsv"
         [ -s "${prefix}_checkm2_report.tsv" ] || { echo "checkm2: empty report for $prefix" 1>&2; exit 1; }
     fi
 }
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}*.fa.gz" "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}"
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}*[0-9].fa.gz" "MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}[._]*.fa.gz" "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}[._]*[0-9].fa.gz" "MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
 [ -f "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_checkm2_report.tsv" ] && [ -f "MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" ] || { echo "checkm2: missing staged reports for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2"
 mv "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_checkm2_report.tsv" "MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/"
@@ -5204,7 +5414,8 @@ conda = "envs/checkm2.yaml"
 
 [[rules]]
 name = "checkm2_megahit_maxbin2"
-when = "config.run_checkm2"
+when = "(config.run_checkm2) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
@@ -5218,12 +5429,17 @@ description = "CheckM2 predict of the MEGAHIT MaxBin2 bins and chunks (upstream 
 shell = """
 set -euo pipefail
 wd=$(pwd)
+checkm2_db="{config.checkm2_db}"
+if [ -n "$checkm2_db" ]; then
+    case "$checkm2_db" in /*) ;; *) checkm2_db="$wd/$checkm2_db" ;; esac
+fi
 if [ -z "{config.checkm2_db}" ]; then
     echo "checkm2: config.checkm2_db must point to a local CheckM2 database (.dmnd) when run_checkm2=true" 1>&2
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5247,14 +5463,14 @@ run_checkm2() {
             --input input_bins/* \\
             --output-directory "$prefix" \\
             --threads {threads} \\
-            --database_path "$wd/{config.checkm2_db}"
+            --database_path "$checkm2_db"
         [ -s "$prefix/quality_report.tsv" ] || { echo "checkm2: missing/empty quality_report.tsv for $prefix" 1>&2; exit 1; }
         cp "$prefix/quality_report.tsv" "${prefix}_checkm2_report.tsv"
         [ -s "${prefix}_checkm2_report.tsv" ] || { echo "checkm2: empty report for $prefix" 1>&2; exit 1; }
     fi
 }
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}*.fa.gz" "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}"
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}*[0-9].fa.gz" "MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}[._]*.fa.gz" "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}[._]*[0-9].fa.gz" "MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}"
 [ -f "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" ] && [ -f "MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" ] || { echo "checkm2: missing staged reports for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2"
 mv "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" "MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/"
@@ -5270,7 +5486,8 @@ conda = "envs/checkm2.yaml"
 
 [[rules]]
 name = "checkm2_megahit_concoct"
-when = "config.run_checkm2"
+when = "(config.run_checkm2) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/bins",
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
@@ -5284,12 +5501,17 @@ description = "CheckM2 predict of the MEGAHIT CONCOCT bins and chunks (upstream 
 shell = """
 set -euo pipefail
 wd=$(pwd)
+checkm2_db="{config.checkm2_db}"
+if [ -n "$checkm2_db" ]; then
+    case "$checkm2_db" in /*) ;; *) checkm2_db="$wd/$checkm2_db" ;; esac
+fi
 if [ -z "{config.checkm2_db}" ]; then
     echo "checkm2: config.checkm2_db must point to a local CheckM2 database (.dmnd) when run_checkm2=true" 1>&2
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5313,14 +5535,14 @@ run_checkm2() {
             --input input_bins/* \\
             --output-directory "$prefix" \\
             --threads {threads} \\
-            --database_path "$wd/{config.checkm2_db}"
+            --database_path "$checkm2_db"
         [ -s "$prefix/quality_report.tsv" ] || { echo "checkm2: missing/empty quality_report.tsv for $prefix" 1>&2; exit 1; }
         cp "$prefix/quality_report.tsv" "${prefix}_checkm2_report.tsv"
         [ -s "${prefix}_checkm2_report.tsv" ] || { echo "checkm2: empty report for $prefix" 1>&2; exit 1; }
     fi
 }
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}*.fa.gz" "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}"
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}*[0-9].fa.gz" "MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}[._]*.fa.gz" "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}[._]*[0-9].fa.gz" "MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}"
 [ -f "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_checkm2_report.tsv" ] && [ -f "MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" ] || { echo "checkm2: missing staged reports for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2"
 mv "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_checkm2_report.tsv" "MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/"
@@ -5336,7 +5558,8 @@ conda = "envs/checkm2.yaml"
 
 [[rules]]
 name = "checkm2_megahit_comebin"
-when = "config.run_checkm2"
+when = "(config.run_checkm2) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
@@ -5350,12 +5573,17 @@ description = "CheckM2 predict of the MEGAHIT COMEBin bins and chunks (upstream 
 shell = """
 set -euo pipefail
 wd=$(pwd)
+checkm2_db="{config.checkm2_db}"
+if [ -n "$checkm2_db" ]; then
+    case "$checkm2_db" in /*) ;; *) checkm2_db="$wd/$checkm2_db" ;; esac
+fi
 if [ -z "{config.checkm2_db}" ]; then
     echo "checkm2: config.checkm2_db must point to a local CheckM2 database (.dmnd) when run_checkm2=true" 1>&2
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-COMEBin-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5379,14 +5607,14 @@ run_checkm2() {
             --input input_bins/* \\
             --output-directory "$prefix" \\
             --threads {threads} \\
-            --database_path "$wd/{config.checkm2_db}"
+            --database_path "$checkm2_db"
         [ -s "$prefix/quality_report.tsv" ] || { echo "checkm2: missing/empty quality_report.tsv for $prefix" 1>&2; exit 1; }
         cp "$prefix/quality_report.tsv" "${prefix}_checkm2_report.tsv"
         [ -s "${prefix}_checkm2_report.tsv" ] || { echo "checkm2: empty report for $prefix" 1>&2; exit 1; }
     fi
 }
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}*.fa.gz" "MEGAHIT-COMEBin-unclassified-unrefined-{sample}"
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/MEGAHIT-COMEBin-{sample}*[0-9].fa.gz" "MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}[._]*.fa.gz" "MEGAHIT-COMEBin-unclassified-unrefined-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/MEGAHIT-COMEBin-{sample}[._]*[0-9].fa.gz" "MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}"
 [ -f "MEGAHIT-COMEBin-unclassified-unrefined-{sample}_checkm2_report.tsv" ] && [ -f "MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" ] || { echo "checkm2: missing staged reports for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2"
 mv "MEGAHIT-COMEBin-unclassified-unrefined-{sample}_checkm2_report.tsv" "MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/"
@@ -5402,7 +5630,8 @@ conda = "envs/checkm2.yaml"
 
 [[rules]]
 name = "checkm2_megahit_metabinner"
-when = "config.run_checkm2"
+when = "(config.run_checkm2) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/bins",
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
@@ -5416,12 +5645,17 @@ description = "CheckM2 predict of the MEGAHIT MetaBinner bins and chunks (upstre
 shell = """
 set -euo pipefail
 wd=$(pwd)
+checkm2_db="{config.checkm2_db}"
+if [ -n "$checkm2_db" ]; then
+    case "$checkm2_db" in /*) ;; *) checkm2_db="$wd/$checkm2_db" ;; esac
+fi
 if [ -z "{config.checkm2_db}" ]; then
     echo "checkm2: config.checkm2_db must point to a local CheckM2 database (.dmnd) when run_checkm2=true" 1>&2
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5445,14 +5679,14 @@ run_checkm2() {
             --input input_bins/* \\
             --output-directory "$prefix" \\
             --threads {threads} \\
-            --database_path "$wd/{config.checkm2_db}"
+            --database_path "$checkm2_db"
         [ -s "$prefix/quality_report.tsv" ] || { echo "checkm2: missing/empty quality_report.tsv for $prefix" 1>&2; exit 1; }
         cp "$prefix/quality_report.tsv" "${prefix}_checkm2_report.tsv"
         [ -s "${prefix}_checkm2_report.tsv" ] || { echo "checkm2: empty report for $prefix" 1>&2; exit 1; }
     fi
 }
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}*.fa.gz" "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}"
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}*[0-9].fa.gz" "MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}[._]*.fa.gz" "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}[._]*[0-9].fa.gz" "MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}"
 [ -f "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_checkm2_report.tsv" ] && [ -f "MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" ] || { echo "checkm2: missing staged reports for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2"
 mv "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_checkm2_report.tsv" "MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/"
@@ -5468,7 +5702,8 @@ conda = "envs/checkm2.yaml"
 
 [[rules]]
 name = "checkm2_megahit_semibin2"
-when = "config.run_checkm2"
+when = "(config.run_checkm2) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
@@ -5482,12 +5717,17 @@ description = "CheckM2 predict of the MEGAHIT SemiBin2 bins and chunks (upstream
 shell = """
 set -euo pipefail
 wd=$(pwd)
+checkm2_db="{config.checkm2_db}"
+if [ -n "$checkm2_db" ]; then
+    case "$checkm2_db" in /*) ;; *) checkm2_db="$wd/$checkm2_db" ;; esac
+fi
 if [ -z "{config.checkm2_db}" ]; then
     echo "checkm2: config.checkm2_db must point to a local CheckM2 database (.dmnd) when run_checkm2=true" 1>&2
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5511,14 +5751,14 @@ run_checkm2() {
             --input input_bins/* \\
             --output-directory "$prefix" \\
             --threads {threads} \\
-            --database_path "$wd/{config.checkm2_db}"
+            --database_path "$checkm2_db"
         [ -s "$prefix/quality_report.tsv" ] || { echo "checkm2: missing/empty quality_report.tsv for $prefix" 1>&2; exit 1; }
         cp "$prefix/quality_report.tsv" "${prefix}_checkm2_report.tsv"
         [ -s "${prefix}_checkm2_report.tsv" ] || { echo "checkm2: empty report for $prefix" 1>&2; exit 1; }
     fi
 }
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}*.fa.gz" "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}"
-run_checkm2 "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}*[0-9].fa.gz" "MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}[._]*.fa.gz" "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}"
+run_checkm2 "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}[._]*[0-9].fa.gz" "MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}"
 [ -f "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" ] && [ -f "MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" ] || { echo "checkm2: missing staged reports for {sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2"
 mv "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" "MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/"
@@ -5557,7 +5797,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/GenomeBinning/QC/checkm2_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concat_checkm2_tsv-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export QSV_SKIP_FORMAT_CHECK=1
 files=""
@@ -5592,7 +5833,8 @@ conda = "envs/qsv.yaml"
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "gunc_spades_metabat2"
-when = "config.run_gunc"
+when = "(config.run_gunc) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
@@ -5613,7 +5855,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MetaBAT2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
@@ -5682,8 +5925,8 @@ run_gunc() {
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
-run_gunc "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}*.fa.gz" "SPAdes-MetaBAT2-unclassified-unrefined-{sample}"
-run_gunc "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}*[0-9].fa.gz" "SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}[._]*.fa.gz" "SPAdes-MetaBAT2-unclassified-unrefined-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}[._]*[0-9].fa.gz" "SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw"
 for prefix in "SPAdes-MetaBAT2-unclassified-unrefined-{sample}" "SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}"; do
     [ -d "stage_$prefix" ] || { echo "gunc: missing staged dir for $prefix" 1>&2; exit 1; }
@@ -5701,7 +5944,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_spades_maxbin2"
-when = "config.run_gunc"
+when = "(config.run_gunc) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
@@ -5722,7 +5966,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MaxBin2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}"
@@ -5791,8 +6036,8 @@ run_gunc() {
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
-run_gunc "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}*.fa.gz" "SPAdes-MaxBin2-unclassified-unrefined-{sample}"
-run_gunc "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}*[0-9].fa.gz" "SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}[._]*.fa.gz" "SPAdes-MaxBin2-unclassified-unrefined-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}[._]*[0-9].fa.gz" "SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw"
 for prefix in "SPAdes-MaxBin2-unclassified-unrefined-{sample}" "SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}"; do
     [ -d "stage_$prefix" ] || { echo "gunc: missing staged dir for $prefix" 1>&2; exit 1; }
@@ -5810,7 +6055,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_spades_concoct"
-when = "config.run_gunc"
+when = "(config.run_gunc) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/bins",
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
@@ -5831,7 +6077,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-CONCOCT-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}"
@@ -5900,8 +6147,8 @@ run_gunc() {
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
-run_gunc "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}*.fa.gz" "SPAdes-CONCOCT-unclassified-unrefined-{sample}"
-run_gunc "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}*[0-9].fa.gz" "SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}[._]*.fa.gz" "SPAdes-CONCOCT-unclassified-unrefined-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}[._]*[0-9].fa.gz" "SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw"
 for prefix in "SPAdes-CONCOCT-unclassified-unrefined-{sample}" "SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}"; do
     [ -d "stage_$prefix" ] || { echo "gunc: missing staged dir for $prefix" 1>&2; exit 1; }
@@ -5919,7 +6166,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_spades_comebin"
-when = "config.run_gunc"
+when = "(config.run_gunc) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
@@ -5940,7 +6188,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-COMEBin-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}"
@@ -6009,8 +6258,8 @@ run_gunc() {
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
-run_gunc "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}*.fa.gz" "SPAdes-COMEBin-unclassified-unrefined-{sample}"
-run_gunc "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/SPAdes-COMEBin-{sample}*[0-9].fa.gz" "SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}[._]*.fa.gz" "SPAdes-COMEBin-unclassified-unrefined-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/SPAdes-COMEBin-{sample}[._]*[0-9].fa.gz" "SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw"
 for prefix in "SPAdes-COMEBin-unclassified-unrefined-{sample}" "SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}"; do
     [ -d "stage_$prefix" ] || { echo "gunc: missing staged dir for $prefix" 1>&2; exit 1; }
@@ -6028,7 +6277,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_spades_metabinner"
-when = "config.run_gunc"
+when = "(config.run_gunc) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/bins",
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
@@ -6049,7 +6299,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MetaBinner-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}"
@@ -6118,8 +6369,8 @@ run_gunc() {
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
-run_gunc "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}*.fa.gz" "SPAdes-MetaBinner-unclassified-unrefined-{sample}"
-run_gunc "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}*[0-9].fa.gz" "SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}[._]*.fa.gz" "SPAdes-MetaBinner-unclassified-unrefined-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}[._]*[0-9].fa.gz" "SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw"
 for prefix in "SPAdes-MetaBinner-unclassified-unrefined-{sample}" "SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}"; do
     [ -d "stage_$prefix" ] || { echo "gunc: missing staged dir for $prefix" 1>&2; exit 1; }
@@ -6137,7 +6388,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_spades_semibin2"
-when = "config.run_gunc"
+when = "(config.run_gunc) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
@@ -6158,7 +6410,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-SemiBin2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}"
@@ -6227,8 +6480,8 @@ run_gunc() {
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
-run_gunc "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}*.fa.gz" "SPAdes-SemiBin2-unclassified-unrefined-{sample}"
-run_gunc "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}*[0-9].fa.gz" "SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}[._]*.fa.gz" "SPAdes-SemiBin2-unclassified-unrefined-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}[._]*[0-9].fa.gz" "SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw"
 for prefix in "SPAdes-SemiBin2-unclassified-unrefined-{sample}" "SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}"; do
     [ -d "stage_$prefix" ] || { echo "gunc: missing staged dir for $prefix" 1>&2; exit 1; }
@@ -6246,7 +6499,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_megahit_metabat2"
-when = "config.run_gunc"
+when = "(config.run_gunc) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
@@ -6267,7 +6521,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
@@ -6336,8 +6591,8 @@ run_gunc() {
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
-run_gunc "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}*.fa.gz" "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}"
-run_gunc "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}*[0-9].fa.gz" "MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}[._]*.fa.gz" "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}[._]*[0-9].fa.gz" "MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw"
 for prefix in "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}" "MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}"; do
     [ -d "stage_$prefix" ] || { echo "gunc: missing staged dir for $prefix" 1>&2; exit 1; }
@@ -6355,7 +6610,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_megahit_maxbin2"
-when = "config.run_gunc"
+when = "(config.run_gunc) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
@@ -6376,7 +6632,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}"
@@ -6445,8 +6702,8 @@ run_gunc() {
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
-run_gunc "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}*.fa.gz" "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}"
-run_gunc "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}*[0-9].fa.gz" "MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}[._]*.fa.gz" "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}[._]*[0-9].fa.gz" "MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw"
 for prefix in "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}" "MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}"; do
     [ -d "stage_$prefix" ] || { echo "gunc: missing staged dir for $prefix" 1>&2; exit 1; }
@@ -6464,7 +6721,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_megahit_concoct"
-when = "config.run_gunc"
+when = "(config.run_gunc) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/bins",
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
@@ -6485,7 +6743,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}"
@@ -6554,8 +6813,8 @@ run_gunc() {
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
-run_gunc "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}*.fa.gz" "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}"
-run_gunc "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}*[0-9].fa.gz" "MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}[._]*.fa.gz" "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}[._]*[0-9].fa.gz" "MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw"
 for prefix in "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}" "MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}"; do
     [ -d "stage_$prefix" ] || { echo "gunc: missing staged dir for $prefix" 1>&2; exit 1; }
@@ -6573,7 +6832,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_megahit_comebin"
-when = "config.run_gunc"
+when = "(config.run_gunc) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
@@ -6594,7 +6854,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-COMEBin-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}"
@@ -6663,8 +6924,8 @@ run_gunc() {
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
-run_gunc "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}*.fa.gz" "MEGAHIT-COMEBin-unclassified-unrefined-{sample}"
-run_gunc "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/MEGAHIT-COMEBin-{sample}*[0-9].fa.gz" "MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}[._]*.fa.gz" "MEGAHIT-COMEBin-unclassified-unrefined-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/MEGAHIT-COMEBin-{sample}[._]*[0-9].fa.gz" "MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw"
 for prefix in "MEGAHIT-COMEBin-unclassified-unrefined-{sample}" "MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}"; do
     [ -d "stage_$prefix" ] || { echo "gunc: missing staged dir for $prefix" 1>&2; exit 1; }
@@ -6682,7 +6943,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_megahit_metabinner"
-when = "config.run_gunc"
+when = "(config.run_gunc) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/bins",
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
@@ -6703,7 +6965,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}"
@@ -6772,8 +7035,8 @@ run_gunc() {
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
-run_gunc "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}*.fa.gz" "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}"
-run_gunc "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}*[0-9].fa.gz" "MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}[._]*.fa.gz" "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}[._]*[0-9].fa.gz" "MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw"
 for prefix in "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}" "MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}"; do
     [ -d "stage_$prefix" ] || { echo "gunc: missing staged dir for $prefix" 1>&2; exit 1; }
@@ -6791,7 +7054,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_megahit_semibin2"
-when = "config.run_gunc"
+when = "(config.run_gunc) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
@@ -6812,7 +7076,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}"
@@ -6881,8 +7146,8 @@ run_gunc() {
     fi
     mv "${prefix}_maxCSS_level.tsv" "${prefix}_all_levels.tsv" "stage_$prefix/"
 }
-run_gunc "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}*.fa.gz" "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}"
-run_gunc "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}*[0-9].fa.gz" "MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}[._]*.fa.gz" "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}"
+run_gunc "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}[._]*[0-9].fa.gz" "MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw"
 for prefix in "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}" "MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}"; do
     [ -d "stage_$prefix" ] || { echo "gunc: missing staged dir for $prefix" 1>&2; exit 1; }
@@ -6923,7 +7188,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/GenomeBinning/QC/gunc_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concat_gunc_tsv-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export QSV_SKIP_FORMAT_CHECK=1
 files=""
@@ -6952,7 +7218,8 @@ conda = "envs/qsv.yaml"
 
 [[rules]]
 name = "gunc_mergecheckm_spades_metabat2"
-when = "config.run_gunc && config.run_checkm"
+when = "(config.run_gunc && config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MetaBAT2-unclassified-unrefined-{sample}/SPAdes-MetaBAT2-unclassified-unrefined-{sample}_maxCSS_level.tsv",
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_maxCSS_level.tsv",
@@ -6969,7 +7236,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-MetaBAT2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
@@ -7021,7 +7289,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_mergecheckm_spades_maxbin2"
-when = "config.run_gunc && config.run_checkm"
+when = "(config.run_gunc && config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MaxBin2-unclassified-unrefined-{sample}/SPAdes-MaxBin2-unclassified-unrefined-{sample}_maxCSS_level.tsv",
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_maxCSS_level.tsv",
@@ -7038,7 +7307,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-MaxBin2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}"
@@ -7090,7 +7360,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_mergecheckm_spades_concoct"
-when = "config.run_gunc && config.run_checkm"
+when = "(config.run_gunc && config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-CONCOCT-unclassified-unrefined-{sample}/SPAdes-CONCOCT-unclassified-unrefined-{sample}_maxCSS_level.tsv",
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_maxCSS_level.tsv",
@@ -7107,7 +7378,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-CONCOCT-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}"
@@ -7159,7 +7431,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_mergecheckm_spades_comebin"
-when = "config.run_gunc && config.run_checkm"
+when = "(config.run_gunc && config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-COMEBin-unclassified-unrefined-{sample}/SPAdes-COMEBin-unclassified-unrefined-{sample}_maxCSS_level.tsv",
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_maxCSS_level.tsv",
@@ -7176,7 +7449,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-COMEBin-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}"
@@ -7228,7 +7502,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_mergecheckm_spades_metabinner"
-when = "config.run_gunc && config.run_checkm"
+when = "(config.run_gunc && config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MetaBinner-unclassified-unrefined-{sample}/SPAdes-MetaBinner-unclassified-unrefined-{sample}_maxCSS_level.tsv",
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_maxCSS_level.tsv",
@@ -7245,7 +7520,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-MetaBinner-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}"
@@ -7297,7 +7573,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_mergecheckm_spades_semibin2"
-when = "config.run_gunc && config.run_checkm"
+when = "(config.run_gunc && config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-SemiBin2-unclassified-unrefined-{sample}/SPAdes-SemiBin2-unclassified-unrefined-{sample}_maxCSS_level.tsv",
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_maxCSS_level.tsv",
@@ -7314,7 +7591,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-SemiBin2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}"
@@ -7366,7 +7644,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_mergecheckm_megahit_metabat2"
-when = "config.run_gunc && config.run_checkm"
+when = "(config.run_gunc && config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_maxCSS_level.tsv",
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_maxCSS_level.tsv",
@@ -7383,7 +7662,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
@@ -7435,7 +7715,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_mergecheckm_megahit_maxbin2"
-when = "config.run_gunc && config.run_checkm"
+when = "(config.run_gunc && config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_maxCSS_level.tsv",
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_maxCSS_level.tsv",
@@ -7452,7 +7733,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}"
@@ -7504,7 +7786,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_mergecheckm_megahit_concoct"
-when = "config.run_gunc && config.run_checkm"
+when = "(config.run_gunc && config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_maxCSS_level.tsv",
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_maxCSS_level.tsv",
@@ -7521,7 +7804,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}"
@@ -7573,7 +7857,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_mergecheckm_megahit_comebin"
-when = "config.run_gunc && config.run_checkm"
+when = "(config.run_gunc && config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-COMEBin-unclassified-unrefined-{sample}/MEGAHIT-COMEBin-unclassified-unrefined-{sample}_maxCSS_level.tsv",
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_maxCSS_level.tsv",
@@ -7590,7 +7875,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-COMEBin-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}"
@@ -7642,7 +7928,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_mergecheckm_megahit_metabinner"
-when = "config.run_gunc && config.run_checkm"
+when = "(config.run_gunc && config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_maxCSS_level.tsv",
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_maxCSS_level.tsv",
@@ -7659,7 +7946,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}"
@@ -7711,7 +7999,8 @@ conda = "envs/gunc.yaml"
 
 [[rules]]
 name = "gunc_mergecheckm_megahit_semibin2"
-when = "config.run_gunc && config.run_checkm"
+when = "(config.run_gunc && config.run_checkm) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_maxCSS_level.tsv",
     "{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_maxCSS_level.tsv",
@@ -7728,7 +8017,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}"
@@ -7803,7 +8093,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/GenomeBinning/QC/gunc_checkm_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concat_gunc_checkm_tsv-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export QSV_SKIP_FORMAT_CHECK=1
 files=""

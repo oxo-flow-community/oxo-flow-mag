@@ -15,7 +15,8 @@ description = "nf-core/mag 5.5.0 03_binning_prep fragment"
 # in intermediates; upstream keeps the index files in each task's workdir.
 [[rules]]
 name = "bowtie2_build_spades"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_1} == ''"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa"]
 output = [
     "intermediates/binning/assembly_index/SPAdes/SPAdes-{sample}.1.bt2",
@@ -38,7 +39,8 @@ conda = "envs/bowtie2.yaml"
 
 [[rules]]
 name = "bowtie2_build_megahit"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single' || {meta.reads_1} == ''"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa"]
 output = [
     "intermediates/binning/assembly_index/MEGAHIT/MEGAHIT-{sample}.1.bt2",
@@ -98,17 +100,18 @@ for f in "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-"*.bam \\
          "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-"*.bam.bai; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
-for f in "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}"/SPAdes-{sample}*.bowtie2.log; do
+for f in "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}"/SPAdes-{sample}[-.]*.bowtie2.log; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-align-spades-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$wd/intermediates/binning/assembly_index/SPAdes" index
 # Scope the index lookup to this instance's assembly; the shared index
 # directory holds every sample's index files.
 INDEX=$(find -L ./ \\
-    \\( -name "SPAdes-{sample}*.rev.1.bt2l" -o -name "SPAdes-{sample}*.rev.1.bt2" \\) \\
+    \\( -name "SPAdes-{sample}.rev.1.bt2l" -o -name "SPAdes-{sample}.rev.1.bt2" \\) \\
     | sed -e 's/\\.rev\\.1\\.bt2l$//' -e 's/\\.rev\\.1\\.bt2$//')
 if [ -z "$INDEX" ]; then
     echo "Bowtie2 index files not found for SPAdes-{sample}" 1>&2
@@ -188,17 +191,18 @@ for f in "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-"*.bam \
          "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-"*.bam.bai; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
-for f in "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}"/MEGAHIT-{sample}*.bowtie2.log; do
+for f in "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}"/MEGAHIT-{sample}[-.]*.bowtie2.log; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-align-megahit-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$wd/intermediates/binning/assembly_index/MEGAHIT" index
 # Scope the index lookup to this instance's assembly; the shared index
 # directory holds every sample's index files.
 INDEX=$(find -L ./ \\
-    \\( -name "MEGAHIT-{sample}*.rev.1.bt2l" -o -name "MEGAHIT-{sample}*.rev.1.bt2" \\) \\
+    \\( -name "MEGAHIT-{sample}.rev.1.bt2l" -o -name "MEGAHIT-{sample}.rev.1.bt2" \\) \\
     | sed -e 's/\\.rev\\.1\\.bt2l$//' -e 's/\\.rev\\.1\\.bt2$//')
 if [ -z "$INDEX" ]; then
     echo "Bowtie2 index files not found for MEGAHIT-{sample}" 1>&2
@@ -252,7 +256,8 @@ conda = "envs/bowtie2_samtools.yaml"
 # Default mode: pruned at plan time (default plan byte-identical).
 [[rules]]
 name = "bowtie2_align_spades_sheet"
-when = "config.reads_sheet != '' && ({meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_1} == '')"
+when = "config.reads_sheet != '' && ({meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "intermediates/binning/assembly_index/SPAdes/SPAdes-{sample}.1.bt2",
     "intermediates/binning/assembly_index/SPAdes/SPAdes-{sample}.rev.1.bt2",
@@ -273,17 +278,18 @@ for f in "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-"*.bam \\
          "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-"*.bam.bai; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
-for f in "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}"/SPAdes-{sample}*.bowtie2.log; do
+for f in "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}"/SPAdes-{sample}[-.]*.bowtie2.log; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-align-spades-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$wd/intermediates/binning/assembly_index/SPAdes" index
 # Scope the index lookup to this instance's assembly; the shared index
 # directory holds every sample's index files.
 INDEX=$(find -L ./ \\
-    \\( -name "SPAdes-{sample}*.rev.1.bt2l" -o -name "SPAdes-{sample}*.rev.1.bt2" \\) \\
+    \\( -name "SPAdes-{sample}.rev.1.bt2l" -o -name "SPAdes-{sample}.rev.1.bt2" \\) \\
     | sed -e 's/\\.rev\\.1\\.bt2l$//' -e 's/\\.rev\\.1\\.bt2$//')
 if [ -z "$INDEX" ]; then
     echo "Bowtie2 index files not found for SPAdes-{sample}" 1>&2
@@ -349,7 +355,8 @@ conda = "envs/bowtie2_samtools.yaml"
 # Default mode: pruned at plan time (default plan byte-identical).
 [[rules]]
 name = "bowtie2_align_megahit_sheet"
-when = "config.reads_sheet != '' && ({meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single' || {meta.reads_1} == '')"
+when = "config.reads_sheet != '' && ({meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "intermediates/binning/assembly_index/MEGAHIT/MEGAHIT-{sample}.1.bt2",
     "intermediates/binning/assembly_index/MEGAHIT/MEGAHIT-{sample}.rev.1.bt2",
@@ -370,17 +377,18 @@ for f in "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-"*.bam \
          "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-"*.bam.bai; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
-for f in "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}"/MEGAHIT-{sample}*.bowtie2.log; do
+for f in "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}"/MEGAHIT-{sample}[-.]*.bowtie2.log; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-align-megahit-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$wd/intermediates/binning/assembly_index/MEGAHIT" index
 # Scope the index lookup to this instance's assembly; the shared index
 # directory holds every sample's index files.
 INDEX=$(find -L ./ \\
-    \\( -name "MEGAHIT-{sample}*.rev.1.bt2l" -o -name "MEGAHIT-{sample}*.rev.1.bt2" \\) \\
+    \\( -name "MEGAHIT-{sample}.rev.1.bt2l" -o -name "MEGAHIT-{sample}.rev.1.bt2" \\) \\
     | sed -e 's/\\.rev\\.1\\.bt2l$//' -e 's/\\.rev\\.1\\.bt2$//')
 if [ -z "$INDEX" ]; then
     echo "Bowtie2 index files not found for MEGAHIT-{sample}" 1>&2

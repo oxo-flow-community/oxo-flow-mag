@@ -101,9 +101,10 @@ trap - EXIT
 echo "  LR QC chain on when long_reads + long_reads_qc are set; off by default"
 
 echo "==> Hybrid assembly + pypolca branches"
-# Upstream HYBRID_ASSEMBLY (METASPADESHYBRID, --meta --nanopore/--pacbio;
-# skip_spadeshybrid default false upstream — the port ships it off, gated like
-# every branch) and PYPOLCA_RUN (--run_pypolca, --careful default).
+# Upstream HYBRID_ASSEMBLY (METASPADESHYBRID, `--meta --nanopore <lr>` /
+# `--meta --pacbio <lr>`; skip_spadeshybrid default false upstream — the port
+# ships it off, gated like every branch) and PYPOLCA_RUN (--run_pypolca,
+# --careful default).
 sed -e 's|^long_reads = ""$|long_reads = "test/fixtures/longreads_IL1.fastq.gz"|' \
     -e 's|^skip_spadeshybrid = true$|skip_spadeshybrid = false|' \
     main.oxoflow > .hybrid-test-tmp.oxoflow
@@ -193,4 +194,22 @@ python3 -B test/boundary_tests.py
 echo "==> executed knob / sheet-branch / mutation tests and rendered-shell syntax"
 python3 -B test/boundary_knobs.py
 
-echo "PASS (static acceptance + gated flips + fixture integrity + executed boundary/knob/mutation tests + env-pin audit)"
+echo "==> G2 scientific-audit regressions (prefix globs, lanes, long-reads, pyDamage, MetaEuk/geNomad/CAT, DAS Tool, strict shells)"
+python3 -B test/g2_audit_tests.py
+
+echo "==> G2 long-read branch tests (assemblers, minimap2, depths, three binners, QC tools)"
+python3 -B test/g2_longread_branch_tests.py
+
+echo "==> G2 auxiliary branch tests (MMseqs/geNomad DB, CAT aux, DAS all binners, fastp sheet, bin_summary)"
+python3 -B test/g2_other_branch_tests.py
+
+echo "==> G2 residual preprocessing/assembly branch tests (bbnorm, adapters, host removal, bigmag, hybrid, pypolca)"
+python3 -B test/g2_preprocessing_branch_tests.py
+
+echo "==> G2 Tiara/ancient-DNA/wiring tests (Tiara, ancient DNA, SPAdesHybrid/pypolca DAG)"
+python3 -B test/g2_tiara_ancient_tests.py
+
+echo "==> pinned-engine shell validation (all rendered rule shells)"
+python3 -B test/engine_shell_validation.py
+
+echo "PASS (static acceptance + gated flips + fixture integrity + executed boundary/knob/G2/mutation tests + env-pin audit)"

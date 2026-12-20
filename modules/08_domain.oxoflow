@@ -6,14 +6,17 @@ description = "nf-core/mag 5.5.0 tiara fragment (--bin_domain_classification; of
 # config.bin_domain_classification): TIARA_TIARA classifies the contigs of
 # each assembly, DASTOOL_FASTATOCONTIG2BIN builds the contig-to-bin tables
 # for the bins and the unbinned chunks (upstream SPLIT_FASTA unbins only for
-# MetaBAT2/MaxBin2/MetaBinner), TIARA_CLASSIFY splits each bin set into the
-# six domain dirs with bin/domain_classification.R, and CONCAT_TIARA_TSV
-# fuses all classification tables into tiara_summary.tsv. Everything is
+# MetaBAT2/MaxBin2/MetaBinner), TIARA_CLASSIFY runs
+# bin/domain_classification.R in per-rule scratch on the classification and
+# contig-to-bin tables, and CONCAT_TIARA_TSV fuses all classification tables
+# into tiara_summary.tsv. The tiara_classify_* shells validate the emitted
+# classification TSV and the script's bin2classification.tsv, and publish
+# only that classification TSV; upstream's per-domain bin directories are
+# created only inside scratch and are not published because no ported
+# downstream rule consumes them (MetaEuk runs on all bins; see
+# modules/14_metaeuk.oxoflow). Everything is
 # when-gated on config.bin_domain_classification (upstream
 # params.bin_domain_classification=false), so the default plan is untouched.
-# The domain-classified bins themselves stay as work intermediates (upstream
-# publishes nothing for TIARA_CLASSIFY either; the classification tables are
-# the published outputs).
 # ---------------------------------------------------------------------------
 
 # TIARA_TIARA (label process_medium; upstream ext.args
@@ -21,26 +24,29 @@ description = "nf-core/mag 5.5.0 tiara fragment (--bin_domain_classification; of
 # {assembler}-{id}.tiara -> {assembler}-{sample}.tiara.txt)
 [[rules]]
 name = "tiara_tiara_spades"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz"]
 output = ["{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt"]
 depends_on = ["spades"]
 description = "Per-contig domain classification of the SPAdes assembly (upstream TIARA_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Taxonomy/Tiara
-mkdir -p .tmp/tiara_spades_{sample} && cd .tmp/tiara_spades_{sample}
-ln -sf "$wd/{input[0]}" assembly.fa.gz
-tiara \\
-    -i assembly.fa.gz \\
-    -o SPAdes-{sample}.tiara.txt \\
-    --threads {threads} \\
-    --min_len {config.tiara_min_length} \\
-    --probabilities
-[ $? -eq 0 ] || { echo "tiara failed for SPAdes-{sample}" 1>&2; exit 1; }
-mv SPAdes-{sample}.tiara.txt "$wd/{config.out_dir}/Taxonomy/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_spades_{sample}
+in="$wd/intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz"
+out="$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt"
+[ -s "$in" ] || { echo "tiara: missing/empty assembly input $in for SPAdes-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-SPAdes-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+ln -sf "$in" assembly.fa.gz
+tiara -i assembly.fa.gz -o "SPAdes-{sample}.tiara.txt" --threads {threads} --min_len {config.tiara_min_length} --probabilities
+[ -s "SPAdes-{sample}.tiara.txt" ] || { echo "tiara: missing/empty classification output for SPAdes-{sample}" 1>&2; exit 1; }
+mkdir -p "$(dirname "$out")"
+mv "SPAdes-{sample}.tiara.txt" "$out"
+[ -s "$out" ] || { echo "tiara: published output missing for SPAdes-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -53,26 +59,29 @@ conda = "envs/tiara.yaml"
 
 [[rules]]
 name = "tiara_tiara_megahit"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz"]
 output = ["{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt"]
 depends_on = ["megahit"]
 description = "Per-contig domain classification of the MEGAHIT assembly (upstream TIARA_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Taxonomy/Tiara
-mkdir -p .tmp/tiara_megahit_{sample} && cd .tmp/tiara_megahit_{sample}
-ln -sf "$wd/{input[0]}" assembly.fa.gz
-tiara \\
-    -i assembly.fa.gz \\
-    -o MEGAHIT-{sample}.tiara.txt \\
-    --threads {threads} \\
-    --min_len {config.tiara_min_length} \\
-    --probabilities
-[ $? -eq 0 ] || { echo "tiara failed for MEGAHIT-{sample}" 1>&2; exit 1; }
-mv MEGAHIT-{sample}.tiara.txt "$wd/{config.out_dir}/Taxonomy/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_megahit_{sample}
+in="$wd/intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz"
+out="$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt"
+[ -s "$in" ] || { echo "tiara: missing/empty assembly input $in for MEGAHIT-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-MEGAHIT-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+ln -sf "$in" assembly.fa.gz
+tiara -i assembly.fa.gz -o "MEGAHIT-{sample}.tiara.txt" --threads {threads} --min_len {config.tiara_min_length} --probabilities
+[ -s "MEGAHIT-{sample}.tiara.txt" ] || { echo "tiara: missing/empty classification output for MEGAHIT-{sample}" 1>&2; exit 1; }
+mkdir -p "$(dirname "$out")"
+mv "MEGAHIT-{sample}.tiara.txt" "$out"
+[ -s "$out" ] || { echo "tiara: published output missing for MEGAHIT-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -88,27 +97,42 @@ conda = "envs/tiara.yaml"
 # Zero-bin groups emit an empty tsv; the classify rules skip empty tables.
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_metabat2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBAT2/bins"]
 output = ["intermediates/domain/contig2bin/SPAdes-MetaBAT2-bins-{sample}.tsv"]
 depends_on = ["metabat2_spades"]
 description = "Contig-to-bin table of the SPAdes MetaBAT2 bins for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_spades_metabat2_bins_{sample} && cd .tmp/f2c2b_tiara_spades_metabat2_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins"
+out="$wd/intermediates/domain/contig2bin/SPAdes-MetaBAT2-bins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for SPAdes-MetaBAT2-bins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-SPAdes-MetaBAT2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/SPAdes-MetaBAT2-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/SPAdes-MetaBAT2-bins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for SPAdes-MetaBAT2-bins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/SPAdes-MetaBAT2-bins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no SPAdes-MetaBAT2-bins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_spades_metabat2_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -121,27 +145,42 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_maxbin2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MaxBin2/bins"]
 output = ["intermediates/domain/contig2bin/SPAdes-MaxBin2-bins-{sample}.tsv"]
 depends_on = ["maxbin2_spades"]
 description = "Contig-to-bin table of the SPAdes MaxBin2 bins for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_spades_maxbin2_bins_{sample} && cd .tmp/f2c2b_tiara_spades_maxbin2_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins"
+out="$wd/intermediates/domain/contig2bin/SPAdes-MaxBin2-bins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for SPAdes-MaxBin2-bins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-SPAdes-MaxBin2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/SPAdes-MaxBin2-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/SPAdes-MaxBin2-bins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for SPAdes-MaxBin2-bins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/SPAdes-MaxBin2-bins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no SPAdes-MaxBin2-bins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_spades_maxbin2_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -154,27 +193,42 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_concoct_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/CONCOCT/bins"]
 output = ["intermediates/domain/contig2bin/SPAdes-CONCOCT-bins-{sample}.tsv"]
 depends_on = ["concoct_extract_spades"]
 description = "Contig-to-bin table of the SPAdes CONCOCT bins for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_spades_concoct_bins_{sample} && cd .tmp/f2c2b_tiara_spades_concoct_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins"
+out="$wd/intermediates/domain/contig2bin/SPAdes-CONCOCT-bins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for SPAdes-CONCOCT-bins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-SPAdes-CONCOCT-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/SPAdes-CONCOCT-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/SPAdes-CONCOCT-bins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for SPAdes-CONCOCT-bins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/SPAdes-CONCOCT-bins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no SPAdes-CONCOCT-bins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_spades_concoct_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -187,27 +241,42 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_comebin_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/COMEBin/bins"]
 output = ["intermediates/domain/contig2bin/SPAdes-COMEBin-bins-{sample}.tsv"]
 depends_on = ["comebin_spades"]
 description = "Contig-to-bin table of the SPAdes COMEBin bins for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_spades_comebin_bins_{sample} && cd .tmp/f2c2b_tiara_spades_comebin_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/COMEBin/bins"
+out="$wd/intermediates/domain/contig2bin/SPAdes-COMEBin-bins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for SPAdes-COMEBin-bins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-SPAdes-COMEBin-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/SPAdes-COMEBin-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/SPAdes-COMEBin-bins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for SPAdes-COMEBin-bins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/SPAdes-COMEBin-bins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no SPAdes-COMEBin-bins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_spades_comebin_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -220,27 +289,42 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_metabinner_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBinner/bins"]
 output = ["intermediates/domain/contig2bin/SPAdes-MetaBinner-bins-{sample}.tsv"]
 depends_on = ["metabinner_bins_spades"]
 description = "Contig-to-bin table of the SPAdes MetaBinner bins for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_spades_metabinner_bins_{sample} && cd .tmp/f2c2b_tiara_spades_metabinner_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins"
+out="$wd/intermediates/domain/contig2bin/SPAdes-MetaBinner-bins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for SPAdes-MetaBinner-bins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-SPAdes-MetaBinner-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/SPAdes-MetaBinner-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/SPAdes-MetaBinner-bins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for SPAdes-MetaBinner-bins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/SPAdes-MetaBinner-bins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no SPAdes-MetaBinner-bins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_spades_metabinner_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -253,27 +337,42 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_semibin2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/SemiBin2/bins"]
 output = ["intermediates/domain/contig2bin/SPAdes-SemiBin2-bins-{sample}.tsv"]
 depends_on = ["semibin_spades"]
 description = "Contig-to-bin table of the SPAdes SemiBin2 bins for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_spades_semibin2_bins_{sample} && cd .tmp/f2c2b_tiara_spades_semibin2_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins"
+out="$wd/intermediates/domain/contig2bin/SPAdes-SemiBin2-bins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for SPAdes-SemiBin2-bins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-SPAdes-SemiBin2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/SPAdes-SemiBin2-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/SPAdes-SemiBin2-bins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for SPAdes-SemiBin2-bins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/SPAdes-SemiBin2-bins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no SPAdes-SemiBin2-bins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_spades_semibin2_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -286,27 +385,42 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_metabat2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBAT2/bins"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-bins-{sample}.tsv"]
 depends_on = ["metabat2_megahit"]
 description = "Contig-to-bin table of the MEGAHIT MetaBAT2 bins for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_megahit_metabat2_bins_{sample} && cd .tmp/f2c2b_tiara_megahit_metabat2_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins"
+out="$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-bins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for MEGAHIT-MetaBAT2-bins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-MEGAHIT-MetaBAT2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/MEGAHIT-MetaBAT2-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-bins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for MEGAHIT-MetaBAT2-bins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-bins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no MEGAHIT-MetaBAT2-bins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_megahit_metabat2_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -319,27 +433,42 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_maxbin2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MaxBin2/bins"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-MaxBin2-bins-{sample}.tsv"]
 depends_on = ["maxbin2_megahit"]
 description = "Contig-to-bin table of the MEGAHIT MaxBin2 bins for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_megahit_maxbin2_bins_{sample} && cd .tmp/f2c2b_tiara_megahit_maxbin2_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins"
+out="$wd/intermediates/domain/contig2bin/MEGAHIT-MaxBin2-bins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for MEGAHIT-MaxBin2-bins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-MEGAHIT-MaxBin2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/MEGAHIT-MaxBin2-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/MEGAHIT-MaxBin2-bins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for MEGAHIT-MaxBin2-bins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/MEGAHIT-MaxBin2-bins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no MEGAHIT-MaxBin2-bins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_megahit_maxbin2_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -352,27 +481,42 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_concoct_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/CONCOCT/bins"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-CONCOCT-bins-{sample}.tsv"]
 depends_on = ["concoct_extract_megahit"]
 description = "Contig-to-bin table of the MEGAHIT CONCOCT bins for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_megahit_concoct_bins_{sample} && cd .tmp/f2c2b_tiara_megahit_concoct_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins"
+out="$wd/intermediates/domain/contig2bin/MEGAHIT-CONCOCT-bins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for MEGAHIT-CONCOCT-bins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-MEGAHIT-CONCOCT-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/MEGAHIT-CONCOCT-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/MEGAHIT-CONCOCT-bins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for MEGAHIT-CONCOCT-bins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/MEGAHIT-CONCOCT-bins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no MEGAHIT-CONCOCT-bins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_megahit_concoct_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -385,27 +529,42 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_comebin_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/COMEBin/bins"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-COMEBin-bins-{sample}.tsv"]
 depends_on = ["comebin_megahit"]
 description = "Contig-to-bin table of the MEGAHIT COMEBin bins for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_megahit_comebin_bins_{sample} && cd .tmp/f2c2b_tiara_megahit_comebin_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/COMEBin/bins"
+out="$wd/intermediates/domain/contig2bin/MEGAHIT-COMEBin-bins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for MEGAHIT-COMEBin-bins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-MEGAHIT-COMEBin-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/MEGAHIT-COMEBin-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/MEGAHIT-COMEBin-bins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for MEGAHIT-COMEBin-bins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/MEGAHIT-COMEBin-bins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no MEGAHIT-COMEBin-bins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_megahit_comebin_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -418,27 +577,42 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_metabinner_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBinner/bins"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-MetaBinner-bins-{sample}.tsv"]
 depends_on = ["metabinner_bins_megahit"]
 description = "Contig-to-bin table of the MEGAHIT MetaBinner bins for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_megahit_metabinner_bins_{sample} && cd .tmp/f2c2b_tiara_megahit_metabinner_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins"
+out="$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBinner-bins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for MEGAHIT-MetaBinner-bins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-MEGAHIT-MetaBinner-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/MEGAHIT-MetaBinner-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBinner-bins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for MEGAHIT-MetaBinner-bins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBinner-bins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no MEGAHIT-MetaBinner-bins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_megahit_metabinner_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -451,27 +625,42 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_semibin2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/SemiBin2/bins"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-SemiBin2-bins-{sample}.tsv"]
 depends_on = ["semibin_megahit"]
 description = "Contig-to-bin table of the MEGAHIT SemiBin2 bins for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_megahit_semibin2_bins_{sample} && cd .tmp/f2c2b_tiara_megahit_semibin2_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins"
+out="$wd/intermediates/domain/contig2bin/MEGAHIT-SemiBin2-bins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for MEGAHIT-SemiBin2-bins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-MEGAHIT-SemiBin2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/MEGAHIT-SemiBin2-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/MEGAHIT-SemiBin2-bins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for MEGAHIT-SemiBin2-bins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/MEGAHIT-SemiBin2-bins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no MEGAHIT-SemiBin2-bins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_megahit_semibin2_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -488,27 +677,42 @@ conda = "envs/dastool.yaml"
 # them is empty too)
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_metabat2_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBAT2/unbinned"]
 output = ["intermediates/domain/contig2bin/SPAdes-MetaBAT2-unbins-{sample}.tsv"]
 depends_on = ["split_fasta_metabat2_spades"]
 description = "Contig-to-bin table of the SPAdes MetaBAT2 unbinned chunks for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_spades_metabat2_unbins_{sample} && cd .tmp/f2c2b_tiara_spades_metabat2_unbins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned"
+out="$wd/intermediates/domain/contig2bin/SPAdes-MetaBAT2-unbins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for SPAdes-MetaBAT2-unbins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-SPAdes-MetaBAT2-unbins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/SPAdes-MetaBAT2-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/SPAdes-MetaBAT2-unbins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for SPAdes-MetaBAT2-unbins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/SPAdes-MetaBAT2-unbins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no SPAdes-MetaBAT2-unbins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_spades_metabat2_unbins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -521,27 +725,42 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_maxbin2_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MaxBin2/unbinned"]
 output = ["intermediates/domain/contig2bin/SPAdes-MaxBin2-unbins-{sample}.tsv"]
 depends_on = ["split_fasta_maxbin2_spades"]
 description = "Contig-to-bin table of the SPAdes MaxBin2 unbinned chunks for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_spades_maxbin2_unbins_{sample} && cd .tmp/f2c2b_tiara_spades_maxbin2_unbins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned"
+out="$wd/intermediates/domain/contig2bin/SPAdes-MaxBin2-unbins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for SPAdes-MaxBin2-unbins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-SPAdes-MaxBin2-unbins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/SPAdes-MaxBin2-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/SPAdes-MaxBin2-unbins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for SPAdes-MaxBin2-unbins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/SPAdes-MaxBin2-unbins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no SPAdes-MaxBin2-unbins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_spades_maxbin2_unbins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -554,27 +773,42 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_metabinner_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBinner/unbinned"]
 output = ["intermediates/domain/contig2bin/SPAdes-MetaBinner-unbins-{sample}.tsv"]
 depends_on = ["split_fasta_metabinner_spades"]
 description = "Contig-to-bin table of the SPAdes MetaBinner unbinned chunks for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_spades_metabinner_unbins_{sample} && cd .tmp/f2c2b_tiara_spades_metabinner_unbins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned"
+out="$wd/intermediates/domain/contig2bin/SPAdes-MetaBinner-unbins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for SPAdes-MetaBinner-unbins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-SPAdes-MetaBinner-unbins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/SPAdes-MetaBinner-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/SPAdes-MetaBinner-unbins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for SPAdes-MetaBinner-unbins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/SPAdes-MetaBinner-unbins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no SPAdes-MetaBinner-unbins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_spades_metabinner_unbins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -587,27 +821,42 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_metabat2_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBAT2/unbinned"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-unbins-{sample}.tsv"]
 depends_on = ["split_fasta_metabat2_megahit"]
 description = "Contig-to-bin table of the MEGAHIT MetaBAT2 unbinned chunks for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_megahit_metabat2_unbins_{sample} && cd .tmp/f2c2b_tiara_megahit_metabat2_unbins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned"
+out="$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-unbins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for MEGAHIT-MetaBAT2-unbins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-MEGAHIT-MetaBAT2-unbins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/MEGAHIT-MetaBAT2-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-unbins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for MEGAHIT-MetaBAT2-unbins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-unbins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no MEGAHIT-MetaBAT2-unbins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_megahit_metabat2_unbins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -620,27 +869,42 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_maxbin2_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MaxBin2/unbinned"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-MaxBin2-unbins-{sample}.tsv"]
 depends_on = ["split_fasta_maxbin2_megahit"]
 description = "Contig-to-bin table of the MEGAHIT MaxBin2 unbinned chunks for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_megahit_maxbin2_unbins_{sample} && cd .tmp/f2c2b_tiara_megahit_maxbin2_unbins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned"
+out="$wd/intermediates/domain/contig2bin/MEGAHIT-MaxBin2-unbins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for MEGAHIT-MaxBin2-unbins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-MEGAHIT-MaxBin2-unbins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/MEGAHIT-MaxBin2-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/MEGAHIT-MaxBin2-unbins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for MEGAHIT-MaxBin2-unbins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/MEGAHIT-MaxBin2-unbins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no MEGAHIT-MaxBin2-unbins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_megahit_maxbin2_unbins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -653,27 +917,42 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_metabinner_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBinner/unbinned"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-MetaBinner-unbins-{sample}.tsv"]
 depends_on = ["split_fasta_metabinner_megahit"]
 description = "Contig-to-bin table of the MEGAHIT MetaBinner unbinned chunks for domain classification (upstream DASTOOL_FASTATOCONTIG2BIN_TIARA)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/domain/contig2bin
-mkdir -p .tmp/f2c2b_tiara_megahit_metabinner_unbins_{sample} && cd .tmp/f2c2b_tiara_megahit_metabinner_unbins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}"*.fa.gz; do
+in_dir="$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned"
+out="$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBinner-unbins-{sample}.tsv"
+[ -d "$in_dir" ] || { echo "fastatocontig2bin_tiara: missing input directory $in_dir for MEGAHIT-MetaBinner-unbins-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-f2c2b-tiara-MEGAHIT-MetaBinner-unbins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir input
+n=0
+for f in "$in_dir"/MEGAHIT-MetaBinner-{sample}[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    ln -sf "$f" .
+    [ -s "$f" ] || { echo "fastatocontig2bin_tiara: empty input FASTA $f" 1>&2; exit 1; }
+    base=$(basename "$f" .gz)
+    gunzip -c "$f" > "input/$base"
+    [ -s "input/$base" ] || { echo "fastatocontig2bin_tiara: empty decompressed FASTA $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls *.fa.gz >/dev/null 2>&1; then
-    gunzip -f *.fa.gz
-    Fasta_to_Contig2Bin.sh -i . -e fa > "$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBinner-unbins-{sample}.tsv"
+if [ "$n" -gt 0 ]; then
+    ( cd input && Fasta_to_Contig2Bin.sh -i . -e fa ) > contiglist.tsv
+    [ -s contiglist.tsv ] || { echo "fastatocontig2bin_tiara: Fasta_to_Contig2Bin produced empty output for MEGAHIT-MetaBinner-unbins-{sample}" 1>&2; exit 1; }
 else
-    touch "$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBinner-unbins-{sample}.tsv"
+    echo "fastatocontig2bin_tiara: no MEGAHIT-MetaBinner-unbins FASTA matched for {sample}; emitting explicit empty table" 1>&2
+    : > contiglist.tsv
 fi
-cd "$wd"
-rm -rf .tmp/f2c2b_tiara_megahit_metabinner_unbins_{sample}
+mkdir -p "$(dirname "$out")"
+mv contiglist.tsv "$out"
 """
 
 [rules.resources]
@@ -686,12 +965,16 @@ conda = "envs/dastool.yaml"
 
 # TIARA_CLASSIFY (label process_single; upstream ext.args
 # --join_prokaryotes, prefix {assembler}-{binner}-{bin}-{id}). The R script
-# is copied verbatim from upstream bin/domain_classification.R. Deviation:
-# the upstream while-loop uses IFS=$"\t" which does not split on tabs in
-# bash; the port uses IFS=$'\t' so the bin->domain copy actually works.
+# is copied verbatim from upstream bin/domain_classification.R and is run in
+# per-rule scratch; the rule validates the classification TSV and the
+# script's bin2classification.tsv, then publishes only the classification
+# TSV. Upstream's per-domain bin directories are created only inside scratch
+# and are not published because no ported downstream rule consumes them
+# (MetaEuk runs on all bins).
 [[rules]]
 name = "tiara_classify_spades_metabat2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-MetaBAT2-bins-{sample}.tsv",
@@ -701,37 +984,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/SPAdes-MetaBAT2-bins-{sample}.bi
 depends_on = ["tiara_tiara_spades", "fastatocontig2bin_tiara_spades_metabat2_bins"]
 description = "Domain classification of the SPAdes MetaBAT2 bins (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_spades_metabat2_bins_{sample} && cd .tmp/tiara_classify_spades_metabat2_bins_{sample}
-# bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/SPAdes-MetaBAT2-bins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/SPAdes-MetaBAT2-bins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix SPAdes-MetaBAT2-bins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s SPAdes-MetaBAT2-bins-{sample}.binclassification.tsv ] || touch SPAdes-MetaBAT2-bins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/SPAdes-MetaBAT2-bins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/SPAdes-MetaBAT2-bins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-SPAdes-MetaBAT2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "SPAdes-MetaBAT2-bins-{sample}"
+    [ -s "SPAdes-MetaBAT2-bins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for SPAdes-MetaBAT2-bins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for SPAdes-MetaBAT2-bins-{sample}" 1>&2; exit 1; }
+    cp "SPAdes-MetaBAT2-bins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch SPAdes-MetaBAT2-bins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for SPAdes-MetaBAT2-bins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv SPAdes-MetaBAT2-bins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_spades_metabat2_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -744,7 +1025,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_spades_maxbin2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-MaxBin2-bins-{sample}.tsv",
@@ -754,37 +1036,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/SPAdes-MaxBin2-bins-{sample}.bin
 depends_on = ["tiara_tiara_spades", "fastatocontig2bin_tiara_spades_maxbin2_bins"]
 description = "Domain classification of the SPAdes MaxBin2 bins (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_spades_maxbin2_bins_{sample} && cd .tmp/tiara_classify_spades_maxbin2_bins_{sample}
-# bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/SPAdes-MaxBin2-bins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/SPAdes-MaxBin2-bins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix SPAdes-MaxBin2-bins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s SPAdes-MaxBin2-bins-{sample}.binclassification.tsv ] || touch SPAdes-MaxBin2-bins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/SPAdes-MaxBin2-bins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/SPAdes-MaxBin2-bins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-SPAdes-MaxBin2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "SPAdes-MaxBin2-bins-{sample}"
+    [ -s "SPAdes-MaxBin2-bins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for SPAdes-MaxBin2-bins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for SPAdes-MaxBin2-bins-{sample}" 1>&2; exit 1; }
+    cp "SPAdes-MaxBin2-bins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch SPAdes-MaxBin2-bins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for SPAdes-MaxBin2-bins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv SPAdes-MaxBin2-bins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_spades_maxbin2_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -797,7 +1077,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_spades_concoct_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-CONCOCT-bins-{sample}.tsv",
@@ -807,37 +1088,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/SPAdes-CONCOCT-bins-{sample}.bin
 depends_on = ["tiara_tiara_spades", "fastatocontig2bin_tiara_spades_concoct_bins"]
 description = "Domain classification of the SPAdes CONCOCT bins (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_spades_concoct_bins_{sample} && cd .tmp/tiara_classify_spades_concoct_bins_{sample}
-# bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/SPAdes-CONCOCT-bins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/SPAdes-CONCOCT-bins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix SPAdes-CONCOCT-bins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s SPAdes-CONCOCT-bins-{sample}.binclassification.tsv ] || touch SPAdes-CONCOCT-bins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/SPAdes-CONCOCT-bins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/SPAdes-CONCOCT-bins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-SPAdes-CONCOCT-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "SPAdes-CONCOCT-bins-{sample}"
+    [ -s "SPAdes-CONCOCT-bins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for SPAdes-CONCOCT-bins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for SPAdes-CONCOCT-bins-{sample}" 1>&2; exit 1; }
+    cp "SPAdes-CONCOCT-bins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch SPAdes-CONCOCT-bins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for SPAdes-CONCOCT-bins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv SPAdes-CONCOCT-bins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_spades_concoct_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -850,7 +1129,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_spades_comebin_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-COMEBin-bins-{sample}.tsv",
@@ -860,37 +1140,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/SPAdes-COMEBin-bins-{sample}.bin
 depends_on = ["tiara_tiara_spades", "fastatocontig2bin_tiara_spades_comebin_bins"]
 description = "Domain classification of the SPAdes COMEBin bins (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_spades_comebin_bins_{sample} && cd .tmp/tiara_classify_spades_comebin_bins_{sample}
-# bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/SPAdes-COMEBin-bins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/SPAdes-COMEBin-bins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix SPAdes-COMEBin-bins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s SPAdes-COMEBin-bins-{sample}.binclassification.tsv ] || touch SPAdes-COMEBin-bins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/SPAdes-COMEBin-bins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/COMEBin/bins"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/SPAdes-COMEBin-bins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-SPAdes-COMEBin-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "SPAdes-COMEBin-bins-{sample}"
+    [ -s "SPAdes-COMEBin-bins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for SPAdes-COMEBin-bins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for SPAdes-COMEBin-bins-{sample}" 1>&2; exit 1; }
+    cp "SPAdes-COMEBin-bins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch SPAdes-COMEBin-bins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for SPAdes-COMEBin-bins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv SPAdes-COMEBin-bins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_spades_comebin_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -903,7 +1181,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_spades_metabinner_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-MetaBinner-bins-{sample}.tsv",
@@ -913,37 +1192,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/SPAdes-MetaBinner-bins-{sample}.
 depends_on = ["tiara_tiara_spades", "fastatocontig2bin_tiara_spades_metabinner_bins"]
 description = "Domain classification of the SPAdes MetaBinner bins (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_spades_metabinner_bins_{sample} && cd .tmp/tiara_classify_spades_metabinner_bins_{sample}
-# bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/SPAdes-MetaBinner-bins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/SPAdes-MetaBinner-bins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix SPAdes-MetaBinner-bins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s SPAdes-MetaBinner-bins-{sample}.binclassification.tsv ] || touch SPAdes-MetaBinner-bins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/SPAdes-MetaBinner-bins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/SPAdes-MetaBinner-bins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-SPAdes-MetaBinner-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "SPAdes-MetaBinner-bins-{sample}"
+    [ -s "SPAdes-MetaBinner-bins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for SPAdes-MetaBinner-bins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for SPAdes-MetaBinner-bins-{sample}" 1>&2; exit 1; }
+    cp "SPAdes-MetaBinner-bins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch SPAdes-MetaBinner-bins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for SPAdes-MetaBinner-bins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv SPAdes-MetaBinner-bins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_spades_metabinner_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -956,7 +1233,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_spades_semibin2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-SemiBin2-bins-{sample}.tsv",
@@ -966,37 +1244,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/SPAdes-SemiBin2-bins-{sample}.bi
 depends_on = ["tiara_tiara_spades", "fastatocontig2bin_tiara_spades_semibin2_bins"]
 description = "Domain classification of the SPAdes SemiBin2 bins (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_spades_semibin2_bins_{sample} && cd .tmp/tiara_classify_spades_semibin2_bins_{sample}
-# bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/SPAdes-SemiBin2-bins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/SPAdes-SemiBin2-bins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix SPAdes-SemiBin2-bins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s SPAdes-SemiBin2-bins-{sample}.binclassification.tsv ] || touch SPAdes-SemiBin2-bins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/SPAdes-SemiBin2-bins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/SPAdes-SemiBin2-bins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-SPAdes-SemiBin2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "SPAdes-SemiBin2-bins-{sample}"
+    [ -s "SPAdes-SemiBin2-bins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for SPAdes-SemiBin2-bins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for SPAdes-SemiBin2-bins-{sample}" 1>&2; exit 1; }
+    cp "SPAdes-SemiBin2-bins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch SPAdes-SemiBin2-bins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for SPAdes-SemiBin2-bins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv SPAdes-SemiBin2-bins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_spades_semibin2_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -1009,7 +1285,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_metabat2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-bins-{sample}.tsv",
@@ -1019,37 +1296,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-MetaBAT2-bins-{sample}.b
 depends_on = ["tiara_tiara_megahit", "fastatocontig2bin_tiara_megahit_metabat2_bins"]
 description = "Domain classification of the MEGAHIT MetaBAT2 bins (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_megahit_metabat2_bins_{sample} && cd .tmp/tiara_classify_megahit_metabat2_bins_{sample}
-# bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-bins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-bins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix MEGAHIT-MetaBAT2-bins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s MEGAHIT-MetaBAT2-bins-{sample}.binclassification.tsv ] || touch MEGAHIT-MetaBAT2-bins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-bins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-MetaBAT2-bins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-MEGAHIT-MetaBAT2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "MEGAHIT-MetaBAT2-bins-{sample}"
+    [ -s "MEGAHIT-MetaBAT2-bins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for MEGAHIT-MetaBAT2-bins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for MEGAHIT-MetaBAT2-bins-{sample}" 1>&2; exit 1; }
+    cp "MEGAHIT-MetaBAT2-bins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch MEGAHIT-MetaBAT2-bins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for MEGAHIT-MetaBAT2-bins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv MEGAHIT-MetaBAT2-bins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_megahit_metabat2_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -1062,7 +1337,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_maxbin2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-MaxBin2-bins-{sample}.tsv",
@@ -1072,37 +1348,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-MaxBin2-bins-{sample}.bi
 depends_on = ["tiara_tiara_megahit", "fastatocontig2bin_tiara_megahit_maxbin2_bins"]
 description = "Domain classification of the MEGAHIT MaxBin2 bins (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_megahit_maxbin2_bins_{sample} && cd .tmp/tiara_classify_megahit_maxbin2_bins_{sample}
-# bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/MEGAHIT-MaxBin2-bins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/MEGAHIT-MaxBin2-bins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix MEGAHIT-MaxBin2-bins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s MEGAHIT-MaxBin2-bins-{sample}.binclassification.tsv ] || touch MEGAHIT-MaxBin2-bins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/MEGAHIT-MaxBin2-bins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-MaxBin2-bins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-MEGAHIT-MaxBin2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "MEGAHIT-MaxBin2-bins-{sample}"
+    [ -s "MEGAHIT-MaxBin2-bins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for MEGAHIT-MaxBin2-bins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for MEGAHIT-MaxBin2-bins-{sample}" 1>&2; exit 1; }
+    cp "MEGAHIT-MaxBin2-bins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch MEGAHIT-MaxBin2-bins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for MEGAHIT-MaxBin2-bins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv MEGAHIT-MaxBin2-bins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_megahit_maxbin2_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -1115,7 +1389,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_concoct_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-CONCOCT-bins-{sample}.tsv",
@@ -1125,37 +1400,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-CONCOCT-bins-{sample}.bi
 depends_on = ["tiara_tiara_megahit", "fastatocontig2bin_tiara_megahit_concoct_bins"]
 description = "Domain classification of the MEGAHIT CONCOCT bins (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_megahit_concoct_bins_{sample} && cd .tmp/tiara_classify_megahit_concoct_bins_{sample}
-# bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/MEGAHIT-CONCOCT-bins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/MEGAHIT-CONCOCT-bins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix MEGAHIT-CONCOCT-bins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s MEGAHIT-CONCOCT-bins-{sample}.binclassification.tsv ] || touch MEGAHIT-CONCOCT-bins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/MEGAHIT-CONCOCT-bins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-CONCOCT-bins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-MEGAHIT-CONCOCT-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "MEGAHIT-CONCOCT-bins-{sample}"
+    [ -s "MEGAHIT-CONCOCT-bins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for MEGAHIT-CONCOCT-bins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for MEGAHIT-CONCOCT-bins-{sample}" 1>&2; exit 1; }
+    cp "MEGAHIT-CONCOCT-bins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch MEGAHIT-CONCOCT-bins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for MEGAHIT-CONCOCT-bins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv MEGAHIT-CONCOCT-bins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_megahit_concoct_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -1168,7 +1441,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_comebin_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-COMEBin-bins-{sample}.tsv",
@@ -1178,37 +1452,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-COMEBin-bins-{sample}.bi
 depends_on = ["tiara_tiara_megahit", "fastatocontig2bin_tiara_megahit_comebin_bins"]
 description = "Domain classification of the MEGAHIT COMEBin bins (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_megahit_comebin_bins_{sample} && cd .tmp/tiara_classify_megahit_comebin_bins_{sample}
-# bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/MEGAHIT-COMEBin-bins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/MEGAHIT-COMEBin-bins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix MEGAHIT-COMEBin-bins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s MEGAHIT-COMEBin-bins-{sample}.binclassification.tsv ] || touch MEGAHIT-COMEBin-bins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/MEGAHIT-COMEBin-bins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/COMEBin/bins"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-COMEBin-bins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-MEGAHIT-COMEBin-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "MEGAHIT-COMEBin-bins-{sample}"
+    [ -s "MEGAHIT-COMEBin-bins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for MEGAHIT-COMEBin-bins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for MEGAHIT-COMEBin-bins-{sample}" 1>&2; exit 1; }
+    cp "MEGAHIT-COMEBin-bins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch MEGAHIT-COMEBin-bins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for MEGAHIT-COMEBin-bins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv MEGAHIT-COMEBin-bins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_megahit_comebin_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -1221,7 +1493,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_metabinner_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-MetaBinner-bins-{sample}.tsv",
@@ -1231,37 +1504,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-MetaBinner-bins-{sample}
 depends_on = ["tiara_tiara_megahit", "fastatocontig2bin_tiara_megahit_metabinner_bins"]
 description = "Domain classification of the MEGAHIT MetaBinner bins (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_megahit_metabinner_bins_{sample} && cd .tmp/tiara_classify_megahit_metabinner_bins_{sample}
-# bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBinner-bins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBinner-bins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix MEGAHIT-MetaBinner-bins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s MEGAHIT-MetaBinner-bins-{sample}.binclassification.tsv ] || touch MEGAHIT-MetaBinner-bins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBinner-bins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-MetaBinner-bins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-MEGAHIT-MetaBinner-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "MEGAHIT-MetaBinner-bins-{sample}"
+    [ -s "MEGAHIT-MetaBinner-bins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for MEGAHIT-MetaBinner-bins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for MEGAHIT-MetaBinner-bins-{sample}" 1>&2; exit 1; }
+    cp "MEGAHIT-MetaBinner-bins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch MEGAHIT-MetaBinner-bins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for MEGAHIT-MetaBinner-bins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv MEGAHIT-MetaBinner-bins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_megahit_metabinner_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -1274,7 +1545,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_semibin2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-SemiBin2-bins-{sample}.tsv",
@@ -1284,37 +1556,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-SemiBin2-bins-{sample}.b
 depends_on = ["tiara_tiara_megahit", "fastatocontig2bin_tiara_megahit_semibin2_bins"]
 description = "Domain classification of the MEGAHIT SemiBin2 bins (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_megahit_semibin2_bins_{sample} && cd .tmp/tiara_classify_megahit_semibin2_bins_{sample}
-# bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/MEGAHIT-SemiBin2-bins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/MEGAHIT-SemiBin2-bins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix MEGAHIT-SemiBin2-bins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s MEGAHIT-SemiBin2-bins-{sample}.binclassification.tsv ] || touch MEGAHIT-SemiBin2-bins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/MEGAHIT-SemiBin2-bins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-SemiBin2-bins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-MEGAHIT-SemiBin2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "MEGAHIT-SemiBin2-bins-{sample}"
+    [ -s "MEGAHIT-SemiBin2-bins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for MEGAHIT-SemiBin2-bins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for MEGAHIT-SemiBin2-bins-{sample}" 1>&2; exit 1; }
+    cp "MEGAHIT-SemiBin2-bins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch MEGAHIT-SemiBin2-bins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for MEGAHIT-SemiBin2-bins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv MEGAHIT-SemiBin2-bins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_megahit_semibin2_bins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -1327,7 +1597,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_spades_metabat2_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-MetaBAT2-unbins-{sample}.tsv",
@@ -1337,37 +1608,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/SPAdes-MetaBAT2-unbins-{sample}.
 depends_on = ["tiara_tiara_spades", "fastatocontig2bin_tiara_spades_metabat2_unbins"]
 description = "Domain classification of the SPAdes MetaBAT2 unbinned chunks (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_spades_metabat2_unbins_{sample} && cd .tmp/tiara_classify_spades_metabat2_unbins_{sample}
-# chunks for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/SPAdes-MetaBAT2-unbins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/SPAdes-MetaBAT2-unbins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix SPAdes-MetaBAT2-unbins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s SPAdes-MetaBAT2-unbins-{sample}.binclassification.tsv ] || touch SPAdes-MetaBAT2-unbins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/SPAdes-MetaBAT2-unbins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/SPAdes-MetaBAT2-unbins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-SPAdes-MetaBAT2-unbins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "SPAdes-MetaBAT2-unbins-{sample}"
+    [ -s "SPAdes-MetaBAT2-unbins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for SPAdes-MetaBAT2-unbins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for SPAdes-MetaBAT2-unbins-{sample}" 1>&2; exit 1; }
+    cp "SPAdes-MetaBAT2-unbins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch SPAdes-MetaBAT2-unbins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for SPAdes-MetaBAT2-unbins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv SPAdes-MetaBAT2-unbins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_spades_metabat2_unbins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -1380,7 +1649,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_spades_maxbin2_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-MaxBin2-unbins-{sample}.tsv",
@@ -1390,37 +1660,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/SPAdes-MaxBin2-unbins-{sample}.b
 depends_on = ["tiara_tiara_spades", "fastatocontig2bin_tiara_spades_maxbin2_unbins"]
 description = "Domain classification of the SPAdes MaxBin2 unbinned chunks (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_spades_maxbin2_unbins_{sample} && cd .tmp/tiara_classify_spades_maxbin2_unbins_{sample}
-# chunks for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/SPAdes-MaxBin2-unbins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/SPAdes-MaxBin2-unbins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix SPAdes-MaxBin2-unbins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s SPAdes-MaxBin2-unbins-{sample}.binclassification.tsv ] || touch SPAdes-MaxBin2-unbins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/SPAdes-MaxBin2-unbins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/SPAdes-MaxBin2-unbins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-SPAdes-MaxBin2-unbins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "SPAdes-MaxBin2-unbins-{sample}"
+    [ -s "SPAdes-MaxBin2-unbins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for SPAdes-MaxBin2-unbins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for SPAdes-MaxBin2-unbins-{sample}" 1>&2; exit 1; }
+    cp "SPAdes-MaxBin2-unbins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch SPAdes-MaxBin2-unbins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for SPAdes-MaxBin2-unbins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv SPAdes-MaxBin2-unbins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_spades_maxbin2_unbins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -1433,7 +1701,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_spades_metabinner_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-MetaBinner-unbins-{sample}.tsv",
@@ -1443,37 +1712,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/SPAdes-MetaBinner-unbins-{sample
 depends_on = ["tiara_tiara_spades", "fastatocontig2bin_tiara_spades_metabinner_unbins"]
 description = "Domain classification of the SPAdes MetaBinner unbinned chunks (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_spades_metabinner_unbins_{sample} && cd .tmp/tiara_classify_spades_metabinner_unbins_{sample}
-# chunks for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/SPAdes-MetaBinner-unbins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/SPAdes-MetaBinner-unbins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix SPAdes-MetaBinner-unbins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s SPAdes-MetaBinner-unbins-{sample}.binclassification.tsv ] || touch SPAdes-MetaBinner-unbins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/SPAdes-MetaBinner-unbins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/SPAdes-MetaBinner-unbins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-SPAdes-MetaBinner-unbins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "SPAdes-MetaBinner-unbins-{sample}"
+    [ -s "SPAdes-MetaBinner-unbins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for SPAdes-MetaBinner-unbins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for SPAdes-MetaBinner-unbins-{sample}" 1>&2; exit 1; }
+    cp "SPAdes-MetaBinner-unbins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch SPAdes-MetaBinner-unbins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for SPAdes-MetaBinner-unbins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv SPAdes-MetaBinner-unbins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_spades_metabinner_unbins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -1486,7 +1753,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_metabat2_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-unbins-{sample}.tsv",
@@ -1496,37 +1764,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-MetaBAT2-unbins-{sample}
 depends_on = ["tiara_tiara_megahit", "fastatocontig2bin_tiara_megahit_metabat2_unbins"]
 description = "Domain classification of the MEGAHIT MetaBAT2 unbinned chunks (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_megahit_metabat2_unbins_{sample} && cd .tmp/tiara_classify_megahit_metabat2_unbins_{sample}
-# chunks for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-unbins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-unbins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix MEGAHIT-MetaBAT2-unbins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s MEGAHIT-MetaBAT2-unbins-{sample}.binclassification.tsv ] || touch MEGAHIT-MetaBAT2-unbins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-unbins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-MetaBAT2-unbins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-MEGAHIT-MetaBAT2-unbins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "MEGAHIT-MetaBAT2-unbins-{sample}"
+    [ -s "MEGAHIT-MetaBAT2-unbins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for MEGAHIT-MetaBAT2-unbins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for MEGAHIT-MetaBAT2-unbins-{sample}" 1>&2; exit 1; }
+    cp "MEGAHIT-MetaBAT2-unbins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch MEGAHIT-MetaBAT2-unbins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for MEGAHIT-MetaBAT2-unbins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv MEGAHIT-MetaBAT2-unbins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_megahit_metabat2_unbins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -1539,7 +1805,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_maxbin2_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-MaxBin2-unbins-{sample}.tsv",
@@ -1549,37 +1816,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-MaxBin2-unbins-{sample}.
 depends_on = ["tiara_tiara_megahit", "fastatocontig2bin_tiara_megahit_maxbin2_unbins"]
 description = "Domain classification of the MEGAHIT MaxBin2 unbinned chunks (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_megahit_maxbin2_unbins_{sample} && cd .tmp/tiara_classify_megahit_maxbin2_unbins_{sample}
-# chunks for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/MEGAHIT-MaxBin2-unbins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/MEGAHIT-MaxBin2-unbins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix MEGAHIT-MaxBin2-unbins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s MEGAHIT-MaxBin2-unbins-{sample}.binclassification.tsv ] || touch MEGAHIT-MaxBin2-unbins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/MEGAHIT-MaxBin2-unbins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-MaxBin2-unbins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-MEGAHIT-MaxBin2-unbins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "MEGAHIT-MaxBin2-unbins-{sample}"
+    [ -s "MEGAHIT-MaxBin2-unbins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for MEGAHIT-MaxBin2-unbins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for MEGAHIT-MaxBin2-unbins-{sample}" 1>&2; exit 1; }
+    cp "MEGAHIT-MaxBin2-unbins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch MEGAHIT-MaxBin2-unbins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for MEGAHIT-MaxBin2-unbins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv MEGAHIT-MaxBin2-unbins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_megahit_maxbin2_unbins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -1592,7 +1857,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_metabinner_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-MetaBinner-unbins-{sample}.tsv",
@@ -1602,37 +1868,35 @@ output = ["{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-MetaBinner-unbins-{sampl
 depends_on = ["tiara_tiara_megahit", "fastatocontig2bin_tiara_megahit_metabinner_unbins"]
 description = "Domain classification of the MEGAHIT MetaBinner unbinned chunks (upstream TIARA_CLASSIFY)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-mkdir -p .tmp/tiara_classify_megahit_metabinner_unbins_{sample} && cd .tmp/tiara_classify_megahit_metabinner_unbins_{sample}
-# chunks for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}"*.fa.gz; do
-    [ -e "$f" ] || continue
-    ln -sf "$f" .
-done
-if [ -s "$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBinner-unbins-{sample}.tsv" ]; then
-    domain_classification.R \\
-        --classification_file "$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt" \\
-        --contig_to_bin "$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBinner-unbins-{sample}.tsv" \\
-        --join_prokaryotes \\
-        --output_prefix MEGAHIT-MetaBinner-unbins-{sample}
-    mkdir eukarya
-    # zero-classified runs produce no output file (live: MetaBinner unbins)
-    [ -s MEGAHIT-MetaBinner-unbins-{sample}.binclassification.tsv ] || touch MEGAHIT-MetaBinner-unbins-{sample}.binclassification.tsv
-    mkdir prokarya
-    mkdir bacteria
-    mkdir archaea
-    mkdir organelle
-    mkdir unknown
-    while IFS=$'\\t' read bin domain; do
-        find -L . -maxdepth 1 -name "${bin}.fa.gz" -exec cp {} ${domain}/ \\;
-    done < bin2classification.tsv
+tiara_in="$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt"
+c2b="$wd/intermediates/domain/contig2bin/MEGAHIT-MetaBinner-unbins-{sample}.tsv"
+bins_dir="$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned"
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/MEGAHIT-MetaBinner-unbins-{sample}.binclassification.tsv"
+[ -s "$tiara_in" ] || { echo "tiara_classify: missing/empty Tiara table $tiara_in" 1>&2; exit 1; }
+[ -f "$c2b" ] || { echo "tiara_classify: missing contig-to-bin table $c2b" 1>&2; exit 1; }
+[ -d "$bins_dir" ] || { echo "tiara_classify: missing bin directory $bins_dir" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-classify-MEGAHIT-MetaBinner-unbins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ -s "$c2b" ]; then
+    domain_classification.R \
+        --classification_file "$tiara_in" \
+        --contig_to_bin "$c2b" \
+        --join_prokaryotes \
+        --output_prefix "MEGAHIT-MetaBinner-unbins-{sample}"
+    [ -s "MEGAHIT-MetaBinner-unbins-{sample}.binclassification.tsv" ] || { echo "tiara_classify: missing/empty classification table for MEGAHIT-MetaBinner-unbins-{sample}" 1>&2; exit 1; }
+    [ -s bin2classification.tsv ] || { echo "tiara_classify: missing bin2classification.tsv for MEGAHIT-MetaBinner-unbins-{sample}" 1>&2; exit 1; }
+    cp "MEGAHIT-MetaBinner-unbins-{sample}.binclassification.tsv" classification.tsv
 else
-    touch MEGAHIT-MetaBinner-unbins-{sample}.binclassification.tsv
+    echo "tiara_classify: zero-bin contig table for MEGAHIT-MetaBinner-unbins-{sample}; emitting explicit empty classification" 1>&2
+    : > classification.tsv
 fi
-mv MEGAHIT-MetaBinner-unbins-{sample}.binclassification.tsv "$wd/{config.out_dir}/GenomeBinning/Tiara/"
-cd "$wd"
-rm -rf .tmp/tiara_classify_megahit_metabinner_unbins_{sample}
+mkdir -p "$(dirname "$out")"
+mv classification.tsv "$out"
 """
 
 [rules.resources]
@@ -1671,14 +1935,26 @@ depends_on = [
 ]
 description = "Concatenate all Tiara bin classifications (upstream CONCAT_TIARA_TSV, qsv cat rowskey)"
 shell = """
-export QSV_SKIP_FORMAT_CHECK=1
-mkdir -p {config.out_dir}/GenomeBinning/Tiara
-if ls {config.out_dir}/GenomeBinning/Tiara/*.binclassification.tsv >/dev/null 2>&1; then
-    qsv cat rowskey --delimiter '\\t' -o tiara_summary.tsv {config.out_dir}/GenomeBinning/Tiara/*.binclassification.tsv
+set -euo pipefail
+wd=$(pwd)
+out="$wd/{config.out_dir}/GenomeBinning/Tiara/tiara_summary.tsv"
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concat-tiara-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+shopt -s nullglob
+tables=("$wd/{config.out_dir}/GenomeBinning/Tiara"/*.binclassification.tsv)
+if [ "${#tables[@]}" -gt 0 ]; then
+    export QSV_SKIP_FORMAT_CHECK=1
+    qsv cat rowskey --delimiter $'\t' -o tiara_summary.tsv "${tables[@]}"
+    [ -s tiara_summary.tsv ] || { echo "concat_tiara_tsv: qsv produced missing/empty tiara_summary.tsv" 1>&2; exit 1; }
 else
-    touch tiara_summary.tsv
+    echo "concat_tiara_tsv: no classification tables found; emitting explicit empty summary" 1>&2
+    : > tiara_summary.tsv
 fi
-mv tiara_summary.tsv {config.out_dir}/GenomeBinning/Tiara/
+mkdir -p "$(dirname "$out")"
+mv tiara_summary.tsv "$out"
 """
 
 [rules.resources]

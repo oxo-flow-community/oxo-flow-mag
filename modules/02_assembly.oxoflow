@@ -15,7 +15,8 @@ description = "nf-core/mag 5.5.0 02_assembly fragment"
 # so the rule runs in a scratch dir and moves the named outputs out.
 [[rules]]
 name = "spades"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_1} == ''"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '') && {meta.lane_base} == '' && !(config.long_reads != '' && !config.skip_spadeshybrid)"
+
 # remove_phix and bbnorm reads are alternatives (bbnorm supersedes when
 # on). optional = "any" keeps the full-run planner from pruning the rule
 # when the inactive producer is when-gated false.
@@ -100,7 +101,8 @@ conda = "envs/spades.yaml"
 # Default mode: no metadata rows -> every instance pruned at plan time.
 [[rules]]
 name = "spades_interleaved_sheet"
-when = "config.reads_sheet != '' && {meta.reads_layout} == 'interleaved'"
+when = "config.reads_sheet != '' && {meta.reads_layout} == 'interleaved' && {meta.lane_base} == ''"
+
 input = [
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz",
 ]
@@ -146,7 +148,8 @@ conda = "envs/spades.yaml"
 # MEGAHIT (label process_high + 8 cpu/40GB/16h override, prefix MEGAHIT-{id})
 [[rules]]
 name = "megahit"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_1} == ''"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '') && {meta.lane_base} == ''"
+
 # Alternative read inputs (see spades): optional = "any" is the declared
 # alternative-input pattern.
 optional = "any"
@@ -220,7 +223,8 @@ conda = "envs/megahit.yaml"
 # Default mode: pruned at plan time.
 [[rules]]
 name = "megahit_interleaved_sheet"
-when = "config.reads_sheet != '' && {meta.reads_layout} == 'interleaved'"
+when = "config.reads_sheet != '' && {meta.reads_layout} == 'interleaved' && {meta.lane_base} == ''"
+
 input = [
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz",
 ]
@@ -265,7 +269,8 @@ conda = "envs/megahit.yaml"
 # module single-end branch: -r <reads>.
 [[rules]]
 name = "megahit_single_sheet"
-when = "config.reads_sheet != '' && {meta.reads_layout} == 'single'"
+when = "config.reads_sheet != '' && {meta.reads_layout} == 'single' && {meta.lane_base} == ''"
+
 input = [
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz",
 ]
@@ -315,53 +320,70 @@ conda = "envs/megahit.yaml"
 # joined with its long reads by sample id).
 [[rules]]
 name = "spades_hybrid"
-when = "config.long_reads != '' && !config.skip_spadeshybrid && (config.reads_sheet == '' || {meta.reads_2} != '')"
+when = "config.long_reads != '' && !config.skip_spadeshybrid && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '') && {meta.lane_base} == ''"
+# remove_phix and bbnorm reads are alternatives (bbnorm supersedes when on),
+# exactly like the normal spades rule; optional = "any" keeps the planner from
+# pruning hybrid when bbnorm is off and its globs match nothing.
+optional = "any"
 input = [
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz*",
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz*",
+    "intermediates/QC_shortreads/bbnorm/{sample}_1.nm.fastq.gz*",
+    "intermediates/QC_shortreads/bbnorm/{sample}_2.nm.fastq.gz*",
     "{config.long_reads}",
 ]
 output = [
     "intermediates/assembly/SPAdesHybrid/SPAdesHybrid-{sample}.scaffolds.fa.gz",
     "{config.out_dir}/Assembly/SPAdesHybrid/SPAdesHybrid-{sample}.spades.log",
+    "intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz",
+    "{config.out_dir}/Assembly/SPAdes/SPAdes-{sample}.spades.log",
 ]
 description = "Hybrid assembly with metaSPAdes (short + long reads; upstream METASPADESHYBRID, ext.args '--meta')"
-depends_on = ["phix_align"]
+depends_on = ["phix_align", "phix_align_sheet", "bbnorm"]
 shell = """
+set -euo pipefail
 wd=$(pwd)
-# --nanopore for ONT platforms, --pacbio for PacBio (upstream branch on
-# lr_platform in HYBRID_ASSEMBLY: OXFORD_NANOPORE/…_HQ → --nanopore,
-# PACBIO_CLR/HIFI → --pacbio)
+out_hyb="$wd/intermediates/assembly/SPAdesHybrid/SPAdesHybrid-{sample}.scaffolds.fa.gz"
+log_hyb="$wd/{config.out_dir}/Assembly/SPAdesHybrid/SPAdesHybrid-{sample}.spades.log"
+out_spades="$wd/intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz"
+log_spades="$wd/{config.out_dir}/Assembly/SPAdes/SPAdes-{sample}.spades.log"
+rm -f "$out_hyb" "$log_hyb" "$out_spades" "$log_spades"
+mkdir -p "$wd/intermediates/assembly/SPAdesHybrid" "$wd/{config.out_dir}/Assembly/SPAdesHybrid" \\
+         "$wd/intermediates/assembly/SPAdes" "$wd/{config.out_dir}/Assembly/SPAdes"
+if [ -s "$wd/intermediates/QC_shortreads/bbnorm/{sample}_1.nm.fastq.gz" ]; then
+    r1="$wd/intermediates/QC_shortreads/bbnorm/{sample}_1.nm.fastq.gz"
+    r2="$wd/intermediates/QC_shortreads/bbnorm/{sample}_2.nm.fastq.gz"
+else
+    r1="$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz"
+    r2="$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz"
+fi
+[ -s "$r1" ] || { echo "spades_hybrid: missing/empty R1 reads $r1" 1>&2; exit 1; }
+[ -s "$r2" ] || { echo "spades_hybrid: missing/empty R2 reads $r2" 1>&2; exit 1; }
+lr_input="{config.long_reads}"
+case "$lr_input" in /*) ;; *) lr_input="$wd/$lr_input" ;; esac
+[ -s "$lr_input" ] || { echo "spades_hybrid: missing/empty long-read input $lr_input" 1>&2; exit 1; }
 case "{config.long_reads_platform}" in
     --nano-raw|--nano-hq) LR_MODE="--nanopore" ;;
     *)                    LR_MODE="--pacbio" ;;
 esac
-mkdir -p intermediates/assembly/SPAdesHybrid {config.out_dir}/Assembly/SPAdesHybrid
-rm -rf .tmp/spades_hybrid_{sample} && mkdir -p .tmp/spades_hybrid_{sample} && cd .tmp/spades_hybrid_{sample}
-ln -sf "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz" r1.fastq.gz
-ln -sf "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz" r2.fastq.gz
-ln -sf "$wd/{config.long_reads}" lr.fastq.gz
-spades.py \\
-    --meta \\
-    $LR_MODE \\
-    --threads {threads} \\
-    --memory $(( {effective_memory_mb} / 1024 )) \\
-    -1 r1.fastq.gz \\
-    -2 r2.fastq.gz \\
-    lr.fastq.gz \\
-    -o ./
-[ $? -eq 0 ] || { echo "spades.py hybrid failed for {sample}" 1>&2; exit 1; }
-if [ ! -s scaffolds.fasta ]; then
-    echo "spades produced no scaffolds for {sample}; emitting an empty assembly" 1>&2
-    touch scaffolds.fasta
-fi
-mv spades.log SPAdesHybrid-{sample}.spades.log
-mv scaffolds.fasta SPAdesHybrid-{sample}.scaffolds.fa
-gzip -n SPAdesHybrid-{sample}.scaffolds.fa
-mv SPAdesHybrid-{sample}.scaffolds.fa.gz "$wd/intermediates/assembly/SPAdesHybrid/"
-mv SPAdesHybrid-{sample}.spades.log "$wd/{config.out_dir}/Assembly/SPAdesHybrid/"
-cd "$wd"
-rm -rf .tmp/spades_hybrid_{sample}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-spades-hybrid-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+ln -sf "$r1" r1.fastq.gz
+ln -sf "$r2" r2.fastq.gz
+ln -sf "$lr_input" lr.fastq.gz
+spades.py --meta "$LR_MODE" lr.fastq.gz --threads {threads} --memory $(( {effective_memory_mb} / 1024 )) \\
+    -1 r1.fastq.gz -2 r2.fastq.gz -o ./
+[ -s scaffolds.fasta ] || { echo "spades_hybrid: spades.py produced no non-empty scaffolds for {sample}" 1>&2; exit 1; }
+[ -s spades.log ] || { echo "spades_hybrid: spades.py produced no log for {sample}" 1>&2; exit 1; }
+gzip -n -c scaffolds.fasta > SpAdesHybrid-{sample}.scaffolds.fa.gz
+gzip -t SpAdesHybrid-{sample}.scaffolds.fa.gz
+cp SpAdesHybrid-{sample}.scaffolds.fa.gz "$out_hyb"
+cp SpAdesHybrid-{sample}.scaffolds.fa.gz "$out_spades"
+cp spades.log "$log_hyb"
+cp spades.log "$log_spades"
+[ -s "$out_hyb" ] && [ -s "$out_spades" ] || { echo "spades_hybrid: published assemblies missing for {sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -378,7 +400,8 @@ conda = "envs/spades.yaml"
 # short reads (phix-removed) with the Flye/MetaMDBG assembly.
 [[rules]]
 name = "pypolca"
-when = "config.long_reads != '' && config.run_pypolca"
+when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
+
 input = [
     "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
     "intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz",
@@ -394,62 +417,54 @@ output = [
     "{config.out_dir}/Assembly/METAMDBG-pypolca/{sample}-pypolca.fasta",
 ]
 description = "Short-read polish of long-read assemblies with pypolca (upstream PYPOLCA_RUN, --careful; only when the sample has short reads)"
-depends_on = ["flye_lr", "metamdbg_lr", "phix_align"]
+depends_on = ["flye_lr", "metamdbg_lr", "phix_align", "phix_align_sheet"]
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/assembly/pypolca {config.out_dir}/Assembly/FLYE-pypolca {config.out_dir}/Assembly/METAMDBG-pypolca
-# Flye assembly
-if [ -f "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz" ]; then
-    rm -rf .tmp/pypolca_flye && mkdir -p .tmp/pypolca_flye && cd .tmp/pypolca_flye
-    gzip -cdf "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz" > contigs_uncompressed
-    # upstream read_file_arg: "-1 R1 -2 R2" paired, "-1 R1" single-end
-    if [ -f "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz" ]; then
-        READS_ARG="-1 $wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz -2 $wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz"
-    else
-        READS_ARG="-1 $wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz"
-    fi
-    pypolca run -a contigs_uncompressed \\
-        $READS_ARG \\
-        -t {threads} \\
-        -o out_flye \\
-        --prefix out_flye \\
-        --careful
-    [ $? -eq 0 ] || { echo "pypolca flye failed for {sample}" 1>&2; exit 1; }
-    # corrected FASTA contract: touch the declared output if pypolca kept
-    # the input unchanged (zero improvements) — the declared output must
-    # exist for the resume/edge contract.
-    if [ -f out_flye/out_flye_corrected.fasta ]; then
-        cp out_flye/out_flye_corrected.fasta "$wd/intermediates/assembly/pypolca/pypolca-{sample}-flye.fasta"
-        cp out_flye/out_flye_corrected.fasta "$wd/{config.out_dir}/Assembly/FLYE-pypolca/{sample}-pypolca.fasta"
-    else
-        touch "$wd/intermediates/assembly/pypolca/pypolca-{sample}-flye.fasta"
-    fi
-    cd "$wd" && rm -rf .tmp/pypolca_flye
+flye_in="$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz"
+meta_in="$wd/intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz"
+[ -s "$flye_in" ] || { echo "pypolca: missing/empty Flye assembly $flye_in" 1>&2; exit 1; }
+[ -s "$meta_in" ] || { echo "pypolca: missing/empty MetaMDBG assembly $meta_in" 1>&2; exit 1; }
+r1="$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz"
+r2="$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz"
+[ -s "$r1" ] || { echo "pypolca: missing/empty short reads $r1 for {sample}" 1>&2; exit 1; }
+reads_paired=0
+if [ -s "$r2" ] && [ "$(gzip -cdf "$r2" | wc -c | tr -d ' ')" -gt 0 ]; then
+    reads_paired=1
 fi
-# MetaMDBG assembly
-if [ -f "$wd/intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz" ]; then
-    rm -rf .tmp/pypolca_metamdbg && mkdir -p .tmp/pypolca_metamdbg && cd .tmp/pypolca_metamdbg
-    gzip -cdf "$wd/intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz" > contigs_uncompressed
-    if [ -f "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz" ]; then
-        READS_ARG="-1 $wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz -2 $wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz"
-    else
-        READS_ARG="-1 $wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz"
-    fi
-    pypolca run -a contigs_uncompressed \\
-        $READS_ARG \\
-        -t {threads} \\
-        -o out_metamdbg \\
-        --prefix out_metamdbg \\
-        --careful
-    [ $? -eq 0 ] || { echo "pypolca metamdbg failed for {sample}" 1>&2; exit 1; }
-    if [ -f out_metamdbg/out_metamdbg_corrected.fasta ]; then
-        cp out_metamdbg/out_metamdbg_corrected.fasta "$wd/intermediates/assembly/pypolca/pypolca-{sample}-metamdbg.fasta"
-        cp out_metamdbg/out_metamdbg_corrected.fasta "$wd/{config.out_dir}/Assembly/METAMDBG-pypolca/{sample}-pypolca.fasta"
-    else
-        touch "$wd/intermediates/assembly/pypolca/pypolca-{sample}-metamdbg.fasta"
-    fi
-    cd "$wd" && rm -rf .tmp/pypolca_metamdbg
+out_flye_i="$wd/intermediates/assembly/pypolca/pypolca-{sample}-flye.fasta"
+out_meta_i="$wd/intermediates/assembly/pypolca/pypolca-{sample}-metamdbg.fasta"
+out_flye_p="$wd/{config.out_dir}/Assembly/FLYE-pypolca/{sample}-pypolca.fasta"
+out_meta_p="$wd/{config.out_dir}/Assembly/METAMDBG-pypolca/{sample}-pypolca.fasta"
+rm -f "$out_flye_i" "$out_meta_i" "$out_flye_p" "$out_meta_p"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-pypolca-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p stage
+if [ "$reads_paired" -eq 1 ]; then
+    READS_ARG=(-1 "$r1" -2 "$r2")
+else
+    READS_ARG=(-1 "$r1")
 fi
+gzip -cdf "$flye_in" > flye_contigs.fasta
+[ -s flye_contigs.fasta ] || { echo "pypolca: empty Flye assembly for {sample}" 1>&2; exit 1; }
+pypolca run -a flye_contigs.fasta "${READS_ARG[@]}" -t {threads} -o out_flye --prefix out_flye --careful
+[ -s out_flye/out_flye_corrected.fasta ] || { echo "pypolca: no non-empty corrected Flye assembly for {sample}" 1>&2; exit 1; }
+cp out_flye/out_flye_corrected.fasta "stage/pypolca-{sample}-flye.fasta"
+gzip -cdf "$meta_in" > metamdbg_contigs.fasta
+[ -s metamdbg_contigs.fasta ] || { echo "pypolca: empty MetaMDBG assembly for {sample}" 1>&2; exit 1; }
+pypolca run -a metamdbg_contigs.fasta "${READS_ARG[@]}" -t {threads} -o out_metamdbg --prefix out_metamdbg --careful
+[ -s out_metamdbg/out_metamdbg_corrected.fasta ] || { echo "pypolca: no non-empty corrected MetaMDBG assembly for {sample}" 1>&2; exit 1; }
+cp out_metamdbg/out_metamdbg_corrected.fasta "stage/pypolca-{sample}-metamdbg.fasta"
+mkdir -p "$wd/intermediates/assembly/pypolca" "$wd/{config.out_dir}/Assembly/FLYE-pypolca" "$wd/{config.out_dir}/Assembly/METAMDBG-pypolca"
+mv "stage/pypolca-{sample}-flye.fasta" "$out_flye_i"
+mv "stage/pypolca-{sample}-metamdbg.fasta" "$out_meta_i"
+cp "$out_flye_i" "$out_flye_p"
+cp "$out_meta_i" "$out_meta_p"
+[ -s "$out_flye_i" ] && [ -s "$out_meta_i" ] && [ -s "$out_flye_p" ] && [ -s "$out_meta_p" ] || {
+    echo "pypolca: published outputs missing for {sample}" 1>&2; exit 1;
+}
 """
 
 [rules.resources]
@@ -463,12 +478,18 @@ conda = "envs/pypolca.yaml"
 # GUNZIP (label process_single; output name = input minus .gz minus last ext)
 [[rules]]
 name = "gunzip_spades"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_1} == ''"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz"]
 output = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa"]
 description = "Decompress the SPAdes assembly (upstream GUNZIP on SPAdes output)"
 shell = """
-gzip -cd {input[0]} > {output[0]}
+set -euo pipefail
+wd=$(pwd)
+rm -f "$wd/{output[0]}"
+mkdir -p "$(dirname "$wd/{output[0]}")"
+gzip -cdf "$wd/{input[0]}" > "$wd/{output[0]}"
+[ -f "$wd/{output[0]}" ] || { echo "gunzip: missing output {output[0]}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -481,11 +502,17 @@ conda = "envs/gunzip.yaml"
 
 [[rules]]
 name = "gunzip_megahit"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz"]
 output = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa"]
 description = "Decompress the MEGAHIT assembly (upstream GUNZIP on MEGAHIT output)"
 shell = """
-gzip -cd {input[0]} > {output[0]}
+set -euo pipefail
+wd=$(pwd)
+rm -f "$wd/{output[0]}"
+mkdir -p "$(dirname "$wd/{output[0]}")"
+gzip -cdf "$wd/{input[0]}" > "$wd/{output[0]}"
+[ -f "$wd/{output[0]}" ] || { echo "gunzip: missing output {output[0]}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -503,7 +530,8 @@ conda = "envs/gunzip.yaml"
 # pattern), with report_rawassemblies.tsv additionally kept in intermediates.
 [[rules]]
 name = "quast_spades"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_1} == ''"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa"]
 output = [
     "intermediates/assembly/quast/SPAdes-{sample}.report_rawassemblies.tsv",
@@ -515,30 +543,39 @@ output = [
 ]
 description = "QUAST QC of the SPAdes assembly (upstream QUAST)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/assembly/quast {config.out_dir}/Assembly/SPAdes/QC/{sample}
-mkdir -p .tmp/quast_spades_{sample} && cd .tmp/quast_spades_{sample}
+[ -s "$wd/{input[0]}" ] || { echo "quast: missing/empty assembly {input[0]}" 1>&2; exit 1; }
+outdir="$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}"
+rm -rf "$outdir"
+rm -f "$wd/intermediates/assembly/quast/SPAdes-{sample}.report_rawassemblies.tsv"
+mkdir -p "$wd/intermediates/assembly/quast"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-spades-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
-metaquast.py \\
-    --threads {threads} \\
-    --rna-finding \\
-    --max-ref-number 0 \\
-    -l "SPAdes-{sample}" \\
-    assembly.fa \\
+metaquast.py \
+    --threads {threads} \
+    --rna-finding \
+    --max-ref-number 0 \
+    -l "SPAdes-{sample}" \
+    assembly.fa \
     -o QUAST
-[ -f QUAST/report.tsv ] || { echo "metaquast produced no report for SPAdes-{sample}" 1>&2; exit 1; }
-cp QUAST/report.tsv QUAST/report_rawassemblies.tsv
-# keep a copy in intermediates (the MultiQC feed); the QUAST copy rides
-# the flatten mv below into the declared results path (live: the old mv
-# here stripped it from QUAST/* and the declared output never appeared)
-cp QUAST/report_rawassemblies.tsv "$wd/intermediates/assembly/quast/SPAdes-{sample}.report_rawassemblies.tsv"
-# no-reference runs never write contigs_reports (--max-ref-number 0) —
-# emit the empty dir so the declared-output contract holds
+for f in QUAST/report.tsv QUAST/report.html QUAST/transposed_report.tsv; do
+    [ -s "$f" ] || { echo "quast: missing/empty $f for SPAdes-{sample}" 1>&2; exit 1; }
+done
+[ -d QUAST/basic_stats ] || { echo "quast: missing basic_stats for SPAdes-{sample}" 1>&2; exit 1; }
 mkdir -p QUAST/contigs_reports
-# upstream publishDir flattens QUAST/* into QC/{sample}/
-mv QUAST/* "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}/"
-cd "$wd"
-rm -rf .tmp/quast_spades_{sample}
+cp QUAST/report.tsv QUAST/report_rawassemblies.tsv
+[ -s QUAST/report_rawassemblies.tsv ] || { echo "quast: missing report_rawassemblies for SPAdes-{sample}" 1>&2; exit 1; }
+cp QUAST/report_rawassemblies.tsv "$wd/intermediates/assembly/quast/SPAdes-{sample}.report_rawassemblies.tsv"
+mkdir -p "$outdir"
+cp -a QUAST/. "$outdir/"
+for f in "$outdir/report_rawassemblies.tsv" "$outdir/report.html" "$outdir/transposed_report.tsv"; do
+    [ -s "$f" ] || { echo "quast: published output missing $f for SPAdes-{sample}" 1>&2; exit 1; }
+done
+[ -d "$outdir/basic_stats" ] && [ -d "$outdir/contigs_reports" ] || { echo "quast: published directories missing for SPAdes-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -551,6 +588,7 @@ conda = "envs/quast.yaml"
 
 [[rules]]
 name = "quast_megahit"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa"]
 output = [
     "intermediates/assembly/quast/MEGAHIT-{sample}.report_rawassemblies.tsv",
@@ -562,30 +600,39 @@ output = [
 ]
 description = "QUAST QC of the MEGAHIT assembly (upstream QUAST)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/assembly/quast {config.out_dir}/Assembly/MEGAHIT/QC/{sample}
-mkdir -p .tmp/quast_megahit_{sample} && cd .tmp/quast_megahit_{sample}
+[ -s "$wd/{input[0]}" ] || { echo "quast: missing/empty assembly {input[0]}" 1>&2; exit 1; }
+outdir="$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}"
+rm -rf "$outdir"
+rm -f "$wd/intermediates/assembly/quast/MEGAHIT-{sample}.report_rawassemblies.tsv"
+mkdir -p "$wd/intermediates/assembly/quast"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-megahit-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
-metaquast.py \\
-    --threads {threads} \\
-    --rna-finding \\
-    --max-ref-number 0 \\
-    -l "MEGAHIT-{sample}" \\
-    assembly.fa \\
+metaquast.py \
+    --threads {threads} \
+    --rna-finding \
+    --max-ref-number 0 \
+    -l "MEGAHIT-{sample}" \
+    assembly.fa \
     -o QUAST
-[ -f QUAST/report.tsv ] || { echo "metaquast produced no report for MEGAHIT-{sample}" 1>&2; exit 1; }
-cp QUAST/report.tsv QUAST/report_rawassemblies.tsv
-# keep a copy in intermediates (the MultiQC feed); the QUAST copy rides
-# the flatten mv below into the declared results path (live: the old mv
-# here stripped it from QUAST/* and the declared output never appeared)
-cp QUAST/report_rawassemblies.tsv "$wd/intermediates/assembly/quast/MEGAHIT-{sample}.report_rawassemblies.tsv"
-# no-reference runs never write contigs_reports (--max-ref-number 0) —
-# emit the empty dir so the declared-output contract holds
+for f in QUAST/report.tsv QUAST/report.html QUAST/transposed_report.tsv; do
+    [ -s "$f" ] || { echo "quast: missing/empty $f for MEGAHIT-{sample}" 1>&2; exit 1; }
+done
+[ -d QUAST/basic_stats ] || { echo "quast: missing basic_stats for MEGAHIT-{sample}" 1>&2; exit 1; }
 mkdir -p QUAST/contigs_reports
-# upstream publishDir flattens QUAST/* into QC/{sample}/
-mv QUAST/* "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}/"
-cd "$wd"
-rm -rf .tmp/quast_megahit_{sample}
+cp QUAST/report.tsv QUAST/report_rawassemblies.tsv
+[ -s QUAST/report_rawassemblies.tsv ] || { echo "quast: missing report_rawassemblies for MEGAHIT-{sample}" 1>&2; exit 1; }
+cp QUAST/report_rawassemblies.tsv "$wd/intermediates/assembly/quast/MEGAHIT-{sample}.report_rawassemblies.tsv"
+mkdir -p "$outdir"
+cp -a QUAST/. "$outdir/"
+for f in "$outdir/report_rawassemblies.tsv" "$outdir/report.html" "$outdir/transposed_report.tsv"; do
+    [ -s "$f" ] || { echo "quast: published output missing $f for MEGAHIT-{sample}" 1>&2; exit 1; }
+done
+[ -d "$outdir/basic_stats" ] && [ -d "$outdir/contigs_reports" ] || { echo "quast: published directories missing for MEGAHIT-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -599,7 +646,8 @@ conda = "envs/quast.yaml"
 # PRODIGAL (label process_single + 4GB override, prefix {assembler}-{id}_prodigal)
 [[rules]]
 name = "prodigal_spades"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_1} == ''"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa"]
 output = [
     "{config.out_dir}/Annotation/Prodigal/SPAdes/{sample}/SPAdes-{sample}_prodigal.fna.gz",
@@ -616,7 +664,8 @@ rm -f "$wd/{config.out_dir}/Annotation/Prodigal/SPAdes/{sample}/SPAdes-{sample}_
       "$wd/{config.out_dir}/Annotation/Prodigal/SPAdes/{sample}/SPAdes-{sample}_prodigal.faa.gz" \\
       "$wd/{config.out_dir}/Annotation/Prodigal/SPAdes/{sample}/SPAdes-{sample}_prodigal_all.txt.gz"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prodigal-spades-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix=SPAdes-{sample}_prodigal
 pigz -cdf "$wd/{input[0]}" | prodigal \\
@@ -647,6 +696,7 @@ conda = "envs/prodigal.yaml"
 
 [[rules]]
 name = "prodigal_megahit"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa"]
 output = [
     "{config.out_dir}/Annotation/Prodigal/MEGAHIT/{sample}/MEGAHIT-{sample}_prodigal.fna.gz",
@@ -663,7 +713,8 @@ rm -f "$wd/{config.out_dir}/Annotation/Prodigal/MEGAHIT/{sample}/MEGAHIT-{sample
       "$wd/{config.out_dir}/Annotation/Prodigal/MEGAHIT/{sample}/MEGAHIT-{sample}_prodigal.faa.gz" \\
       "$wd/{config.out_dir}/Annotation/Prodigal/MEGAHIT/{sample}/MEGAHIT-{sample}_prodigal_all.txt.gz"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prodigal-megahit-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix=MEGAHIT-{sample}_prodigal
 pigz -cdf "$wd/{input[0]}" | prodigal \\

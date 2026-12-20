@@ -14,28 +14,37 @@ description = "nf-core/mag 5.5.0 ancient_dna fragment (upstream params.ancient_d
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "pydamage_analyze_spades"
-when = "config.ancient_dna"
-input = [
-    "intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam",
-    "intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam.bai",
-]
+when = "(config.ancient_dna) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
+input = []
 output = [
     "intermediates/ancient_dna/SPAdes/SPAdes-{sample}_pydamage_results.csv",
 ]
-depends_on = ["bowtie2_align_spades"]
+depends_on = ["bowtie2_align_spades", "bowtie2_align_spades_sheet"]
 description = "pydamage analyze on the SPAdes own-alignment BAM (upstream PYDAMAGE_ANALYZE via ANCIENT_DNA_ASSEMBLY_VALIDATION)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/ancient_dna/SPAdes
-mkdir -p .tmp/pydamage_analyze_spades_{sample} && cd .tmp/pydamage_analyze_spades_{sample}
-export NUMBA_CACHE_DIR=./tmp
-export MPLCONFIGDIR=./tmp
-ln -sf "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam" .
-ln -sf "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam.bai" .
+out="$wd/intermediates/ancient_dna/SPAdes/SPAdes-{sample}_pydamage_results.csv"
+bam="$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam"
+bai="${bam}.bai"
+[ -s "$bam" ] || { echo "pydamage: missing/empty own-alignment BAM $bam for SPAdes-{sample}" 1>&2; exit 1; }
+[ -s "$bai" ] || { echo "pydamage: missing/empty BAM index $bai for SPAdes-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-pydamage-analyze-spades-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p tmp
+export NUMBA_CACHE_DIR="$scratch/tmp"
+export MPLCONFIGDIR="$scratch/tmp"
+ln -sf "$bam" SPAdes-{sample}-{sample}.bam
+ln -sf "$bai" SPAdes-{sample}-{sample}.bam.bai
 pydamage analyze -p {threads} SPAdes-{sample}-{sample}.bam
-mv pydamage_results/pydamage_results.csv "$wd/intermediates/ancient_dna/SPAdes/SPAdes-{sample}_pydamage_results.csv"
-cd "$wd"
-rm -rf .tmp/pydamage_analyze_spades_{sample}
+[ -s pydamage_results/pydamage_results.csv ] || { echo "pydamage: analyze produced no results CSV for SPAdes-{sample}" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/ancient_dna/SPAdes"
+mv pydamage_results/pydamage_results.csv "$out"
+[ -s "$out" ] || { echo "pydamage: published results CSV missing for SPAdes-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -48,28 +57,37 @@ conda = "envs/pydamage.yaml"
 
 [[rules]]
 name = "pydamage_analyze_megahit"
-when = "config.ancient_dna"
-input = [
-    "intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam",
-    "intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam.bai",
-]
+when = "(config.ancient_dna) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
+input = []
 output = [
     "intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_pydamage_results.csv",
 ]
-depends_on = ["bowtie2_align_megahit"]
+depends_on = ["bowtie2_align_megahit", "bowtie2_align_megahit_sheet"]
 description = "pydamage analyze on the MEGAHIT own-alignment BAM (upstream PYDAMAGE_ANALYZE via ANCIENT_DNA_ASSEMBLY_VALIDATION)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/ancient_dna/MEGAHIT
-mkdir -p .tmp/pydamage_analyze_megahit_{sample} && cd .tmp/pydamage_analyze_megahit_{sample}
-export NUMBA_CACHE_DIR=./tmp
-export MPLCONFIGDIR=./tmp
-ln -sf "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam" .
-ln -sf "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam.bai" .
+out="$wd/intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_pydamage_results.csv"
+bam="$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam"
+bai="${bam}.bai"
+[ -s "$bam" ] || { echo "pydamage: missing/empty own-alignment BAM $bam for MEGAHIT-{sample}" 1>&2; exit 1; }
+[ -s "$bai" ] || { echo "pydamage: missing/empty BAM index $bai for MEGAHIT-{sample}" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-pydamage-analyze-spades-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p tmp
+export NUMBA_CACHE_DIR="$scratch/tmp"
+export MPLCONFIGDIR="$scratch/tmp"
+ln -sf "$bam" MEGAHIT-{sample}-{sample}.bam
+ln -sf "$bai" MEGAHIT-{sample}-{sample}.bam.bai
 pydamage analyze -p {threads} MEGAHIT-{sample}-{sample}.bam
-mv pydamage_results/pydamage_results.csv "$wd/intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_pydamage_results.csv"
-cd "$wd"
-rm -rf .tmp/pydamage_analyze_megahit_{sample}
+[ -s pydamage_results/pydamage_results.csv ] || { echo "pydamage: analyze produced no results CSV for MEGAHIT-{sample}" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/ancient_dna/MEGAHIT"
+mv pydamage_results/pydamage_results.csv "$out"
+[ -s "$out" ] || { echo "pydamage: published results CSV missing for MEGAHIT-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -82,7 +100,8 @@ conda = "envs/pydamage.yaml"
 
 [[rules]]
 name = "pydamage_filter_spades"
-when = "config.ancient_dna"
+when = "(config.ancient_dna) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/ancient_dna/SPAdes/SPAdes-{sample}_pydamage_results.csv"]
 output = [
     "intermediates/ancient_dna/SPAdes/SPAdes-{sample}_pydamage_filtered_results.csv",
@@ -90,15 +109,25 @@ output = [
 depends_on = ["pydamage_analyze_spades"]
 description = "pydamage filter on the SPAdes analyze results (upstream PYDAMAGE_FILTER)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/pydamage_filter_spades_{sample} && cd .tmp/pydamage_filter_spades_{sample}
-export NUMBA_CACHE_DIR=./tmp
-export MPLCONFIGDIR=./tmp
-cp "$wd/intermediates/ancient_dna/SPAdes/SPAdes-{sample}_pydamage_results.csv" .
-pydamage filter SPAdes-{sample}_pydamage_results.csv
-mv pydamage_results/pydamage_filtered_results.csv "$wd/intermediates/ancient_dna/SPAdes/SPAdes-{sample}_pydamage_filtered_results.csv"
-cd "$wd"
-rm -rf .tmp/pydamage_filter_spades_{sample}
+in="$wd/intermediates/ancient_dna/SPAdes/SPAdes-{sample}_pydamage_results.csv"
+out="$wd/intermediates/ancient_dna/SPAdes/SPAdes-{sample}_pydamage_filtered_results.csv"
+[ -s "$in" ] || { echo "pydamage: missing/empty analyze CSV $in" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-pydamage-filter-spades-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p tmp
+export NUMBA_CACHE_DIR="$scratch/tmp"
+export MPLCONFIGDIR="$scratch/tmp"
+cp "$in" "SPAdes-{sample}_pydamage_results.csv"
+pydamage filter "SPAdes-{sample}_pydamage_results.csv"
+[ -s pydamage_results/pydamage_filtered_results.csv ] || { echo "pydamage: filter produced no results CSV for SPAdes-{sample}" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/ancient_dna/SPAdes"
+mv pydamage_results/pydamage_filtered_results.csv "$out"
+[ -s "$out" ] || { echo "pydamage: published filtered CSV missing for SPAdes-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -111,7 +140,8 @@ conda = "envs/pydamage.yaml"
 
 [[rules]]
 name = "pydamage_filter_megahit"
-when = "config.ancient_dna"
+when = "(config.ancient_dna) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_pydamage_results.csv"]
 output = [
     "intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_pydamage_filtered_results.csv",
@@ -119,15 +149,25 @@ output = [
 depends_on = ["pydamage_analyze_megahit"]
 description = "pydamage filter on the MEGAHIT analyze results (upstream PYDAMAGE_FILTER)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/pydamage_filter_megahit_{sample} && cd .tmp/pydamage_filter_megahit_{sample}
-export NUMBA_CACHE_DIR=./tmp
-export MPLCONFIGDIR=./tmp
-cp "$wd/intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_pydamage_results.csv" .
-pydamage filter MEGAHIT-{sample}_pydamage_results.csv
-mv pydamage_results/pydamage_filtered_results.csv "$wd/intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_pydamage_filtered_results.csv"
-cd "$wd"
-rm -rf .tmp/pydamage_filter_megahit_{sample}
+in="$wd/intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_pydamage_results.csv"
+out="$wd/intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_pydamage_filtered_results.csv"
+[ -s "$in" ] || { echo "pydamage: missing/empty analyze CSV $in" 1>&2; exit 1; }
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-pydamage-filter-spades-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p tmp
+export NUMBA_CACHE_DIR="$scratch/tmp"
+export MPLCONFIGDIR="$scratch/tmp"
+cp "$in" "MEGAHIT-{sample}_pydamage_results.csv"
+pydamage filter "MEGAHIT-{sample}_pydamage_results.csv"
+[ -s pydamage_results/pydamage_filtered_results.csv ] || { echo "pydamage: filter produced no results CSV for MEGAHIT-{sample}" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/ancient_dna/MEGAHIT"
+mv pydamage_results/pydamage_filtered_results.csv "$out"
+[ -s "$out" ] || { echo "pydamage: published filtered CSV missing for MEGAHIT-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -140,37 +180,52 @@ conda = "envs/pydamage.yaml"
 
 [[rules]]
 name = "ancient_consensus_spades"
-when = "config.ancient_dna"
+when = "(config.ancient_dna) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa",
-    "intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam",
-    "intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam.bai",
     "intermediates/ancient_dna/SPAdes/SPAdes-{sample}_pydamage_filtered_results.csv",
 ]
 output = [
     "intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.corrected.fa",
     "intermediates/ancient_dna/SPAdes/SPAdes-{sample}_recalibrated.vcf.gz",
 ]
-depends_on = ["pydamage_filter_spades", "bowtie2_align_spades", "gunzip_spades"]
+depends_on = ["pydamage_filter_spades", "bowtie2_align_spades", "bowtie2_align_spades_sheet", "gunzip_spades"]
 description = "freebayes recall + bcftools consensus over the damage-filtered positions (upstream FREEBAYES/BCFTOOLS_INDEX/BCFTOOLS_VIEW/BCFTOOLS_CONSENSUS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/ancient_consensus_spades_{sample} && cd .tmp/ancient_consensus_spades_{sample}
-ln -sf "$wd/intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa" ref.fa
+assembly="$wd/intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa"
+bam="$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam"
+bai="${bam}.bai"
+filtered="$wd/intermediates/ancient_dna/SPAdes/SPAdes-{sample}_pydamage_filtered_results.csv"
+out_corr="$wd/intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.corrected.fa"
+out_vcf="$wd/intermediates/ancient_dna/SPAdes/SPAdes-{sample}_recalibrated.vcf.gz"
+[ -s "$assembly" ] || { echo "ancient_consensus: missing/empty assembly $assembly" 1>&2; exit 1; }
+[ -s "$bam" ] || { echo "ancient_consensus: missing/empty BAM $bam" 1>&2; exit 1; }
+[ -s "$bai" ] || { echo "ancient_consensus: missing/empty BAI $bai" 1>&2; exit 1; }
+[ -s "$filtered" ] || { echo "ancient_consensus: missing/empty filtered pyDamage CSV $filtered" 1>&2; exit 1; }
+rm -f "$out_corr" "$out_vcf"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-ancient-consensus-spades-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+ln -sf "$assembly" ref.fa
 samtools faidx ref.fa
-ln -sf "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam" .
-ln -sf "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam.bai" .
-# freebayes recall (upstream aDNA branch passes no ext.args)
+[ -s ref.fa.fai ] || { echo "ancient_consensus: samtools faidx produced no index for SPAdes-{sample}" 1>&2; exit 1; }
+ln -sf "$bam" SPAdes-{sample}-{sample}.bam
+ln -sf "$bai" SPAdes-{sample}-{sample}.bam.bai
 freebayes -f ref.fa SPAdes-{sample}-{sample}.bam > recal.vcf
-bgzip -c recal.vcf > "$wd/intermediates/ancient_dna/SPAdes/SPAdes-{sample}_recalibrated.vcf.gz"
-tabix -p vcf "$wd/intermediates/ancient_dna/SPAdes/SPAdes-{sample}_recalibrated.vcf.gz"
-# bcftools consensus applies the recalibrated variants to the assembly
-# (upstream BCFTOOLS_VIEW default args pass the whole VCF; the pydamage
-# filter output feeds the per-bin summary, not the consensus call)
-bcftools consensus "$wd/intermediates/ancient_dna/SPAdes/SPAdes-{sample}_recalibrated.vcf.gz" < ref.fa > consensus.fa
-mv consensus.fa "$wd/intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.corrected.fa"
-cd "$wd"
-rm -rf .tmp/ancient_consensus_spades_{sample}
+[ -s recal.vcf ] || { echo "ancient_consensus: freebayes produced no VCF for SPAdes-{sample}" 1>&2; exit 1; }
+bgzip -c recal.vcf > recal.vcf.gz
+[ -s recal.vcf.gz ] || { echo "ancient_consensus: bgzip produced no VCF for SPAdes-{sample}" 1>&2; exit 1; }
+tabix -p vcf recal.vcf.gz
+bcftools consensus recal.vcf.gz < ref.fa > consensus.fa
+[ -s consensus.fa ] || { echo "ancient_consensus: bcftools consensus produced no FASTA for SPAdes-{sample}" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/assembly/SPAdes" "$wd/intermediates/ancient_dna/SPAdes"
+mv consensus.fa "$out_corr"
+mv recal.vcf.gz "$out_vcf"
+[ -s "$out_corr" ] && [ -s "$out_vcf" ] || { echo "ancient_consensus: published outputs missing for SPAdes-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -183,33 +238,52 @@ conda = "envs/freebayes.yaml"
 
 [[rules]]
 name = "ancient_consensus_megahit"
-when = "config.ancient_dna"
+when = "(config.ancient_dna) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa",
-    "intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam",
-    "intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam.bai",
     "intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_pydamage_filtered_results.csv",
 ]
 output = [
     "intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.corrected.fa",
     "intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_recalibrated.vcf.gz",
 ]
-depends_on = ["pydamage_filter_megahit", "bowtie2_align_megahit", "gunzip_megahit"]
+depends_on = ["pydamage_filter_megahit", "bowtie2_align_megahit", "bowtie2_align_megahit_sheet", "gunzip_megahit"]
 description = "freebayes recall + bcftools consensus over the damage-filtered positions (upstream FREEBAYES/BCFTOOLS chain, MEGAHIT assembly)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/ancient_consensus_megahit_{sample} && cd .tmp/ancient_consensus_megahit_{sample}
-ln -sf "$wd/intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa" ref.fa
+assembly="$wd/intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa"
+bam="$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam"
+bai="${bam}.bai"
+filtered="$wd/intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_pydamage_filtered_results.csv"
+out_corr="$wd/intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.corrected.fa"
+out_vcf="$wd/intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_recalibrated.vcf.gz"
+[ -s "$assembly" ] || { echo "ancient_consensus: missing/empty assembly $assembly" 1>&2; exit 1; }
+[ -s "$bam" ] || { echo "ancient_consensus: missing/empty BAM $bam" 1>&2; exit 1; }
+[ -s "$bai" ] || { echo "ancient_consensus: missing/empty BAI $bai" 1>&2; exit 1; }
+[ -s "$filtered" ] || { echo "ancient_consensus: missing/empty filtered pyDamage CSV $filtered" 1>&2; exit 1; }
+rm -f "$out_corr" "$out_vcf"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-ancient-consensus-spades-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+ln -sf "$assembly" ref.fa
 samtools faidx ref.fa
-ln -sf "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam" .
-ln -sf "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam.bai" .
+[ -s ref.fa.fai ] || { echo "ancient_consensus: samtools faidx produced no index for MEGAHIT-{sample}" 1>&2; exit 1; }
+ln -sf "$bam" MEGAHIT-{sample}-{sample}.bam
+ln -sf "$bai" MEGAHIT-{sample}-{sample}.bam.bai
 freebayes -f ref.fa MEGAHIT-{sample}-{sample}.bam > recal.vcf
-bgzip -c recal.vcf > "$wd/intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_recalibrated.vcf.gz"
-tabix -p vcf "$wd/intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_recalibrated.vcf.gz"
-bcftools consensus "$wd/intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_recalibrated.vcf.gz" < ref.fa > consensus.fa
-mv consensus.fa "$wd/intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.corrected.fa"
-cd "$wd"
-rm -rf .tmp/ancient_consensus_megahit_{sample}
+[ -s recal.vcf ] || { echo "ancient_consensus: freebayes produced no VCF for MEGAHIT-{sample}" 1>&2; exit 1; }
+bgzip -c recal.vcf > recal.vcf.gz
+[ -s recal.vcf.gz ] || { echo "ancient_consensus: bgzip produced no VCF for MEGAHIT-{sample}" 1>&2; exit 1; }
+tabix -p vcf recal.vcf.gz
+bcftools consensus recal.vcf.gz < ref.fa > consensus.fa
+[ -s consensus.fa ] || { echo "ancient_consensus: bcftools consensus produced no FASTA for MEGAHIT-{sample}" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/assembly/MEGAHIT" "$wd/intermediates/ancient_dna/MEGAHIT"
+mv consensus.fa "$out_corr"
+mv recal.vcf.gz "$out_vcf"
+[ -s "$out_corr" ] && [ -s "$out_vcf" ] || { echo "ancient_consensus: published outputs missing for MEGAHIT-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -223,32 +297,90 @@ conda = "envs/freebayes.yaml"
 [[rules]]
 name = "pydamage_bins_summary"
 when = "config.ancient_dna"
-input = [
-    "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
-]
+singleton = true
+input = ["scripts/summarise_pydamagebins.py"]
 output = [
     "{config.out_dir}/GenomeBinning/QC/pydamage_bins_summary.tsv",
 ]
-depends_on = ["pydamage_analyze_spades", "pydamage_analyze_megahit", "metabat2_spades"]
-description = "Per-bin median pydamage statistics (upstream BINNING_PYDAMAGE via summarise_pydamagebins.py)"
+depends_on = [
+    "pydamage_analyze_spades",
+    "pydamage_analyze_megahit",
+    "metabat2_spades",
+    "metabat2_megahit",
+    "maxbin2_spades",
+    "maxbin2_megahit",
+    "concoct_extract_spades",
+    "concoct_extract_megahit",
+    "comebin_spades",
+    "comebin_megahit",
+    "metabinner_bins_spades",
+    "metabinner_bins_megahit",
+    "semibin_spades",
+    "semibin_megahit",
+]
+description = "Per-bin median pydamage statistics over all published bins (upstream BINNING_PYDAMAGE)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/QC
-# contig2bin: rebuild in-rule from the published bins (the same
-# Fasta_to_Contig2Bin contract DAS Tool uses, scoped to MetaBAT2 SPAdes
-# bins — the bin set bin_summary rows are keyed on)
-MAP=$(mktemp)
-for f in "$wd"/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}*.fa.gz; do
-    [ -e "$f" ] || continue
-    bin=$(basename "$f" .fa.gz)
-    gunzip -c "$f" | awk -v b="$bin" '/^>/{print b "\\t" substr($1,2)}' >> "$MAP"
+out="$wd/{config.out_dir}/GenomeBinning/QC/pydamage_bins_summary.tsv"
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-pydamage-summary-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+map="$scratch/contig_to_bin_map.tsv"
+printf 'assembly_id	contig_id	binner	bin_id
+' > "$map"
+report_list=""
+for report in "$wd"/intermediates/ancient_dna/SPAdes/*_pydamage_results.csv \
+              "$wd"/intermediates/ancient_dna/MEGAHIT/*_pydamage_results.csv; do
+    [ -e "$report" ] || continue
+    [ -s "$report" ] || { echo "pydamage_bins_summary: empty report $report" 1>&2; exit 1; }
+    report_list="$report_list $report"
+    base=$(basename "$report" _pydamage_results.csv)
+    case "$base" in
+        SPAdes-*)  samp=${base#SPAdes-} ;;
+        MEGAHIT-*) samp=${base#MEGAHIT-} ;;
+        *) echo "pydamage_bins_summary: unrecognized assembly id $base" 1>&2; exit 1 ;;
+    esac
+    assembler=${base%%-*}
+    # Upstream postbinning_input='raw_bins_only': only the six raw binner
+    # outputs contribute; DASTool refined bins are intentionally excluded so
+    # the bin IDs match bin_depths_summary.tsv for combine_tables.py.
+    for binner in MetaBAT2 MaxBin2 CONCOCT COMEBin MetaBinner SemiBin2; do
+        binner_dir="$wd/{config.out_dir}/GenomeBinning/$binner"
+        [ -d "$binner_dir" ] || continue
+        # Match bin_depths_summary exactly: all bins under bins/, and only
+        # numeric unbinned chunks ([._]*[0-9].fa.gz) under unbinned/. Raw
+        # archives such as *.unbinned.fa.gz / *_unbinned.fa.gz are not
+        # depth inputs and must not enter the pyDamage map.
+        for f in "$binner_dir/bins/${assembler}-"*"-${samp}"[._]*.fa.gz; do
+            [ -e "$f" ] || continue
+            bin_id=$(basename "$f" .gz)
+            gzip -cdf "$f" | awk -v a="$base" -v b="$binner" -v id="$bin_id" \
+                '/^>/{c=substr($1,2); print a "	" c "	" b "	" id}' >> "$map"
+        done
+        for f in "$binner_dir/unbinned/${assembler}-"*"-${samp}"[._]*[0-9].fa.gz; do
+            [ -e "$f" ] || continue
+            bin_id=$(basename "$f" .gz)
+            gzip -cdf "$f" | awk -v a="$base" -v b="$binner" -v id="$bin_id" \
+                '/^>/{c=substr($1,2); print a "	" c "	" b "	" id}' >> "$map"
+        done
+    done
 done
-python3 "$wd/scripts/summarise_pydamagebins.py" \
-    --contig-to-bin-map "$MAP" \
-    --output "$wd/{config.out_dir}/GenomeBinning/QC/pydamage_bins_summary.tsv" \
+[ -n "$report_list" ] || { echo "pydamage_bins_summary: no pydamage reports found" 1>&2; exit 1; }
+python "$wd/scripts/summarise_pydamagebins.py" \
+    --contig-to-bin-map "$map" \
+    --output "$scratch/pydamage_bins_summary.tsv" \
+    --per-bin-dir "$scratch/per_bin" \
     --verbose \
-    "$wd"/intermediates/ancient_dna/*/*_pydamage_results.csv
-rm -f "$MAP"
+    $report_list
+[ -s "$scratch/pydamage_bins_summary.tsv" ] || {
+    echo "pydamage_bins_summary: summary script produced no output" 1>&2
+    exit 1
+}
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC"
+mv "$scratch/pydamage_bins_summary.tsv" "$out"
 """
 
 [rules.resources]

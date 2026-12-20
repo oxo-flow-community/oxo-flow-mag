@@ -18,7 +18,8 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CONDA_BIN="${CONDA_PREFIX:-$HOME/miniforge3/envs/ale}"
 
 build_dir="$(mktemp -d)"
-trap 'rm -rf "$build_dir"' EXIT
+cleanup_build() { rm -rf -- "$build_dir"; }
+trap cleanup_build EXIT
 cd "$build_dir"
 
 curl -fsSL -o ale.tar.gz "https://github.com/sc932/ALE/archive/${ALE_TAG}.tar.gz" ||

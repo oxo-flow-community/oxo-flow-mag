@@ -127,8 +127,11 @@ def test_metabat2_spades():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
-    # Timeout exit 124 is a failure, not an empty-bin result.
-    tmp = tempfile.mkdtemp(prefix="oxo-metabat2-timeout-")
+    # No hard-coded 20-minute wrapper: MetaBAT2 must be allowed to use the
+    # rule's declared 8h resource budget; a tool exit 124 still fails closed.
+    check("timeout 1200" not in shell and "timeout " not in shell.split("metabat2")[0],
+          "metabat2 shell still hardcodes a timeout wrapper")
+    tmp = tempfile.mkdtemp(prefix="oxo-metabat2-exit124-")
     try:
         root = make_workdir(tmp)
         stubs.install_timeout_and_bgzip(root / "stubs")
@@ -136,11 +139,11 @@ def test_metabat2_spades():
         write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\n" + "ACGT" * 600 + "\n")
         write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
                       "contigName\tcontigLen\ttotalAvgDepth\nc1\t12\t5\n")
-        p = run_shell(shell, root, {"TIMEOUT_STUB_RC": "124"})
-        check(p.returncode != 0, "metabat2 timeout was masked")
+        p = run_shell(shell, root, {"METABAT2_STUB_MODE": "exit_124"})
+        check(p.returncode != 0, "metabat2 exit 124 was masked")
         check(not list((root / "results/GenomeBinning/MetaBAT2/bins").glob("*"))
               if (root / "results/GenomeBinning/MetaBAT2/bins").exists() else True,
-              "metabat2 timeout published outputs")
+              "metabat2 exit 124 published outputs")
         assert_clean_tmp(root)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -441,10 +444,12 @@ def test_comebin_spades():
         check(len(bins) == 1 and gz_nonempty(bins[0]), "comebin bin missing/empty")
         check(not (root / "results/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-S1.999.fa.gz").exists(),
               "stale comebin bin not cleared")
-        check((root / "results/GenomeBinning/COMEBin/stats/comebin_res.tsv").stat().st_size > 0,
+        check((root / "results/GenomeBinning/COMEBin/stats/SPAdes-COMEBin-S1.comebin_res.tsv").stat().st_size > 0,
               "comebin stats tsv missing")
-        check((root / "results/GenomeBinning/COMEBin/stats/comebin.log").stat().st_size > 0,
+        check((root / "results/GenomeBinning/COMEBin/stats/SPAdes-COMEBin-S1.comebin.log").stat().st_size > 0,
               "comebin log missing")
+        check(not (root / "results/GenomeBinning/COMEBin/stats/comebin_res.tsv").exists(),
+              "comebin wrote unprefixed colliding stats name")
         assert_clean_tmp(root)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -479,9 +484,9 @@ def test_comebin_spades():
         check(p.returncode == 0, f"comebin zero-bin failed: {p.stderr}")
         bins = list((root / "results/GenomeBinning/COMEBin/bins").glob("SPAdes-COMEBin-S1.*.fa.gz"))
         check(not bins, "comebin zero-bin published bins")
-        tsv = root / "results/GenomeBinning/COMEBin/stats/comebin_res.tsv"
+        tsv = root / "results/GenomeBinning/COMEBin/stats/SPAdes-COMEBin-S1.comebin_res.tsv"
         check(tsv.exists() and tsv.stat().st_size == 0, "comebin zero-bin tsv not explicitly empty")
-        check((root / "results/GenomeBinning/COMEBin/stats/comebin.log").stat().st_size > 0,
+        check((root / "results/GenomeBinning/COMEBin/stats/SPAdes-COMEBin-S1.comebin.log").stat().st_size > 0,
               "comebin zero-bin log missing")
         marker = root / "results/GenomeBinning/COMEBin/stats/SPAdes-COMEBin-S1.zero_bins.txt"
         check(marker.exists() and "0 bins" in marker.read_text() and "stale" not in marker.read_text(),

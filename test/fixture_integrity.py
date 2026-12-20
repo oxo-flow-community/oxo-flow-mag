@@ -206,23 +206,30 @@ def validate_genome_design(gf, marker_groups):
 
 def validate_sheet(sheet_path, repo_root):
     expected = {
-        "S2": ("test/fixtures/raw/S2_R1.fastq.gz", "test/fixtures/raw/S2_R2.fastq.gz", "pe"),
-        "SE1": ("test/fixtures/raw/S1_R1.fastq.gz", "", "single"),
-        "IL1": ("test/fixtures/interleaved_IL1.fastq.gz", "", "interleaved"),
-        "S1_lane1": ("test/fixtures/S1_lane1_R1.fastq.gz", "test/fixtures/S1_lane1_R2.fastq.gz", "pe"),
-        "S1_lane2": ("test/fixtures/S1_lane2_R1.fastq.gz", "test/fixtures/S1_lane2_R2.fastq.gz", "pe"),
+        "S2": ("test/fixtures/raw/S2_R1.fastq.gz", "test/fixtures/raw/S2_R2.fastq.gz", "pe", ""),
+        "SE1": ("test/fixtures/raw/S1_R1.fastq.gz", "", "single", ""),
+        "IL1": ("test/fixtures/interleaved_IL1.fastq.gz", "", "interleaved", ""),
+        "S1_lane1": ("test/fixtures/S1_lane1_R1.fastq.gz", "test/fixtures/S1_lane1_R2.fastq.gz", "pe", "S1"),
+        "S1_lane2": ("test/fixtures/S1_lane2_R1.fastq.gz", "test/fixtures/S1_lane2_R2.fastq.gz", "pe", "S1"),
     }
     lines = Path(sheet_path).read_text().splitlines()
-    require(lines and lines[0] == "sample\treads_1\treads_2\treads_layout",
+    require(lines and lines[0] == "sample\treads_1\treads_2\treads_layout\tlane_base",
             "reads_sheet: bad header")
     rows = {}
     for ln in lines[1:]:
         parts = ln.split("\t")
-        require(len(parts) == 4, f"reads_sheet: malformed row {ln!r}")
-        sample, r1, r2, layout = parts
+        require(len(parts) == 5, f"reads_sheet: malformed row {ln!r}")
+        sample, r1, r2, layout, lane_base = parts
         require(sample not in rows, f"reads_sheet: duplicate sample {sample}")
         require(layout in {"pe", "single", "interleaved"},
                 f"reads_sheet: bad layout {layout} for {sample}")
+        if "_lane" in sample:
+            require(layout == "pe" and lane_base,
+                    f"reads_sheet: lane row {sample} requires pe + lane_base")
+            require(sample.startswith(lane_base + "_lane"),
+                    f"reads_sheet: lane_base {lane_base!r} does not match {sample}")
+        else:
+            require(not lane_base, f"reads_sheet: non-lane row {sample} carries lane_base")
         for p in (r1, r2):
             if p:
                 require(not os.path.isabs(p) and not p.startswith("/") and "\\" not in p,
@@ -237,7 +244,7 @@ def validate_sheet(sheet_path, repo_root):
             require(r1 and r2, f"reads_sheet: pe row {sample} lacks mate")
         else:
             require(r1 and not r2, f"reads_sheet: {layout} row {sample} must have only reads_1")
-        rows[sample] = (r1, r2, layout)
+        rows[sample] = (r1, r2, layout, lane_base)
     require(rows == expected, f"reads_sheet: rows differ from expected: {rows}")
 
 
@@ -326,6 +333,12 @@ def mutation_self_tests(gf, raw1, raw2):
             "test/fixtures/raw/S2_R1.fastq.gz", "/tmp/absolute/S2_R1.fastq.gz", 1))
         expect_failure(lambda: validate_sheet(bad_sheet, REPO), "absolute sheet path")
 
+        bad_lane_base = td / "bad_lane_base.tsv"
+        bad_lane_base.write_text((FIX / "reads_sheet.tsv").read_text().replace(
+            "S1_lane1\ttest/fixtures/S1_lane1_R1.fastq.gz\ttest/fixtures/S1_lane1_R2.fastq.gz\tpe\tS1",
+            "S1_lane1\ttest/fixtures/S1_lane1_R1.fastq.gz\ttest/fixtures/S1_lane1_R2.fastq.gz\tpe\t", 1))
+        expect_failure(lambda: validate_sheet(bad_lane_base, REPO), "missing lane_base")
+
         bad_mtime = td / "bad_mtime.fastq.gz"
         data = bytearray((FIX / "S1_lane1_R1.fastq.gz").read_bytes())
         data[4:8] = b"\x01\x00\x00\x00"
@@ -357,7 +370,7 @@ def main():
     mutation_self_tests(gf, s1r1, s1r2)
     print("PASS fixture integrity: raw/lane/interleaved FASTQ pairs, marker CDS, "
           "genome design/embedding, relative sheet, gzip mtime=0, reproducibility, "
-          "and 7 mutation self-tests")
+          "and 8 mutation self-tests")
 
 
 if __name__ == "__main__":

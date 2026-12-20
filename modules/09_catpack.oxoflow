@@ -22,17 +22,26 @@ input = ["{config.cat_db}"]
 output = ["intermediates/cat_db/db"]
 description = "Unpack or copy the local CAT database (upstream CATPACK_DB_UNTAR / fromPath)"
 shell = """
-if [ -z "{input[0]}" ]; then
-    echo "cat_db is empty: set config.cat_db to the local CAT_prepare archive (.tar.gz) or unpacked directory, or run without it" 1>&2
-    exit 1
-fi
-mkdir -p intermediates/cat_db/db
-if [ -d "{input[0]}" ]; then
-    # user passed a directory instead of a tar.gz
-    cp -r "{input[0]}"/. intermediates/cat_db/db/
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/cat_db/db"
+rm -rf "$out"
+src="{input[0]}"
+case "$src" in /*) ;; *) src="$wd/$src" ;; esac
+[ -e "$src" ] || { echo "cat_db does not exist: $src" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-cat-db-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+mkdir -p "$scratch/db"
+if [ -d "$src" ]; then
+    cp -a "$src"/. "$scratch/db/"
 else
-    tar -xzf "{input[0]}" -C intermediates/cat_db/db
+    tar -xzf "$src" -C "$scratch/db"
 fi
+[ -n "$(find "$scratch/db" -maxdepth 4 -type d -name db -print -quit)" ] || { echo "cat_db: unpacked database lacks db/: $src" 1>&2; exit 1; }
+[ -n "$(find "$scratch/db" -maxdepth 4 -type d -name tax -print -quit)" ] || { echo "cat_db: unpacked database lacks tax/: $src" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/cat_db"
+mv "$scratch/db" "$out"
 """
 
 [rules.resources]
@@ -45,7 +54,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_bins_spades_metabat2"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "intermediates/cat_db/db",
@@ -58,40 +68,52 @@ output = [
 depends_on = ["metabat2_spades", "cat_db_preparation"]
 description = "CAT_pack bins classification of the SPAdes MetaBAT2 bins (upstream CATPACK_BINS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain db/ and tax/ directories (a CAT_prepare archive or unpacked directory)" 1>&2
+    echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_bins_spades_metabat2_{sample} && cd .tmp/catpack_bins_spades_metabat2_{sample}
-mkdir -p input_bins
-for f in "$wd"/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}*.fa.gz; do
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-metabat2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p input_seqs
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_bins/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_bins/* >/dev/null 2>&1; then
-    CAT_pack bins \\
-        -n {threads} \\
-        -b input_bins/ \\
-        -d "$wd/$db_dir" \\
-        -t "$wd/$tax_dir" \\
-        -s .fa \\
-        -o SPAdes-MetaBAT2-{sample}-bins
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins"
-    mv SPAdes-MetaBAT2-{sample}-bins.* "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins/" 2>/dev/null || true
+prefix="SPAdes-MetaBAT2-{sample}-bins"
+if [ "$n" -gt 0 ]; then
+    CAT_pack bins \
+        -n 6 \
+        -b input_seqs/ \
+        -d "$db_dir" \
+        -t "$tax_dir" \
+        -s .fa \
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # zero-bin group: emit the empty artifacts so the declared-output
-    # contract holds
-    echo "catpack: no bins matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins/SPAdes-MetaBAT2-{sample}-bins.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins/SPAdes-MetaBAT2-{sample}-bins.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins/SPAdes-MetaBAT2-{sample}-bins.log"
+    echo "catpack: no bins input FASTA matched for SPAdes/MetaBAT2/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 bins bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_bins_spades_metabat2_{sample}
 """
 
 [rules.resources]
@@ -104,7 +126,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_addnames_spades_metabat2"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins/SPAdes-MetaBAT2-{sample}-bins.bin2classification.txt",
     "intermediates/cat_db/db",
@@ -115,30 +138,29 @@ output = [
 depends_on = ["catpack_bins_spades_metabat2"]
 description = "CAT_pack add_names of the SPAdes MetaBAT2 classification (upstream CATPACK_ADDNAMES_BINS, --only_official unless cat_allow_unofficial_lineages)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
-if [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain a tax/ directory (a CAT_prepare archive or unpacked directory)" 1>&2
-    exit 1
-fi
-mkdir -p {config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins
-mkdir -p .tmp/catpack_addnames_spades_metabat2_{sample} && cd .tmp/catpack_addnames_spades_metabat2_{sample}
-if [ -s "$wd/{input[0]}" ]; then
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
+[ -n "$tax_dir" ] || { echo "cat_db: the database must contain a tax/ directory" 1>&2; exit 1; }
+in="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins/SPAdes-MetaBAT2-{sample}-bins.bin2classification.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins/SPAdes-MetaBAT2-{sample}-bins_bin2classification.names.txt"
+[ -f "$in" ] || { echo "catpack add_names: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="SPAdes-MetaBAT2-{sample}-bins"
+if [ -s "$in" ]; then
     only_official="--only_official"
-    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then
-        only_official=""
-    fi
-    CAT_pack add_names \\
-        $only_official \\
-        -i "$wd/{input[0]}" \\
-        -t "$wd/$tax_dir" \\
-        -o SPAdes-MetaBAT2-{sample}-bins_bin2classification.names.txt
-    mv SPAdes-MetaBAT2-{sample}-bins_bin2classification.names.txt "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins/"
+    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then only_official=""; fi
+    CAT_pack add_names $only_official -i "$in" -t "$tax_dir" -o "$prefix"_bin2classification.names.txt
+    [ -s "$prefix"_bin2classification.names.txt ] || { echo "catpack add_names: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_bin2classification.names.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins/SPAdes-MetaBAT2-{sample}-bins_bin2classification.names.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_addnames_spades_metabat2_{sample}
 """
 
 [rules.resources]
@@ -151,7 +173,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_summarise_spades_metabat2"
-when = "config.cat_db && !config.cat_allow_unofficial_lineages"
+when = "(config.cat_db && !config.cat_allow_unofficial_lineages) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins/SPAdes-MetaBAT2-{sample}-bins_bin2classification.names.txt",
     "intermediates/cat_db/db",
@@ -162,19 +185,25 @@ output = [
 depends_on = ["catpack_addnames_spades_metabat2"]
 description = "CAT_pack summarise of the SPAdes MetaBAT2 names (upstream CATPACK_SUMMARISE_BINS, only when cat_allow_unofficial_lineages=false)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins
-mkdir -p .tmp/catpack_summarise_spades_metabat2_{sample} && cd .tmp/catpack_summarise_spades_metabat2_{sample}
-if [ -s "$wd/{input[0]}" ]; then
-    CAT_pack summarise \\
-        -i "$wd/{input[0]}" \\
-        -o SPAdes-MetaBAT2-{sample}-bins_summary.txt
-    mv SPAdes-MetaBAT2-{sample}-bins_summary.txt "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins/"
+in="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins/SPAdes-MetaBAT2-{sample}-bins_bin2classification.names.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins/SPAdes-MetaBAT2-{sample}-bins_summary.txt"
+[ -f "$in" ] || { echo "catpack summarise: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="SPAdes-MetaBAT2-{sample}-bins"
+if [ -s "$in" ]; then
+    CAT_pack summarise -i "$in" -o "$prefix"_summary.txt
+    [ -s "$prefix"_summary.txt ] || { echo "catpack summarise: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_summary.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins/SPAdes-MetaBAT2-{sample}-bins_summary.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_summarise_spades_metabat2_{sample}
 """
 
 [rules.resources]
@@ -187,7 +216,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_bins_spades_maxbin2"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
     "intermediates/cat_db/db",
@@ -200,40 +230,52 @@ output = [
 depends_on = ["maxbin2_spades", "cat_db_preparation"]
 description = "CAT_pack bins classification of the SPAdes MaxBin2 bins (upstream CATPACK_BINS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain db/ and tax/ directories (a CAT_prepare archive or unpacked directory)" 1>&2
+    echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_bins_spades_maxbin2_{sample} && cd .tmp/catpack_bins_spades_maxbin2_{sample}
-mkdir -p input_bins
-for f in "$wd"/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}*.fa.gz; do
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-maxbin2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p input_seqs
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_bins/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_bins/* >/dev/null 2>&1; then
-    CAT_pack bins \\
-        -n {threads} \\
-        -b input_bins/ \\
-        -d "$wd/$db_dir" \\
-        -t "$wd/$tax_dir" \\
-        -s .fa \\
-        -o SPAdes-MaxBin2-{sample}-bins
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins"
-    mv SPAdes-MaxBin2-{sample}-bins.* "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins/" 2>/dev/null || true
+prefix="SPAdes-MaxBin2-{sample}-bins"
+if [ "$n" -gt 0 ]; then
+    CAT_pack bins \
+        -n 6 \
+        -b input_seqs/ \
+        -d "$db_dir" \
+        -t "$tax_dir" \
+        -s .fa \
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # zero-bin group: emit the empty artifacts so the declared-output
-    # contract holds
-    echo "catpack: no bins matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins/SPAdes-MaxBin2-{sample}-bins.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins/SPAdes-MaxBin2-{sample}-bins.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins/SPAdes-MaxBin2-{sample}-bins.log"
+    echo "catpack: no bins input FASTA matched for SPAdes/MaxBin2/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 bins bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_bins_spades_maxbin2_{sample}
 """
 
 [rules.resources]
@@ -246,7 +288,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_addnames_spades_maxbin2"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins/SPAdes-MaxBin2-{sample}-bins.bin2classification.txt",
     "intermediates/cat_db/db",
@@ -257,30 +300,29 @@ output = [
 depends_on = ["catpack_bins_spades_maxbin2"]
 description = "CAT_pack add_names of the SPAdes MaxBin2 classification (upstream CATPACK_ADDNAMES_BINS, --only_official unless cat_allow_unofficial_lineages)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
-if [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain a tax/ directory (a CAT_prepare archive or unpacked directory)" 1>&2
-    exit 1
-fi
-mkdir -p {config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins
-mkdir -p .tmp/catpack_addnames_spades_maxbin2_{sample} && cd .tmp/catpack_addnames_spades_maxbin2_{sample}
-if [ -s "$wd/{input[0]}" ]; then
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
+[ -n "$tax_dir" ] || { echo "cat_db: the database must contain a tax/ directory" 1>&2; exit 1; }
+in="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins/SPAdes-MaxBin2-{sample}-bins.bin2classification.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins/SPAdes-MaxBin2-{sample}-bins_bin2classification.names.txt"
+[ -f "$in" ] || { echo "catpack add_names: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="SPAdes-MaxBin2-{sample}-bins"
+if [ -s "$in" ]; then
     only_official="--only_official"
-    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then
-        only_official=""
-    fi
-    CAT_pack add_names \\
-        $only_official \\
-        -i "$wd/{input[0]}" \\
-        -t "$wd/$tax_dir" \\
-        -o SPAdes-MaxBin2-{sample}-bins_bin2classification.names.txt
-    mv SPAdes-MaxBin2-{sample}-bins_bin2classification.names.txt "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins/"
+    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then only_official=""; fi
+    CAT_pack add_names $only_official -i "$in" -t "$tax_dir" -o "$prefix"_bin2classification.names.txt
+    [ -s "$prefix"_bin2classification.names.txt ] || { echo "catpack add_names: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_bin2classification.names.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins/SPAdes-MaxBin2-{sample}-bins_bin2classification.names.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_addnames_spades_maxbin2_{sample}
 """
 
 [rules.resources]
@@ -293,7 +335,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_summarise_spades_maxbin2"
-when = "config.cat_db && !config.cat_allow_unofficial_lineages"
+when = "(config.cat_db && !config.cat_allow_unofficial_lineages) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins/SPAdes-MaxBin2-{sample}-bins_bin2classification.names.txt",
     "intermediates/cat_db/db",
@@ -304,19 +347,25 @@ output = [
 depends_on = ["catpack_addnames_spades_maxbin2"]
 description = "CAT_pack summarise of the SPAdes MaxBin2 names (upstream CATPACK_SUMMARISE_BINS, only when cat_allow_unofficial_lineages=false)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins
-mkdir -p .tmp/catpack_summarise_spades_maxbin2_{sample} && cd .tmp/catpack_summarise_spades_maxbin2_{sample}
-if [ -s "$wd/{input[0]}" ]; then
-    CAT_pack summarise \\
-        -i "$wd/{input[0]}" \\
-        -o SPAdes-MaxBin2-{sample}-bins_summary.txt
-    mv SPAdes-MaxBin2-{sample}-bins_summary.txt "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins/"
+in="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins/SPAdes-MaxBin2-{sample}-bins_bin2classification.names.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins/SPAdes-MaxBin2-{sample}-bins_summary.txt"
+[ -f "$in" ] || { echo "catpack summarise: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="SPAdes-MaxBin2-{sample}-bins"
+if [ -s "$in" ]; then
+    CAT_pack summarise -i "$in" -o "$prefix"_summary.txt
+    [ -s "$prefix"_summary.txt ] || { echo "catpack summarise: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_summary.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins/SPAdes-MaxBin2-{sample}-bins_summary.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_summarise_spades_maxbin2_{sample}
 """
 
 [rules.resources]
@@ -329,7 +378,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_bins_spades_concoct"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/bins",
     "intermediates/cat_db/db",
@@ -342,40 +392,52 @@ output = [
 depends_on = ["concoct_extract_spades", "cat_db_preparation"]
 description = "CAT_pack bins classification of the SPAdes CONCOCT bins (upstream CATPACK_BINS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain db/ and tax/ directories (a CAT_prepare archive or unpacked directory)" 1>&2
+    echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_bins_spades_concoct_{sample} && cd .tmp/catpack_bins_spades_concoct_{sample}
-mkdir -p input_bins
-for f in "$wd"/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}*.fa.gz; do
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-concoct-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p input_seqs
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_bins/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_bins/* >/dev/null 2>&1; then
-    CAT_pack bins \\
-        -n {threads} \\
-        -b input_bins/ \\
-        -d "$wd/$db_dir" \\
-        -t "$wd/$tax_dir" \\
-        -s .fa \\
-        -o SPAdes-CONCOCT-{sample}-bins
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins"
-    mv SPAdes-CONCOCT-{sample}-bins.* "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins/" 2>/dev/null || true
+prefix="SPAdes-CONCOCT-{sample}-bins"
+if [ "$n" -gt 0 ]; then
+    CAT_pack bins \
+        -n 6 \
+        -b input_seqs/ \
+        -d "$db_dir" \
+        -t "$tax_dir" \
+        -s .fa \
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # zero-bin group: emit the empty artifacts so the declared-output
-    # contract holds
-    echo "catpack: no bins matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins/SPAdes-CONCOCT-{sample}-bins.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins/SPAdes-CONCOCT-{sample}-bins.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins/SPAdes-CONCOCT-{sample}-bins.log"
+    echo "catpack: no bins input FASTA matched for SPAdes/CONCOCT/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 bins bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_bins_spades_concoct_{sample}
 """
 
 [rules.resources]
@@ -388,7 +450,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_addnames_spades_concoct"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins/SPAdes-CONCOCT-{sample}-bins.bin2classification.txt",
     "intermediates/cat_db/db",
@@ -399,30 +462,29 @@ output = [
 depends_on = ["catpack_bins_spades_concoct"]
 description = "CAT_pack add_names of the SPAdes CONCOCT classification (upstream CATPACK_ADDNAMES_BINS, --only_official unless cat_allow_unofficial_lineages)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
-if [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain a tax/ directory (a CAT_prepare archive or unpacked directory)" 1>&2
-    exit 1
-fi
-mkdir -p {config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins
-mkdir -p .tmp/catpack_addnames_spades_concoct_{sample} && cd .tmp/catpack_addnames_spades_concoct_{sample}
-if [ -s "$wd/{input[0]}" ]; then
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
+[ -n "$tax_dir" ] || { echo "cat_db: the database must contain a tax/ directory" 1>&2; exit 1; }
+in="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins/SPAdes-CONCOCT-{sample}-bins.bin2classification.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins/SPAdes-CONCOCT-{sample}-bins_bin2classification.names.txt"
+[ -f "$in" ] || { echo "catpack add_names: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="SPAdes-CONCOCT-{sample}-bins"
+if [ -s "$in" ]; then
     only_official="--only_official"
-    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then
-        only_official=""
-    fi
-    CAT_pack add_names \\
-        $only_official \\
-        -i "$wd/{input[0]}" \\
-        -t "$wd/$tax_dir" \\
-        -o SPAdes-CONCOCT-{sample}-bins_bin2classification.names.txt
-    mv SPAdes-CONCOCT-{sample}-bins_bin2classification.names.txt "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins/"
+    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then only_official=""; fi
+    CAT_pack add_names $only_official -i "$in" -t "$tax_dir" -o "$prefix"_bin2classification.names.txt
+    [ -s "$prefix"_bin2classification.names.txt ] || { echo "catpack add_names: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_bin2classification.names.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins/SPAdes-CONCOCT-{sample}-bins_bin2classification.names.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_addnames_spades_concoct_{sample}
 """
 
 [rules.resources]
@@ -435,7 +497,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_summarise_spades_concoct"
-when = "config.cat_db && !config.cat_allow_unofficial_lineages"
+when = "(config.cat_db && !config.cat_allow_unofficial_lineages) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins/SPAdes-CONCOCT-{sample}-bins_bin2classification.names.txt",
     "intermediates/cat_db/db",
@@ -446,19 +509,25 @@ output = [
 depends_on = ["catpack_addnames_spades_concoct"]
 description = "CAT_pack summarise of the SPAdes CONCOCT names (upstream CATPACK_SUMMARISE_BINS, only when cat_allow_unofficial_lineages=false)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins
-mkdir -p .tmp/catpack_summarise_spades_concoct_{sample} && cd .tmp/catpack_summarise_spades_concoct_{sample}
-if [ -s "$wd/{input[0]}" ]; then
-    CAT_pack summarise \\
-        -i "$wd/{input[0]}" \\
-        -o SPAdes-CONCOCT-{sample}-bins_summary.txt
-    mv SPAdes-CONCOCT-{sample}-bins_summary.txt "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins/"
+in="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins/SPAdes-CONCOCT-{sample}-bins_bin2classification.names.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins/SPAdes-CONCOCT-{sample}-bins_summary.txt"
+[ -f "$in" ] || { echo "catpack summarise: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="SPAdes-CONCOCT-{sample}-bins"
+if [ -s "$in" ]; then
+    CAT_pack summarise -i "$in" -o "$prefix"_summary.txt
+    [ -s "$prefix"_summary.txt ] || { echo "catpack summarise: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_summary.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins/SPAdes-CONCOCT-{sample}-bins_summary.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_summarise_spades_concoct_{sample}
 """
 
 [rules.resources]
@@ -471,7 +540,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_bins_spades_comebin"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
     "intermediates/cat_db/db",
@@ -484,40 +554,52 @@ output = [
 depends_on = ["comebin_spades", "cat_db_preparation"]
 description = "CAT_pack bins classification of the SPAdes COMEBin bins (upstream CATPACK_BINS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain db/ and tax/ directories (a CAT_prepare archive or unpacked directory)" 1>&2
+    echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_bins_spades_comebin_{sample} && cd .tmp/catpack_bins_spades_comebin_{sample}
-mkdir -p input_bins
-for f in "$wd"/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}*.fa.gz; do
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-comebin-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p input_seqs
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_bins/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_bins/* >/dev/null 2>&1; then
-    CAT_pack bins \\
-        -n {threads} \\
-        -b input_bins/ \\
-        -d "$wd/$db_dir" \\
-        -t "$wd/$tax_dir" \\
-        -s .fa \\
-        -o SPAdes-COMEBin-{sample}-bins
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins"
-    mv SPAdes-COMEBin-{sample}-bins.* "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins/" 2>/dev/null || true
+prefix="SPAdes-COMEBin-{sample}-bins"
+if [ "$n" -gt 0 ]; then
+    CAT_pack bins \
+        -n 6 \
+        -b input_seqs/ \
+        -d "$db_dir" \
+        -t "$tax_dir" \
+        -s .fa \
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # zero-bin group: emit the empty artifacts so the declared-output
-    # contract holds
-    echo "catpack: no bins matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins/SPAdes-COMEBin-{sample}-bins.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins/SPAdes-COMEBin-{sample}-bins.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins/SPAdes-COMEBin-{sample}-bins.log"
+    echo "catpack: no bins input FASTA matched for SPAdes/COMEBin/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 bins bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_bins_spades_comebin_{sample}
 """
 
 [rules.resources]
@@ -530,7 +612,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_addnames_spades_comebin"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins/SPAdes-COMEBin-{sample}-bins.bin2classification.txt",
     "intermediates/cat_db/db",
@@ -541,30 +624,29 @@ output = [
 depends_on = ["catpack_bins_spades_comebin"]
 description = "CAT_pack add_names of the SPAdes COMEBin classification (upstream CATPACK_ADDNAMES_BINS, --only_official unless cat_allow_unofficial_lineages)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
-if [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain a tax/ directory (a CAT_prepare archive or unpacked directory)" 1>&2
-    exit 1
-fi
-mkdir -p {config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins
-mkdir -p .tmp/catpack_addnames_spades_comebin_{sample} && cd .tmp/catpack_addnames_spades_comebin_{sample}
-if [ -s "$wd/{input[0]}" ]; then
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
+[ -n "$tax_dir" ] || { echo "cat_db: the database must contain a tax/ directory" 1>&2; exit 1; }
+in="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins/SPAdes-COMEBin-{sample}-bins.bin2classification.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins/SPAdes-COMEBin-{sample}-bins_bin2classification.names.txt"
+[ -f "$in" ] || { echo "catpack add_names: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="SPAdes-COMEBin-{sample}-bins"
+if [ -s "$in" ]; then
     only_official="--only_official"
-    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then
-        only_official=""
-    fi
-    CAT_pack add_names \\
-        $only_official \\
-        -i "$wd/{input[0]}" \\
-        -t "$wd/$tax_dir" \\
-        -o SPAdes-COMEBin-{sample}-bins_bin2classification.names.txt
-    mv SPAdes-COMEBin-{sample}-bins_bin2classification.names.txt "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins/"
+    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then only_official=""; fi
+    CAT_pack add_names $only_official -i "$in" -t "$tax_dir" -o "$prefix"_bin2classification.names.txt
+    [ -s "$prefix"_bin2classification.names.txt ] || { echo "catpack add_names: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_bin2classification.names.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins/SPAdes-COMEBin-{sample}-bins_bin2classification.names.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_addnames_spades_comebin_{sample}
 """
 
 [rules.resources]
@@ -577,7 +659,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_summarise_spades_comebin"
-when = "config.cat_db && !config.cat_allow_unofficial_lineages"
+when = "(config.cat_db && !config.cat_allow_unofficial_lineages) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins/SPAdes-COMEBin-{sample}-bins_bin2classification.names.txt",
     "intermediates/cat_db/db",
@@ -588,19 +671,25 @@ output = [
 depends_on = ["catpack_addnames_spades_comebin"]
 description = "CAT_pack summarise of the SPAdes COMEBin names (upstream CATPACK_SUMMARISE_BINS, only when cat_allow_unofficial_lineages=false)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins
-mkdir -p .tmp/catpack_summarise_spades_comebin_{sample} && cd .tmp/catpack_summarise_spades_comebin_{sample}
-if [ -s "$wd/{input[0]}" ]; then
-    CAT_pack summarise \\
-        -i "$wd/{input[0]}" \\
-        -o SPAdes-COMEBin-{sample}-bins_summary.txt
-    mv SPAdes-COMEBin-{sample}-bins_summary.txt "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins/"
+in="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins/SPAdes-COMEBin-{sample}-bins_bin2classification.names.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins/SPAdes-COMEBin-{sample}-bins_summary.txt"
+[ -f "$in" ] || { echo "catpack summarise: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="SPAdes-COMEBin-{sample}-bins"
+if [ -s "$in" ]; then
+    CAT_pack summarise -i "$in" -o "$prefix"_summary.txt
+    [ -s "$prefix"_summary.txt ] || { echo "catpack summarise: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_summary.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins/SPAdes-COMEBin-{sample}-bins_summary.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_summarise_spades_comebin_{sample}
 """
 
 [rules.resources]
@@ -613,7 +702,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_bins_spades_metabinner"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/bins",
     "intermediates/cat_db/db",
@@ -626,40 +716,52 @@ output = [
 depends_on = ["metabinner_bins_spades", "cat_db_preparation"]
 description = "CAT_pack bins classification of the SPAdes MetaBinner bins (upstream CATPACK_BINS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain db/ and tax/ directories (a CAT_prepare archive or unpacked directory)" 1>&2
+    echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_bins_spades_metabinner_{sample} && cd .tmp/catpack_bins_spades_metabinner_{sample}
-mkdir -p input_bins
-for f in "$wd"/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}*.fa.gz; do
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-metabinner-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p input_seqs
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_bins/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_bins/* >/dev/null 2>&1; then
-    CAT_pack bins \\
-        -n {threads} \\
-        -b input_bins/ \\
-        -d "$wd/$db_dir" \\
-        -t "$wd/$tax_dir" \\
-        -s .fa \\
-        -o SPAdes-MetaBinner-{sample}-bins
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins"
-    mv SPAdes-MetaBinner-{sample}-bins.* "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins/" 2>/dev/null || true
+prefix="SPAdes-MetaBinner-{sample}-bins"
+if [ "$n" -gt 0 ]; then
+    CAT_pack bins \
+        -n 6 \
+        -b input_seqs/ \
+        -d "$db_dir" \
+        -t "$tax_dir" \
+        -s .fa \
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # zero-bin group: emit the empty artifacts so the declared-output
-    # contract holds
-    echo "catpack: no bins matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins/SPAdes-MetaBinner-{sample}-bins.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins/SPAdes-MetaBinner-{sample}-bins.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins/SPAdes-MetaBinner-{sample}-bins.log"
+    echo "catpack: no bins input FASTA matched for SPAdes/MetaBinner/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 bins bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_bins_spades_metabinner_{sample}
 """
 
 [rules.resources]
@@ -672,7 +774,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_addnames_spades_metabinner"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins/SPAdes-MetaBinner-{sample}-bins.bin2classification.txt",
     "intermediates/cat_db/db",
@@ -683,30 +786,29 @@ output = [
 depends_on = ["catpack_bins_spades_metabinner"]
 description = "CAT_pack add_names of the SPAdes MetaBinner classification (upstream CATPACK_ADDNAMES_BINS, --only_official unless cat_allow_unofficial_lineages)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
-if [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain a tax/ directory (a CAT_prepare archive or unpacked directory)" 1>&2
-    exit 1
-fi
-mkdir -p {config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins
-mkdir -p .tmp/catpack_addnames_spades_metabinner_{sample} && cd .tmp/catpack_addnames_spades_metabinner_{sample}
-if [ -s "$wd/{input[0]}" ]; then
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
+[ -n "$tax_dir" ] || { echo "cat_db: the database must contain a tax/ directory" 1>&2; exit 1; }
+in="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins/SPAdes-MetaBinner-{sample}-bins.bin2classification.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins/SPAdes-MetaBinner-{sample}-bins_bin2classification.names.txt"
+[ -f "$in" ] || { echo "catpack add_names: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="SPAdes-MetaBinner-{sample}-bins"
+if [ -s "$in" ]; then
     only_official="--only_official"
-    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then
-        only_official=""
-    fi
-    CAT_pack add_names \\
-        $only_official \\
-        -i "$wd/{input[0]}" \\
-        -t "$wd/$tax_dir" \\
-        -o SPAdes-MetaBinner-{sample}-bins_bin2classification.names.txt
-    mv SPAdes-MetaBinner-{sample}-bins_bin2classification.names.txt "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins/"
+    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then only_official=""; fi
+    CAT_pack add_names $only_official -i "$in" -t "$tax_dir" -o "$prefix"_bin2classification.names.txt
+    [ -s "$prefix"_bin2classification.names.txt ] || { echo "catpack add_names: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_bin2classification.names.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins/SPAdes-MetaBinner-{sample}-bins_bin2classification.names.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_addnames_spades_metabinner_{sample}
 """
 
 [rules.resources]
@@ -719,7 +821,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_summarise_spades_metabinner"
-when = "config.cat_db && !config.cat_allow_unofficial_lineages"
+when = "(config.cat_db && !config.cat_allow_unofficial_lineages) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins/SPAdes-MetaBinner-{sample}-bins_bin2classification.names.txt",
     "intermediates/cat_db/db",
@@ -730,19 +833,25 @@ output = [
 depends_on = ["catpack_addnames_spades_metabinner"]
 description = "CAT_pack summarise of the SPAdes MetaBinner names (upstream CATPACK_SUMMARISE_BINS, only when cat_allow_unofficial_lineages=false)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins
-mkdir -p .tmp/catpack_summarise_spades_metabinner_{sample} && cd .tmp/catpack_summarise_spades_metabinner_{sample}
-if [ -s "$wd/{input[0]}" ]; then
-    CAT_pack summarise \\
-        -i "$wd/{input[0]}" \\
-        -o SPAdes-MetaBinner-{sample}-bins_summary.txt
-    mv SPAdes-MetaBinner-{sample}-bins_summary.txt "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins/"
+in="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins/SPAdes-MetaBinner-{sample}-bins_bin2classification.names.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins/SPAdes-MetaBinner-{sample}-bins_summary.txt"
+[ -f "$in" ] || { echo "catpack summarise: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="SPAdes-MetaBinner-{sample}-bins"
+if [ -s "$in" ]; then
+    CAT_pack summarise -i "$in" -o "$prefix"_summary.txt
+    [ -s "$prefix"_summary.txt ] || { echo "catpack summarise: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_summary.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins/SPAdes-MetaBinner-{sample}-bins_summary.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_summarise_spades_metabinner_{sample}
 """
 
 [rules.resources]
@@ -755,7 +864,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_bins_spades_semibin2"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
     "intermediates/cat_db/db",
@@ -768,40 +878,52 @@ output = [
 depends_on = ["semibin_spades", "cat_db_preparation"]
 description = "CAT_pack bins classification of the SPAdes SemiBin2 bins (upstream CATPACK_BINS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain db/ and tax/ directories (a CAT_prepare archive or unpacked directory)" 1>&2
+    echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_bins_spades_semibin2_{sample} && cd .tmp/catpack_bins_spades_semibin2_{sample}
-mkdir -p input_bins
-for f in "$wd"/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}*.fa.gz; do
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-semibin2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p input_seqs
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_bins/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_bins/* >/dev/null 2>&1; then
-    CAT_pack bins \\
-        -n {threads} \\
-        -b input_bins/ \\
-        -d "$wd/$db_dir" \\
-        -t "$wd/$tax_dir" \\
-        -s .fa \\
-        -o SPAdes-SemiBin2-{sample}-bins
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins"
-    mv SPAdes-SemiBin2-{sample}-bins.* "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins/" 2>/dev/null || true
+prefix="SPAdes-SemiBin2-{sample}-bins"
+if [ "$n" -gt 0 ]; then
+    CAT_pack bins \
+        -n 6 \
+        -b input_seqs/ \
+        -d "$db_dir" \
+        -t "$tax_dir" \
+        -s .fa \
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # zero-bin group: emit the empty artifacts so the declared-output
-    # contract holds
-    echo "catpack: no bins matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins/SPAdes-SemiBin2-{sample}-bins.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins/SPAdes-SemiBin2-{sample}-bins.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins/SPAdes-SemiBin2-{sample}-bins.log"
+    echo "catpack: no bins input FASTA matched for SPAdes/SemiBin2/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 bins bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_bins_spades_semibin2_{sample}
 """
 
 [rules.resources]
@@ -814,7 +936,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_addnames_spades_semibin2"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins/SPAdes-SemiBin2-{sample}-bins.bin2classification.txt",
     "intermediates/cat_db/db",
@@ -825,30 +948,29 @@ output = [
 depends_on = ["catpack_bins_spades_semibin2"]
 description = "CAT_pack add_names of the SPAdes SemiBin2 classification (upstream CATPACK_ADDNAMES_BINS, --only_official unless cat_allow_unofficial_lineages)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
-if [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain a tax/ directory (a CAT_prepare archive or unpacked directory)" 1>&2
-    exit 1
-fi
-mkdir -p {config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins
-mkdir -p .tmp/catpack_addnames_spades_semibin2_{sample} && cd .tmp/catpack_addnames_spades_semibin2_{sample}
-if [ -s "$wd/{input[0]}" ]; then
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
+[ -n "$tax_dir" ] || { echo "cat_db: the database must contain a tax/ directory" 1>&2; exit 1; }
+in="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins/SPAdes-SemiBin2-{sample}-bins.bin2classification.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins/SPAdes-SemiBin2-{sample}-bins_bin2classification.names.txt"
+[ -f "$in" ] || { echo "catpack add_names: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="SPAdes-SemiBin2-{sample}-bins"
+if [ -s "$in" ]; then
     only_official="--only_official"
-    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then
-        only_official=""
-    fi
-    CAT_pack add_names \\
-        $only_official \\
-        -i "$wd/{input[0]}" \\
-        -t "$wd/$tax_dir" \\
-        -o SPAdes-SemiBin2-{sample}-bins_bin2classification.names.txt
-    mv SPAdes-SemiBin2-{sample}-bins_bin2classification.names.txt "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins/"
+    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then only_official=""; fi
+    CAT_pack add_names $only_official -i "$in" -t "$tax_dir" -o "$prefix"_bin2classification.names.txt
+    [ -s "$prefix"_bin2classification.names.txt ] || { echo "catpack add_names: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_bin2classification.names.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins/SPAdes-SemiBin2-{sample}-bins_bin2classification.names.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_addnames_spades_semibin2_{sample}
 """
 
 [rules.resources]
@@ -861,7 +983,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_summarise_spades_semibin2"
-when = "config.cat_db && !config.cat_allow_unofficial_lineages"
+when = "(config.cat_db && !config.cat_allow_unofficial_lineages) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins/SPAdes-SemiBin2-{sample}-bins_bin2classification.names.txt",
     "intermediates/cat_db/db",
@@ -872,19 +995,25 @@ output = [
 depends_on = ["catpack_addnames_spades_semibin2"]
 description = "CAT_pack summarise of the SPAdes SemiBin2 names (upstream CATPACK_SUMMARISE_BINS, only when cat_allow_unofficial_lineages=false)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins
-mkdir -p .tmp/catpack_summarise_spades_semibin2_{sample} && cd .tmp/catpack_summarise_spades_semibin2_{sample}
-if [ -s "$wd/{input[0]}" ]; then
-    CAT_pack summarise \\
-        -i "$wd/{input[0]}" \\
-        -o SPAdes-SemiBin2-{sample}-bins_summary.txt
-    mv SPAdes-SemiBin2-{sample}-bins_summary.txt "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins/"
+in="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins/SPAdes-SemiBin2-{sample}-bins_bin2classification.names.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins/SPAdes-SemiBin2-{sample}-bins_summary.txt"
+[ -f "$in" ] || { echo "catpack summarise: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="SPAdes-SemiBin2-{sample}-bins"
+if [ -s "$in" ]; then
+    CAT_pack summarise -i "$in" -o "$prefix"_summary.txt
+    [ -s "$prefix"_summary.txt ] || { echo "catpack summarise: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_summary.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins/SPAdes-SemiBin2-{sample}-bins_summary.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_summarise_spades_semibin2_{sample}
 """
 
 [rules.resources]
@@ -897,7 +1026,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_bins_megahit_metabat2"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "intermediates/cat_db/db",
@@ -910,40 +1040,52 @@ output = [
 depends_on = ["metabat2_megahit", "cat_db_preparation"]
 description = "CAT_pack bins classification of the MEGAHIT MetaBAT2 bins (upstream CATPACK_BINS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain db/ and tax/ directories (a CAT_prepare archive or unpacked directory)" 1>&2
+    echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_bins_megahit_metabat2_{sample} && cd .tmp/catpack_bins_megahit_metabat2_{sample}
-mkdir -p input_bins
-for f in "$wd"/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}*.fa.gz; do
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-metabat2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p input_seqs
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_bins/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_bins/* >/dev/null 2>&1; then
-    CAT_pack bins \\
-        -n {threads} \\
-        -b input_bins/ \\
-        -d "$wd/$db_dir" \\
-        -t "$wd/$tax_dir" \\
-        -s .fa \\
-        -o MEGAHIT-MetaBAT2-{sample}-bins
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins"
-    mv MEGAHIT-MetaBAT2-{sample}-bins.* "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins/" 2>/dev/null || true
+prefix="MEGAHIT-MetaBAT2-{sample}-bins"
+if [ "$n" -gt 0 ]; then
+    CAT_pack bins \
+        -n 6 \
+        -b input_seqs/ \
+        -d "$db_dir" \
+        -t "$tax_dir" \
+        -s .fa \
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # zero-bin group: emit the empty artifacts so the declared-output
-    # contract holds
-    echo "catpack: no bins matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins/MEGAHIT-MetaBAT2-{sample}-bins.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins/MEGAHIT-MetaBAT2-{sample}-bins.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins/MEGAHIT-MetaBAT2-{sample}-bins.log"
+    echo "catpack: no bins input FASTA matched for MEGAHIT/MetaBAT2/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 bins bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_bins_megahit_metabat2_{sample}
 """
 
 [rules.resources]
@@ -956,7 +1098,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_addnames_megahit_metabat2"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins/MEGAHIT-MetaBAT2-{sample}-bins.bin2classification.txt",
     "intermediates/cat_db/db",
@@ -967,30 +1110,29 @@ output = [
 depends_on = ["catpack_bins_megahit_metabat2"]
 description = "CAT_pack add_names of the MEGAHIT MetaBAT2 classification (upstream CATPACK_ADDNAMES_BINS, --only_official unless cat_allow_unofficial_lineages)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
-if [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain a tax/ directory (a CAT_prepare archive or unpacked directory)" 1>&2
-    exit 1
-fi
-mkdir -p {config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins
-mkdir -p .tmp/catpack_addnames_megahit_metabat2_{sample} && cd .tmp/catpack_addnames_megahit_metabat2_{sample}
-if [ -s "$wd/{input[0]}" ]; then
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
+[ -n "$tax_dir" ] || { echo "cat_db: the database must contain a tax/ directory" 1>&2; exit 1; }
+in="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins/MEGAHIT-MetaBAT2-{sample}-bins.bin2classification.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins/MEGAHIT-MetaBAT2-{sample}-bins_bin2classification.names.txt"
+[ -f "$in" ] || { echo "catpack add_names: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="MEGAHIT-MetaBAT2-{sample}-bins"
+if [ -s "$in" ]; then
     only_official="--only_official"
-    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then
-        only_official=""
-    fi
-    CAT_pack add_names \\
-        $only_official \\
-        -i "$wd/{input[0]}" \\
-        -t "$wd/$tax_dir" \\
-        -o MEGAHIT-MetaBAT2-{sample}-bins_bin2classification.names.txt
-    mv MEGAHIT-MetaBAT2-{sample}-bins_bin2classification.names.txt "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins/"
+    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then only_official=""; fi
+    CAT_pack add_names $only_official -i "$in" -t "$tax_dir" -o "$prefix"_bin2classification.names.txt
+    [ -s "$prefix"_bin2classification.names.txt ] || { echo "catpack add_names: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_bin2classification.names.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins/MEGAHIT-MetaBAT2-{sample}-bins_bin2classification.names.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_addnames_megahit_metabat2_{sample}
 """
 
 [rules.resources]
@@ -1003,7 +1145,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_summarise_megahit_metabat2"
-when = "config.cat_db && !config.cat_allow_unofficial_lineages"
+when = "(config.cat_db && !config.cat_allow_unofficial_lineages) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins/MEGAHIT-MetaBAT2-{sample}-bins_bin2classification.names.txt",
     "intermediates/cat_db/db",
@@ -1014,19 +1157,25 @@ output = [
 depends_on = ["catpack_addnames_megahit_metabat2"]
 description = "CAT_pack summarise of the MEGAHIT MetaBAT2 names (upstream CATPACK_SUMMARISE_BINS, only when cat_allow_unofficial_lineages=false)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins
-mkdir -p .tmp/catpack_summarise_megahit_metabat2_{sample} && cd .tmp/catpack_summarise_megahit_metabat2_{sample}
-if [ -s "$wd/{input[0]}" ]; then
-    CAT_pack summarise \\
-        -i "$wd/{input[0]}" \\
-        -o MEGAHIT-MetaBAT2-{sample}-bins_summary.txt
-    mv MEGAHIT-MetaBAT2-{sample}-bins_summary.txt "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins/"
+in="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins/MEGAHIT-MetaBAT2-{sample}-bins_bin2classification.names.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins/MEGAHIT-MetaBAT2-{sample}-bins_summary.txt"
+[ -f "$in" ] || { echo "catpack summarise: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="MEGAHIT-MetaBAT2-{sample}-bins"
+if [ -s "$in" ]; then
+    CAT_pack summarise -i "$in" -o "$prefix"_summary.txt
+    [ -s "$prefix"_summary.txt ] || { echo "catpack summarise: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_summary.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins/MEGAHIT-MetaBAT2-{sample}-bins_summary.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_summarise_megahit_metabat2_{sample}
 """
 
 [rules.resources]
@@ -1039,7 +1188,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_bins_megahit_maxbin2"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
     "intermediates/cat_db/db",
@@ -1052,40 +1202,52 @@ output = [
 depends_on = ["maxbin2_megahit", "cat_db_preparation"]
 description = "CAT_pack bins classification of the MEGAHIT MaxBin2 bins (upstream CATPACK_BINS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain db/ and tax/ directories (a CAT_prepare archive or unpacked directory)" 1>&2
+    echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_bins_megahit_maxbin2_{sample} && cd .tmp/catpack_bins_megahit_maxbin2_{sample}
-mkdir -p input_bins
-for f in "$wd"/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}*.fa.gz; do
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-maxbin2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p input_seqs
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_bins/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_bins/* >/dev/null 2>&1; then
-    CAT_pack bins \\
-        -n {threads} \\
-        -b input_bins/ \\
-        -d "$wd/$db_dir" \\
-        -t "$wd/$tax_dir" \\
-        -s .fa \\
-        -o MEGAHIT-MaxBin2-{sample}-bins
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins"
-    mv MEGAHIT-MaxBin2-{sample}-bins.* "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins/" 2>/dev/null || true
+prefix="MEGAHIT-MaxBin2-{sample}-bins"
+if [ "$n" -gt 0 ]; then
+    CAT_pack bins \
+        -n 6 \
+        -b input_seqs/ \
+        -d "$db_dir" \
+        -t "$tax_dir" \
+        -s .fa \
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # zero-bin group: emit the empty artifacts so the declared-output
-    # contract holds
-    echo "catpack: no bins matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins/MEGAHIT-MaxBin2-{sample}-bins.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins/MEGAHIT-MaxBin2-{sample}-bins.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins/MEGAHIT-MaxBin2-{sample}-bins.log"
+    echo "catpack: no bins input FASTA matched for MEGAHIT/MaxBin2/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 bins bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_bins_megahit_maxbin2_{sample}
 """
 
 [rules.resources]
@@ -1098,7 +1260,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_addnames_megahit_maxbin2"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins/MEGAHIT-MaxBin2-{sample}-bins.bin2classification.txt",
     "intermediates/cat_db/db",
@@ -1109,30 +1272,29 @@ output = [
 depends_on = ["catpack_bins_megahit_maxbin2"]
 description = "CAT_pack add_names of the MEGAHIT MaxBin2 classification (upstream CATPACK_ADDNAMES_BINS, --only_official unless cat_allow_unofficial_lineages)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
-if [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain a tax/ directory (a CAT_prepare archive or unpacked directory)" 1>&2
-    exit 1
-fi
-mkdir -p {config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins
-mkdir -p .tmp/catpack_addnames_megahit_maxbin2_{sample} && cd .tmp/catpack_addnames_megahit_maxbin2_{sample}
-if [ -s "$wd/{input[0]}" ]; then
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
+[ -n "$tax_dir" ] || { echo "cat_db: the database must contain a tax/ directory" 1>&2; exit 1; }
+in="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins/MEGAHIT-MaxBin2-{sample}-bins.bin2classification.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins/MEGAHIT-MaxBin2-{sample}-bins_bin2classification.names.txt"
+[ -f "$in" ] || { echo "catpack add_names: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="MEGAHIT-MaxBin2-{sample}-bins"
+if [ -s "$in" ]; then
     only_official="--only_official"
-    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then
-        only_official=""
-    fi
-    CAT_pack add_names \\
-        $only_official \\
-        -i "$wd/{input[0]}" \\
-        -t "$wd/$tax_dir" \\
-        -o MEGAHIT-MaxBin2-{sample}-bins_bin2classification.names.txt
-    mv MEGAHIT-MaxBin2-{sample}-bins_bin2classification.names.txt "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins/"
+    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then only_official=""; fi
+    CAT_pack add_names $only_official -i "$in" -t "$tax_dir" -o "$prefix"_bin2classification.names.txt
+    [ -s "$prefix"_bin2classification.names.txt ] || { echo "catpack add_names: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_bin2classification.names.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins/MEGAHIT-MaxBin2-{sample}-bins_bin2classification.names.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_addnames_megahit_maxbin2_{sample}
 """
 
 [rules.resources]
@@ -1145,7 +1307,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_summarise_megahit_maxbin2"
-when = "config.cat_db && !config.cat_allow_unofficial_lineages"
+when = "(config.cat_db && !config.cat_allow_unofficial_lineages) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins/MEGAHIT-MaxBin2-{sample}-bins_bin2classification.names.txt",
     "intermediates/cat_db/db",
@@ -1156,19 +1319,25 @@ output = [
 depends_on = ["catpack_addnames_megahit_maxbin2"]
 description = "CAT_pack summarise of the MEGAHIT MaxBin2 names (upstream CATPACK_SUMMARISE_BINS, only when cat_allow_unofficial_lineages=false)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins
-mkdir -p .tmp/catpack_summarise_megahit_maxbin2_{sample} && cd .tmp/catpack_summarise_megahit_maxbin2_{sample}
-if [ -s "$wd/{input[0]}" ]; then
-    CAT_pack summarise \\
-        -i "$wd/{input[0]}" \\
-        -o MEGAHIT-MaxBin2-{sample}-bins_summary.txt
-    mv MEGAHIT-MaxBin2-{sample}-bins_summary.txt "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins/"
+in="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins/MEGAHIT-MaxBin2-{sample}-bins_bin2classification.names.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins/MEGAHIT-MaxBin2-{sample}-bins_summary.txt"
+[ -f "$in" ] || { echo "catpack summarise: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="MEGAHIT-MaxBin2-{sample}-bins"
+if [ -s "$in" ]; then
+    CAT_pack summarise -i "$in" -o "$prefix"_summary.txt
+    [ -s "$prefix"_summary.txt ] || { echo "catpack summarise: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_summary.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins/MEGAHIT-MaxBin2-{sample}-bins_summary.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_summarise_megahit_maxbin2_{sample}
 """
 
 [rules.resources]
@@ -1181,7 +1350,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_bins_megahit_concoct"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/bins",
     "intermediates/cat_db/db",
@@ -1194,40 +1364,52 @@ output = [
 depends_on = ["concoct_extract_megahit", "cat_db_preparation"]
 description = "CAT_pack bins classification of the MEGAHIT CONCOCT bins (upstream CATPACK_BINS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain db/ and tax/ directories (a CAT_prepare archive or unpacked directory)" 1>&2
+    echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_bins_megahit_concoct_{sample} && cd .tmp/catpack_bins_megahit_concoct_{sample}
-mkdir -p input_bins
-for f in "$wd"/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}*.fa.gz; do
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-concoct-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p input_seqs
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_bins/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_bins/* >/dev/null 2>&1; then
-    CAT_pack bins \\
-        -n {threads} \\
-        -b input_bins/ \\
-        -d "$wd/$db_dir" \\
-        -t "$wd/$tax_dir" \\
-        -s .fa \\
-        -o MEGAHIT-CONCOCT-{sample}-bins
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins"
-    mv MEGAHIT-CONCOCT-{sample}-bins.* "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins/" 2>/dev/null || true
+prefix="MEGAHIT-CONCOCT-{sample}-bins"
+if [ "$n" -gt 0 ]; then
+    CAT_pack bins \
+        -n 6 \
+        -b input_seqs/ \
+        -d "$db_dir" \
+        -t "$tax_dir" \
+        -s .fa \
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # zero-bin group: emit the empty artifacts so the declared-output
-    # contract holds
-    echo "catpack: no bins matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins/MEGAHIT-CONCOCT-{sample}-bins.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins/MEGAHIT-CONCOCT-{sample}-bins.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins/MEGAHIT-CONCOCT-{sample}-bins.log"
+    echo "catpack: no bins input FASTA matched for MEGAHIT/CONCOCT/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 bins bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_bins_megahit_concoct_{sample}
 """
 
 [rules.resources]
@@ -1240,7 +1422,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_addnames_megahit_concoct"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins/MEGAHIT-CONCOCT-{sample}-bins.bin2classification.txt",
     "intermediates/cat_db/db",
@@ -1251,30 +1434,29 @@ output = [
 depends_on = ["catpack_bins_megahit_concoct"]
 description = "CAT_pack add_names of the MEGAHIT CONCOCT classification (upstream CATPACK_ADDNAMES_BINS, --only_official unless cat_allow_unofficial_lineages)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
-if [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain a tax/ directory (a CAT_prepare archive or unpacked directory)" 1>&2
-    exit 1
-fi
-mkdir -p {config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins
-mkdir -p .tmp/catpack_addnames_megahit_concoct_{sample} && cd .tmp/catpack_addnames_megahit_concoct_{sample}
-if [ -s "$wd/{input[0]}" ]; then
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
+[ -n "$tax_dir" ] || { echo "cat_db: the database must contain a tax/ directory" 1>&2; exit 1; }
+in="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins/MEGAHIT-CONCOCT-{sample}-bins.bin2classification.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins/MEGAHIT-CONCOCT-{sample}-bins_bin2classification.names.txt"
+[ -f "$in" ] || { echo "catpack add_names: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="MEGAHIT-CONCOCT-{sample}-bins"
+if [ -s "$in" ]; then
     only_official="--only_official"
-    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then
-        only_official=""
-    fi
-    CAT_pack add_names \\
-        $only_official \\
-        -i "$wd/{input[0]}" \\
-        -t "$wd/$tax_dir" \\
-        -o MEGAHIT-CONCOCT-{sample}-bins_bin2classification.names.txt
-    mv MEGAHIT-CONCOCT-{sample}-bins_bin2classification.names.txt "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins/"
+    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then only_official=""; fi
+    CAT_pack add_names $only_official -i "$in" -t "$tax_dir" -o "$prefix"_bin2classification.names.txt
+    [ -s "$prefix"_bin2classification.names.txt ] || { echo "catpack add_names: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_bin2classification.names.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins/MEGAHIT-CONCOCT-{sample}-bins_bin2classification.names.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_addnames_megahit_concoct_{sample}
 """
 
 [rules.resources]
@@ -1287,7 +1469,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_summarise_megahit_concoct"
-when = "config.cat_db && !config.cat_allow_unofficial_lineages"
+when = "(config.cat_db && !config.cat_allow_unofficial_lineages) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins/MEGAHIT-CONCOCT-{sample}-bins_bin2classification.names.txt",
     "intermediates/cat_db/db",
@@ -1298,19 +1481,25 @@ output = [
 depends_on = ["catpack_addnames_megahit_concoct"]
 description = "CAT_pack summarise of the MEGAHIT CONCOCT names (upstream CATPACK_SUMMARISE_BINS, only when cat_allow_unofficial_lineages=false)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins
-mkdir -p .tmp/catpack_summarise_megahit_concoct_{sample} && cd .tmp/catpack_summarise_megahit_concoct_{sample}
-if [ -s "$wd/{input[0]}" ]; then
-    CAT_pack summarise \\
-        -i "$wd/{input[0]}" \\
-        -o MEGAHIT-CONCOCT-{sample}-bins_summary.txt
-    mv MEGAHIT-CONCOCT-{sample}-bins_summary.txt "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins/"
+in="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins/MEGAHIT-CONCOCT-{sample}-bins_bin2classification.names.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins/MEGAHIT-CONCOCT-{sample}-bins_summary.txt"
+[ -f "$in" ] || { echo "catpack summarise: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="MEGAHIT-CONCOCT-{sample}-bins"
+if [ -s "$in" ]; then
+    CAT_pack summarise -i "$in" -o "$prefix"_summary.txt
+    [ -s "$prefix"_summary.txt ] || { echo "catpack summarise: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_summary.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins/MEGAHIT-CONCOCT-{sample}-bins_summary.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_summarise_megahit_concoct_{sample}
 """
 
 [rules.resources]
@@ -1323,7 +1512,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_bins_megahit_comebin"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
     "intermediates/cat_db/db",
@@ -1336,40 +1526,52 @@ output = [
 depends_on = ["comebin_megahit", "cat_db_preparation"]
 description = "CAT_pack bins classification of the MEGAHIT COMEBin bins (upstream CATPACK_BINS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain db/ and tax/ directories (a CAT_prepare archive or unpacked directory)" 1>&2
+    echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_bins_megahit_comebin_{sample} && cd .tmp/catpack_bins_megahit_comebin_{sample}
-mkdir -p input_bins
-for f in "$wd"/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}*.fa.gz; do
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-comebin-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p input_seqs
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_bins/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_bins/* >/dev/null 2>&1; then
-    CAT_pack bins \\
-        -n {threads} \\
-        -b input_bins/ \\
-        -d "$wd/$db_dir" \\
-        -t "$wd/$tax_dir" \\
-        -s .fa \\
-        -o MEGAHIT-COMEBin-{sample}-bins
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins"
-    mv MEGAHIT-COMEBin-{sample}-bins.* "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins/" 2>/dev/null || true
+prefix="MEGAHIT-COMEBin-{sample}-bins"
+if [ "$n" -gt 0 ]; then
+    CAT_pack bins \
+        -n 6 \
+        -b input_seqs/ \
+        -d "$db_dir" \
+        -t "$tax_dir" \
+        -s .fa \
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # zero-bin group: emit the empty artifacts so the declared-output
-    # contract holds
-    echo "catpack: no bins matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins/MEGAHIT-COMEBin-{sample}-bins.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins/MEGAHIT-COMEBin-{sample}-bins.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins/MEGAHIT-COMEBin-{sample}-bins.log"
+    echo "catpack: no bins input FASTA matched for MEGAHIT/COMEBin/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 bins bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_bins_megahit_comebin_{sample}
 """
 
 [rules.resources]
@@ -1382,7 +1584,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_addnames_megahit_comebin"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins/MEGAHIT-COMEBin-{sample}-bins.bin2classification.txt",
     "intermediates/cat_db/db",
@@ -1393,30 +1596,29 @@ output = [
 depends_on = ["catpack_bins_megahit_comebin"]
 description = "CAT_pack add_names of the MEGAHIT COMEBin classification (upstream CATPACK_ADDNAMES_BINS, --only_official unless cat_allow_unofficial_lineages)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
-if [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain a tax/ directory (a CAT_prepare archive or unpacked directory)" 1>&2
-    exit 1
-fi
-mkdir -p {config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins
-mkdir -p .tmp/catpack_addnames_megahit_comebin_{sample} && cd .tmp/catpack_addnames_megahit_comebin_{sample}
-if [ -s "$wd/{input[0]}" ]; then
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
+[ -n "$tax_dir" ] || { echo "cat_db: the database must contain a tax/ directory" 1>&2; exit 1; }
+in="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins/MEGAHIT-COMEBin-{sample}-bins.bin2classification.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins/MEGAHIT-COMEBin-{sample}-bins_bin2classification.names.txt"
+[ -f "$in" ] || { echo "catpack add_names: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="MEGAHIT-COMEBin-{sample}-bins"
+if [ -s "$in" ]; then
     only_official="--only_official"
-    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then
-        only_official=""
-    fi
-    CAT_pack add_names \\
-        $only_official \\
-        -i "$wd/{input[0]}" \\
-        -t "$wd/$tax_dir" \\
-        -o MEGAHIT-COMEBin-{sample}-bins_bin2classification.names.txt
-    mv MEGAHIT-COMEBin-{sample}-bins_bin2classification.names.txt "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins/"
+    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then only_official=""; fi
+    CAT_pack add_names $only_official -i "$in" -t "$tax_dir" -o "$prefix"_bin2classification.names.txt
+    [ -s "$prefix"_bin2classification.names.txt ] || { echo "catpack add_names: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_bin2classification.names.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins/MEGAHIT-COMEBin-{sample}-bins_bin2classification.names.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_addnames_megahit_comebin_{sample}
 """
 
 [rules.resources]
@@ -1429,7 +1631,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_summarise_megahit_comebin"
-when = "config.cat_db && !config.cat_allow_unofficial_lineages"
+when = "(config.cat_db && !config.cat_allow_unofficial_lineages) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins/MEGAHIT-COMEBin-{sample}-bins_bin2classification.names.txt",
     "intermediates/cat_db/db",
@@ -1440,19 +1643,25 @@ output = [
 depends_on = ["catpack_addnames_megahit_comebin"]
 description = "CAT_pack summarise of the MEGAHIT COMEBin names (upstream CATPACK_SUMMARISE_BINS, only when cat_allow_unofficial_lineages=false)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins
-mkdir -p .tmp/catpack_summarise_megahit_comebin_{sample} && cd .tmp/catpack_summarise_megahit_comebin_{sample}
-if [ -s "$wd/{input[0]}" ]; then
-    CAT_pack summarise \\
-        -i "$wd/{input[0]}" \\
-        -o MEGAHIT-COMEBin-{sample}-bins_summary.txt
-    mv MEGAHIT-COMEBin-{sample}-bins_summary.txt "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins/"
+in="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins/MEGAHIT-COMEBin-{sample}-bins_bin2classification.names.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins/MEGAHIT-COMEBin-{sample}-bins_summary.txt"
+[ -f "$in" ] || { echo "catpack summarise: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="MEGAHIT-COMEBin-{sample}-bins"
+if [ -s "$in" ]; then
+    CAT_pack summarise -i "$in" -o "$prefix"_summary.txt
+    [ -s "$prefix"_summary.txt ] || { echo "catpack summarise: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_summary.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins/MEGAHIT-COMEBin-{sample}-bins_summary.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_summarise_megahit_comebin_{sample}
 """
 
 [rules.resources]
@@ -1465,7 +1674,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_bins_megahit_metabinner"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/bins",
     "intermediates/cat_db/db",
@@ -1478,40 +1688,52 @@ output = [
 depends_on = ["metabinner_bins_megahit", "cat_db_preparation"]
 description = "CAT_pack bins classification of the MEGAHIT MetaBinner bins (upstream CATPACK_BINS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain db/ and tax/ directories (a CAT_prepare archive or unpacked directory)" 1>&2
+    echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_bins_megahit_metabinner_{sample} && cd .tmp/catpack_bins_megahit_metabinner_{sample}
-mkdir -p input_bins
-for f in "$wd"/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}*.fa.gz; do
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-metabinner-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p input_seqs
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_bins/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_bins/* >/dev/null 2>&1; then
-    CAT_pack bins \\
-        -n {threads} \\
-        -b input_bins/ \\
-        -d "$wd/$db_dir" \\
-        -t "$wd/$tax_dir" \\
-        -s .fa \\
-        -o MEGAHIT-MetaBinner-{sample}-bins
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins"
-    mv MEGAHIT-MetaBinner-{sample}-bins.* "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins/" 2>/dev/null || true
+prefix="MEGAHIT-MetaBinner-{sample}-bins"
+if [ "$n" -gt 0 ]; then
+    CAT_pack bins \
+        -n 6 \
+        -b input_seqs/ \
+        -d "$db_dir" \
+        -t "$tax_dir" \
+        -s .fa \
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # zero-bin group: emit the empty artifacts so the declared-output
-    # contract holds
-    echo "catpack: no bins matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins/MEGAHIT-MetaBinner-{sample}-bins.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins/MEGAHIT-MetaBinner-{sample}-bins.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins/MEGAHIT-MetaBinner-{sample}-bins.log"
+    echo "catpack: no bins input FASTA matched for MEGAHIT/MetaBinner/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 bins bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_bins_megahit_metabinner_{sample}
 """
 
 [rules.resources]
@@ -1524,7 +1746,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_addnames_megahit_metabinner"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins/MEGAHIT-MetaBinner-{sample}-bins.bin2classification.txt",
     "intermediates/cat_db/db",
@@ -1535,30 +1758,29 @@ output = [
 depends_on = ["catpack_bins_megahit_metabinner"]
 description = "CAT_pack add_names of the MEGAHIT MetaBinner classification (upstream CATPACK_ADDNAMES_BINS, --only_official unless cat_allow_unofficial_lineages)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
-if [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain a tax/ directory (a CAT_prepare archive or unpacked directory)" 1>&2
-    exit 1
-fi
-mkdir -p {config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins
-mkdir -p .tmp/catpack_addnames_megahit_metabinner_{sample} && cd .tmp/catpack_addnames_megahit_metabinner_{sample}
-if [ -s "$wd/{input[0]}" ]; then
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
+[ -n "$tax_dir" ] || { echo "cat_db: the database must contain a tax/ directory" 1>&2; exit 1; }
+in="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins/MEGAHIT-MetaBinner-{sample}-bins.bin2classification.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins/MEGAHIT-MetaBinner-{sample}-bins_bin2classification.names.txt"
+[ -f "$in" ] || { echo "catpack add_names: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="MEGAHIT-MetaBinner-{sample}-bins"
+if [ -s "$in" ]; then
     only_official="--only_official"
-    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then
-        only_official=""
-    fi
-    CAT_pack add_names \\
-        $only_official \\
-        -i "$wd/{input[0]}" \\
-        -t "$wd/$tax_dir" \\
-        -o MEGAHIT-MetaBinner-{sample}-bins_bin2classification.names.txt
-    mv MEGAHIT-MetaBinner-{sample}-bins_bin2classification.names.txt "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins/"
+    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then only_official=""; fi
+    CAT_pack add_names $only_official -i "$in" -t "$tax_dir" -o "$prefix"_bin2classification.names.txt
+    [ -s "$prefix"_bin2classification.names.txt ] || { echo "catpack add_names: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_bin2classification.names.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins/MEGAHIT-MetaBinner-{sample}-bins_bin2classification.names.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_addnames_megahit_metabinner_{sample}
 """
 
 [rules.resources]
@@ -1571,7 +1793,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_summarise_megahit_metabinner"
-when = "config.cat_db && !config.cat_allow_unofficial_lineages"
+when = "(config.cat_db && !config.cat_allow_unofficial_lineages) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins/MEGAHIT-MetaBinner-{sample}-bins_bin2classification.names.txt",
     "intermediates/cat_db/db",
@@ -1582,19 +1805,25 @@ output = [
 depends_on = ["catpack_addnames_megahit_metabinner"]
 description = "CAT_pack summarise of the MEGAHIT MetaBinner names (upstream CATPACK_SUMMARISE_BINS, only when cat_allow_unofficial_lineages=false)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins
-mkdir -p .tmp/catpack_summarise_megahit_metabinner_{sample} && cd .tmp/catpack_summarise_megahit_metabinner_{sample}
-if [ -s "$wd/{input[0]}" ]; then
-    CAT_pack summarise \\
-        -i "$wd/{input[0]}" \\
-        -o MEGAHIT-MetaBinner-{sample}-bins_summary.txt
-    mv MEGAHIT-MetaBinner-{sample}-bins_summary.txt "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins/"
+in="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins/MEGAHIT-MetaBinner-{sample}-bins_bin2classification.names.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins/MEGAHIT-MetaBinner-{sample}-bins_summary.txt"
+[ -f "$in" ] || { echo "catpack summarise: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="MEGAHIT-MetaBinner-{sample}-bins"
+if [ -s "$in" ]; then
+    CAT_pack summarise -i "$in" -o "$prefix"_summary.txt
+    [ -s "$prefix"_summary.txt ] || { echo "catpack summarise: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_summary.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins/MEGAHIT-MetaBinner-{sample}-bins_summary.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_summarise_megahit_metabinner_{sample}
 """
 
 [rules.resources]
@@ -1607,7 +1836,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_bins_megahit_semibin2"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
     "intermediates/cat_db/db",
@@ -1620,40 +1850,52 @@ output = [
 depends_on = ["semibin_megahit", "cat_db_preparation"]
 description = "CAT_pack bins classification of the MEGAHIT SemiBin2 bins (upstream CATPACK_BINS)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain db/ and tax/ directories (a CAT_prepare archive or unpacked directory)" 1>&2
+    echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_bins_megahit_semibin2_{sample} && cd .tmp/catpack_bins_megahit_semibin2_{sample}
-mkdir -p input_bins
-for f in "$wd"/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}*.fa.gz; do
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-semibin2-bins-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mkdir -p input_seqs
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_bins/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_bins/* >/dev/null 2>&1; then
-    CAT_pack bins \\
-        -n {threads} \\
-        -b input_bins/ \\
-        -d "$wd/$db_dir" \\
-        -t "$wd/$tax_dir" \\
-        -s .fa \\
-        -o MEGAHIT-SemiBin2-{sample}-bins
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins"
-    mv MEGAHIT-SemiBin2-{sample}-bins.* "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins/" 2>/dev/null || true
+prefix="MEGAHIT-SemiBin2-{sample}-bins"
+if [ "$n" -gt 0 ]; then
+    CAT_pack bins \
+        -n 6 \
+        -b input_seqs/ \
+        -d "$db_dir" \
+        -t "$tax_dir" \
+        -s .fa \
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # zero-bin group: emit the empty artifacts so the declared-output
-    # contract holds
-    echo "catpack: no bins matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins/MEGAHIT-SemiBin2-{sample}-bins.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins/MEGAHIT-SemiBin2-{sample}-bins.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins/MEGAHIT-SemiBin2-{sample}-bins.log"
+    echo "catpack: no bins input FASTA matched for MEGAHIT/SemiBin2/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 bins bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_bins_megahit_semibin2_{sample}
 """
 
 [rules.resources]
@@ -1666,7 +1908,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_addnames_megahit_semibin2"
-when = "config.cat_db"
+when = "(config.cat_db) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins/MEGAHIT-SemiBin2-{sample}-bins.bin2classification.txt",
     "intermediates/cat_db/db",
@@ -1677,30 +1920,29 @@ output = [
 depends_on = ["catpack_bins_megahit_semibin2"]
 description = "CAT_pack add_names of the MEGAHIT SemiBin2 classification (upstream CATPACK_ADDNAMES_BINS, --only_official unless cat_allow_unofficial_lineages)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
-if [ -z "$tax_dir" ]; then
-    echo "cat_db: the database must contain a tax/ directory (a CAT_prepare archive or unpacked directory)" 1>&2
-    exit 1
-fi
-mkdir -p {config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins
-mkdir -p .tmp/catpack_addnames_megahit_semibin2_{sample} && cd .tmp/catpack_addnames_megahit_semibin2_{sample}
-if [ -s "$wd/{input[0]}" ]; then
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
+[ -n "$tax_dir" ] || { echo "cat_db: the database must contain a tax/ directory" 1>&2; exit 1; }
+in="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins/MEGAHIT-SemiBin2-{sample}-bins.bin2classification.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins/MEGAHIT-SemiBin2-{sample}-bins_bin2classification.names.txt"
+[ -f "$in" ] || { echo "catpack add_names: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="MEGAHIT-SemiBin2-{sample}-bins"
+if [ -s "$in" ]; then
     only_official="--only_official"
-    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then
-        only_official=""
-    fi
-    CAT_pack add_names \\
-        $only_official \\
-        -i "$wd/{input[0]}" \\
-        -t "$wd/$tax_dir" \\
-        -o MEGAHIT-SemiBin2-{sample}-bins_bin2classification.names.txt
-    mv MEGAHIT-SemiBin2-{sample}-bins_bin2classification.names.txt "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins/"
+    if [ "{config.cat_allow_unofficial_lineages}" = "true" ]; then only_official=""; fi
+    CAT_pack add_names $only_official -i "$in" -t "$tax_dir" -o "$prefix"_bin2classification.names.txt
+    [ -s "$prefix"_bin2classification.names.txt ] || { echo "catpack add_names: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_bin2classification.names.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins/MEGAHIT-SemiBin2-{sample}-bins_bin2classification.names.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_addnames_megahit_semibin2_{sample}
 """
 
 [rules.resources]
@@ -1713,7 +1955,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_summarise_megahit_semibin2"
-when = "config.cat_db && !config.cat_allow_unofficial_lineages"
+when = "(config.cat_db && !config.cat_allow_unofficial_lineages) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins/MEGAHIT-SemiBin2-{sample}-bins_bin2classification.names.txt",
     "intermediates/cat_db/db",
@@ -1724,19 +1967,25 @@ output = [
 depends_on = ["catpack_addnames_megahit_semibin2"]
 description = "CAT_pack summarise of the MEGAHIT SemiBin2 names (upstream CATPACK_SUMMARISE_BINS, only when cat_allow_unofficial_lineages=false)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins
-mkdir -p .tmp/catpack_summarise_megahit_semibin2_{sample} && cd .tmp/catpack_summarise_megahit_semibin2_{sample}
-if [ -s "$wd/{input[0]}" ]; then
-    CAT_pack summarise \\
-        -i "$wd/{input[0]}" \\
-        -o MEGAHIT-SemiBin2-{sample}-bins_summary.txt
-    mv MEGAHIT-SemiBin2-{sample}-bins_summary.txt "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins/"
+in="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins/MEGAHIT-SemiBin2-{sample}-bins_bin2classification.names.txt"
+out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins/MEGAHIT-SemiBin2-{sample}-bins_summary.txt"
+[ -f "$in" ] || { echo "catpack summarise: missing input $in" 1>&2; exit 1; }
+rm -f "$out"
+mkdir -p "$(dirname "$out")"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+prefix="MEGAHIT-SemiBin2-{sample}-bins"
+if [ -s "$in" ]; then
+    CAT_pack summarise -i "$in" -o "$prefix"_summary.txt
+    [ -s "$prefix"_summary.txt ] || { echo "catpack summarise: missing/empty output for {sample}" 1>&2; exit 1; }
+    mv "$prefix"_summary.txt "$out"
 else
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins/MEGAHIT-SemiBin2-{sample}-bins_summary.txt"
+    : > "$out"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_summarise_megahit_semibin2_{sample}
 """
 
 [rules.resources]
@@ -1749,7 +1998,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_unbinned_spades_metabat2"
-when = "config.cat_db && config.cat_classify_unbinned"
+when = "(config.cat_db && config.cat_classify_unbinned) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
     "intermediates/cat_db/db",
@@ -1762,40 +2012,52 @@ output = [
 depends_on = ["split_fasta_metabat2_spades", "cat_db_preparation"]
 description = "CAT_pack classification of the SPAdes MetaBAT2 unbinned contig chunks (upstream CATPACK_UNBINS, --cat_classify_unbinned)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
     echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_unbinned_spades_metabat2_{sample} && cd .tmp/catpack_unbinned_spades_metabat2_{sample}
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/unbinned"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-metabat2-unbinned-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 mkdir -p input_seqs
-for f in "$wd"/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}*[0-9].fa.gz; do
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}"[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_seqs/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_seqs/* >/dev/null 2>&1; then
+prefix="SPAdes-MetaBAT2-{sample}-unbinned"
+if [ "$n" -gt 0 ]; then
     CAT_pack bins \
-        -n {threads} \
+        -n 6 \
         -b input_seqs/ \
-        -d "$wd/$db_dir" \
-        -t "$wd/$tax_dir" \
+        -d "$db_dir" \
+        -t "$tax_dir" \
         -s .fa \
-        -o SPAdes-MetaBAT2-{sample}-unbinned
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/unbinned"
-    mv SPAdes-MetaBAT2-{sample}-unbinned.* "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/unbinned/" 2>/dev/null || true
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # no unbinned chunks survived the min-length filter: emit empty
-    # artifacts so the declared-output contract holds
-    echo "catpack unbinned: no chunks matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/unbinned"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/unbinned/SPAdes-MetaBAT2-{sample}-unbinned.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/unbinned/SPAdes-MetaBAT2-{sample}-unbinned.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/unbinned/SPAdes-MetaBAT2-{sample}-unbinned.log"
+    echo "catpack: no unbinned input FASTA matched for SPAdes/MetaBAT2/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 unbinned bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_unbinned_spades_metabat2_{sample}
 """
 
 [rules.resources]
@@ -1808,7 +2070,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_unbinned_megahit_metabat2"
-when = "config.cat_db && config.cat_classify_unbinned"
+when = "(config.cat_db && config.cat_classify_unbinned) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
     "intermediates/cat_db/db",
@@ -1821,40 +2084,52 @@ output = [
 depends_on = ["split_fasta_metabat2_megahit", "cat_db_preparation"]
 description = "CAT_pack classification of the MEGAHIT MetaBAT2 unbinned contig chunks (upstream CATPACK_UNBINS, --cat_classify_unbinned)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
     echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_unbinned_megahit_metabat2_{sample} && cd .tmp/catpack_unbinned_megahit_metabat2_{sample}
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/unbinned"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-metabat2-unbinned-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 mkdir -p input_seqs
-for f in "$wd"/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}*[0-9].fa.gz; do
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}"[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_seqs/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_seqs/* >/dev/null 2>&1; then
+prefix="MEGAHIT-MetaBAT2-{sample}-unbinned"
+if [ "$n" -gt 0 ]; then
     CAT_pack bins \
-        -n {threads} \
+        -n 6 \
         -b input_seqs/ \
-        -d "$wd/$db_dir" \
-        -t "$wd/$tax_dir" \
+        -d "$db_dir" \
+        -t "$tax_dir" \
         -s .fa \
-        -o MEGAHIT-MetaBAT2-{sample}-unbinned
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/unbinned"
-    mv MEGAHIT-MetaBAT2-{sample}-unbinned.* "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/unbinned/" 2>/dev/null || true
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # no unbinned chunks survived the min-length filter: emit empty
-    # artifacts so the declared-output contract holds
-    echo "catpack unbinned: no chunks matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/unbinned"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/unbinned/MEGAHIT-MetaBAT2-{sample}-unbinned.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/unbinned/MEGAHIT-MetaBAT2-{sample}-unbinned.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/unbinned/MEGAHIT-MetaBAT2-{sample}-unbinned.log"
+    echo "catpack: no unbinned input FASTA matched for MEGAHIT/MetaBAT2/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 unbinned bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_unbinned_megahit_metabat2_{sample}
 """
 
 [rules.resources]
@@ -1867,7 +2142,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_unbinned_spades_maxbin2"
-when = "config.cat_db && config.cat_classify_unbinned"
+when = "(config.cat_db && config.cat_classify_unbinned) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
     "intermediates/cat_db/db",
@@ -1880,40 +2156,52 @@ output = [
 depends_on = ["split_fasta_maxbin2_spades", "cat_db_preparation"]
 description = "CAT_pack classification of the SPAdes MaxBin2 unbinned contig chunks (upstream CATPACK_UNBINS, --cat_classify_unbinned)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
     echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_unbinned_spades_maxbin2_{sample} && cd .tmp/catpack_unbinned_spades_maxbin2_{sample}
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/unbinned"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-maxbin2-unbinned-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 mkdir -p input_seqs
-for f in "$wd"/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}*[0-9].fa.gz; do
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}"[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_seqs/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_seqs/* >/dev/null 2>&1; then
+prefix="SPAdes-MaxBin2-{sample}-unbinned"
+if [ "$n" -gt 0 ]; then
     CAT_pack bins \
-        -n {threads} \
+        -n 6 \
         -b input_seqs/ \
-        -d "$wd/$db_dir" \
-        -t "$wd/$tax_dir" \
+        -d "$db_dir" \
+        -t "$tax_dir" \
         -s .fa \
-        -o SPAdes-MaxBin2-{sample}-unbinned
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/unbinned"
-    mv SPAdes-MaxBin2-{sample}-unbinned.* "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/unbinned/" 2>/dev/null || true
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # no unbinned chunks survived the min-length filter: emit empty
-    # artifacts so the declared-output contract holds
-    echo "catpack unbinned: no chunks matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/unbinned"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/unbinned/SPAdes-MaxBin2-{sample}-unbinned.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/unbinned/SPAdes-MaxBin2-{sample}-unbinned.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/unbinned/SPAdes-MaxBin2-{sample}-unbinned.log"
+    echo "catpack: no unbinned input FASTA matched for SPAdes/MaxBin2/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 unbinned bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_unbinned_spades_maxbin2_{sample}
 """
 
 [rules.resources]
@@ -1926,7 +2214,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_unbinned_megahit_maxbin2"
-when = "config.cat_db && config.cat_classify_unbinned"
+when = "(config.cat_db && config.cat_classify_unbinned) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
     "intermediates/cat_db/db",
@@ -1939,40 +2228,52 @@ output = [
 depends_on = ["split_fasta_maxbin2_megahit", "cat_db_preparation"]
 description = "CAT_pack classification of the MEGAHIT MaxBin2 unbinned contig chunks (upstream CATPACK_UNBINS, --cat_classify_unbinned)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
     echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_unbinned_megahit_maxbin2_{sample} && cd .tmp/catpack_unbinned_megahit_maxbin2_{sample}
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/unbinned"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-maxbin2-unbinned-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 mkdir -p input_seqs
-for f in "$wd"/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}*[0-9].fa.gz; do
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}"[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_seqs/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_seqs/* >/dev/null 2>&1; then
+prefix="MEGAHIT-MaxBin2-{sample}-unbinned"
+if [ "$n" -gt 0 ]; then
     CAT_pack bins \
-        -n {threads} \
+        -n 6 \
         -b input_seqs/ \
-        -d "$wd/$db_dir" \
-        -t "$wd/$tax_dir" \
+        -d "$db_dir" \
+        -t "$tax_dir" \
         -s .fa \
-        -o MEGAHIT-MaxBin2-{sample}-unbinned
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/unbinned"
-    mv MEGAHIT-MaxBin2-{sample}-unbinned.* "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/unbinned/" 2>/dev/null || true
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # no unbinned chunks survived the min-length filter: emit empty
-    # artifacts so the declared-output contract holds
-    echo "catpack unbinned: no chunks matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/unbinned"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/unbinned/MEGAHIT-MaxBin2-{sample}-unbinned.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/unbinned/MEGAHIT-MaxBin2-{sample}-unbinned.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/unbinned/MEGAHIT-MaxBin2-{sample}-unbinned.log"
+    echo "catpack: no unbinned input FASTA matched for MEGAHIT/MaxBin2/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 unbinned bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_unbinned_megahit_maxbin2_{sample}
 """
 
 [rules.resources]
@@ -1985,7 +2286,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_unbinned_spades_concoct"
-when = "config.cat_db && config.cat_classify_unbinned"
+when = "(config.cat_db && config.cat_classify_unbinned) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
     "intermediates/cat_db/db",
@@ -1998,40 +2300,52 @@ output = [
 depends_on = ["concoct_cutup_spades", "cat_db_preparation"]
 description = "CAT_pack classification of the SPAdes CONCOCT unbinned contig chunks (upstream CATPACK_UNBINS, --cat_classify_unbinned)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
     echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_unbinned_spades_concoct_{sample} && cd .tmp/catpack_unbinned_spades_concoct_{sample}
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/unbinned"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-concoct-unbinned-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 mkdir -p input_seqs
-for f in "$wd"/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}*[0-9].fa.gz; do
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-{sample}"[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_seqs/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_seqs/* >/dev/null 2>&1; then
+prefix="SPAdes-CONCOCT-{sample}-unbinned"
+if [ "$n" -gt 0 ]; then
     CAT_pack bins \
-        -n {threads} \
+        -n 6 \
         -b input_seqs/ \
-        -d "$wd/$db_dir" \
-        -t "$wd/$tax_dir" \
+        -d "$db_dir" \
+        -t "$tax_dir" \
         -s .fa \
-        -o SPAdes-CONCOCT-{sample}-unbinned
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/unbinned"
-    mv SPAdes-CONCOCT-{sample}-unbinned.* "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/unbinned/" 2>/dev/null || true
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # no unbinned chunks survived the min-length filter: emit empty
-    # artifacts so the declared-output contract holds
-    echo "catpack unbinned: no chunks matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/unbinned"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/unbinned/SPAdes-CONCOCT-{sample}-unbinned.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/unbinned/SPAdes-CONCOCT-{sample}-unbinned.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/unbinned/SPAdes-CONCOCT-{sample}-unbinned.log"
+    echo "catpack: no unbinned input FASTA matched for SPAdes/CONCOCT/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 unbinned bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_unbinned_spades_concoct_{sample}
 """
 
 [rules.resources]
@@ -2044,7 +2358,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_unbinned_megahit_concoct"
-when = "config.cat_db && config.cat_classify_unbinned"
+when = "(config.cat_db && config.cat_classify_unbinned) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
     "intermediates/cat_db/db",
@@ -2057,40 +2372,52 @@ output = [
 depends_on = ["concoct_cutup_megahit", "cat_db_preparation"]
 description = "CAT_pack classification of the MEGAHIT CONCOCT unbinned contig chunks (upstream CATPACK_UNBINS, --cat_classify_unbinned)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
     echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_unbinned_megahit_concoct_{sample} && cd .tmp/catpack_unbinned_megahit_concoct_{sample}
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/unbinned"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-concoct-unbinned-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 mkdir -p input_seqs
-for f in "$wd"/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}*[0-9].fa.gz; do
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned/MEGAHIT-CONCOCT-{sample}"[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_seqs/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_seqs/* >/dev/null 2>&1; then
+prefix="MEGAHIT-CONCOCT-{sample}-unbinned"
+if [ "$n" -gt 0 ]; then
     CAT_pack bins \
-        -n {threads} \
+        -n 6 \
         -b input_seqs/ \
-        -d "$wd/$db_dir" \
-        -t "$wd/$tax_dir" \
+        -d "$db_dir" \
+        -t "$tax_dir" \
         -s .fa \
-        -o MEGAHIT-CONCOCT-{sample}-unbinned
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/unbinned"
-    mv MEGAHIT-CONCOCT-{sample}-unbinned.* "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/unbinned/" 2>/dev/null || true
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # no unbinned chunks survived the min-length filter: emit empty
-    # artifacts so the declared-output contract holds
-    echo "catpack unbinned: no chunks matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/unbinned"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/unbinned/MEGAHIT-CONCOCT-{sample}-unbinned.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/unbinned/MEGAHIT-CONCOCT-{sample}-unbinned.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/unbinned/MEGAHIT-CONCOCT-{sample}-unbinned.log"
+    echo "catpack: no unbinned input FASTA matched for MEGAHIT/CONCOCT/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 unbinned bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_unbinned_megahit_concoct_{sample}
 """
 
 [rules.resources]
@@ -2103,7 +2430,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_unbinned_spades_comebin"
-when = "config.cat_db && config.cat_classify_unbinned"
+when = "(config.cat_db && config.cat_classify_unbinned) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
     "intermediates/cat_db/db",
@@ -2116,40 +2444,52 @@ output = [
 depends_on = ["comebin_spades", "cat_db_preparation"]
 description = "CAT_pack classification of the SPAdes COMEBin unbinned contig chunks (upstream CATPACK_UNBINS, --cat_classify_unbinned)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
     echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_unbinned_spades_comebin_{sample} && cd .tmp/catpack_unbinned_spades_comebin_{sample}
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/unbinned"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-comebin-unbinned-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 mkdir -p input_seqs
-for f in "$wd"/{config.out_dir}/GenomeBinning/COMEBin/unbinned/SPAdes-COMEBin-{sample}*[0-9].fa.gz; do
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/SPAdes-COMEBin-{sample}"[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_seqs/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_seqs/* >/dev/null 2>&1; then
+prefix="SPAdes-COMEBin-{sample}-unbinned"
+if [ "$n" -gt 0 ]; then
     CAT_pack bins \
-        -n {threads} \
+        -n 6 \
         -b input_seqs/ \
-        -d "$wd/$db_dir" \
-        -t "$wd/$tax_dir" \
+        -d "$db_dir" \
+        -t "$tax_dir" \
         -s .fa \
-        -o SPAdes-COMEBin-{sample}-unbinned
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/unbinned"
-    mv SPAdes-COMEBin-{sample}-unbinned.* "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/unbinned/" 2>/dev/null || true
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # no unbinned chunks survived the min-length filter: emit empty
-    # artifacts so the declared-output contract holds
-    echo "catpack unbinned: no chunks matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/unbinned"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/unbinned/SPAdes-COMEBin-{sample}-unbinned.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/unbinned/SPAdes-COMEBin-{sample}-unbinned.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/unbinned/SPAdes-COMEBin-{sample}-unbinned.log"
+    echo "catpack: no unbinned input FASTA matched for SPAdes/COMEBin/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 unbinned bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_unbinned_spades_comebin_{sample}
 """
 
 [rules.resources]
@@ -2162,7 +2502,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_unbinned_spades_metabinner"
-when = "config.cat_db && config.cat_classify_unbinned"
+when = "(config.cat_db && config.cat_classify_unbinned) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
     "intermediates/cat_db/db",
@@ -2175,40 +2516,52 @@ output = [
 depends_on = ["split_fasta_metabinner_spades", "cat_db_preparation"]
 description = "CAT_pack classification of the SPAdes MetaBinner unbinned contig chunks (upstream CATPACK_UNBINS, --cat_classify_unbinned)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
     echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_unbinned_spades_metabinner_{sample} && cd .tmp/catpack_unbinned_spades_metabinner_{sample}
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/unbinned"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-metabinner-unbinned-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 mkdir -p input_seqs
-for f in "$wd"/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}*[0-9].fa.gz; do
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}"[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_seqs/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_seqs/* >/dev/null 2>&1; then
+prefix="SPAdes-MetaBinner-{sample}-unbinned"
+if [ "$n" -gt 0 ]; then
     CAT_pack bins \
-        -n {threads} \
+        -n 6 \
         -b input_seqs/ \
-        -d "$wd/$db_dir" \
-        -t "$wd/$tax_dir" \
+        -d "$db_dir" \
+        -t "$tax_dir" \
         -s .fa \
-        -o SPAdes-MetaBinner-{sample}-unbinned
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/unbinned"
-    mv SPAdes-MetaBinner-{sample}-unbinned.* "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/unbinned/" 2>/dev/null || true
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # no unbinned chunks survived the min-length filter: emit empty
-    # artifacts so the declared-output contract holds
-    echo "catpack unbinned: no chunks matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/unbinned"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/unbinned/SPAdes-MetaBinner-{sample}-unbinned.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/unbinned/SPAdes-MetaBinner-{sample}-unbinned.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/unbinned/SPAdes-MetaBinner-{sample}-unbinned.log"
+    echo "catpack: no unbinned input FASTA matched for SPAdes/MetaBinner/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 unbinned bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_unbinned_spades_metabinner_{sample}
 """
 
 [rules.resources]
@@ -2221,7 +2574,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_unbinned_megahit_metabinner"
-when = "config.cat_db && config.cat_classify_unbinned"
+when = "(config.cat_db && config.cat_classify_unbinned) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
     "intermediates/cat_db/db",
@@ -2234,40 +2588,52 @@ output = [
 depends_on = ["split_fasta_metabinner_megahit", "cat_db_preparation"]
 description = "CAT_pack classification of the MEGAHIT MetaBinner unbinned contig chunks (upstream CATPACK_UNBINS, --cat_classify_unbinned)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
     echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_unbinned_megahit_metabinner_{sample} && cd .tmp/catpack_unbinned_megahit_metabinner_{sample}
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/unbinned"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-metabinner-unbinned-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 mkdir -p input_seqs
-for f in "$wd"/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}*[0-9].fa.gz; do
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}"[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_seqs/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_seqs/* >/dev/null 2>&1; then
+prefix="MEGAHIT-MetaBinner-{sample}-unbinned"
+if [ "$n" -gt 0 ]; then
     CAT_pack bins \
-        -n {threads} \
+        -n 6 \
         -b input_seqs/ \
-        -d "$wd/$db_dir" \
-        -t "$wd/$tax_dir" \
+        -d "$db_dir" \
+        -t "$tax_dir" \
         -s .fa \
-        -o MEGAHIT-MetaBinner-{sample}-unbinned
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/unbinned"
-    mv MEGAHIT-MetaBinner-{sample}-unbinned.* "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/unbinned/" 2>/dev/null || true
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # no unbinned chunks survived the min-length filter: emit empty
-    # artifacts so the declared-output contract holds
-    echo "catpack unbinned: no chunks matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/unbinned"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/unbinned/MEGAHIT-MetaBinner-{sample}-unbinned.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/unbinned/MEGAHIT-MetaBinner-{sample}-unbinned.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/unbinned/MEGAHIT-MetaBinner-{sample}-unbinned.log"
+    echo "catpack: no unbinned input FASTA matched for MEGAHIT/MetaBinner/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 unbinned bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_unbinned_megahit_metabinner_{sample}
 """
 
 [rules.resources]
@@ -2280,7 +2646,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_unbinned_spades_semibin2"
-when = "config.cat_db && config.cat_classify_unbinned"
+when = "(config.cat_db && config.cat_classify_unbinned) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
     "intermediates/cat_db/db",
@@ -2293,40 +2660,52 @@ output = [
 depends_on = ["semibin_spades", "cat_db_preparation"]
 description = "CAT_pack classification of the SPAdes SemiBin2 unbinned contig chunks (upstream CATPACK_UNBINS, --cat_classify_unbinned)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
     echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_unbinned_spades_semibin2_{sample} && cd .tmp/catpack_unbinned_spades_semibin2_{sample}
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/unbinned"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-semibin2-unbinned-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 mkdir -p input_seqs
-for f in "$wd"/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}*[0-9].fa.gz; do
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-{sample}"[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_seqs/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_seqs/* >/dev/null 2>&1; then
+prefix="SPAdes-SemiBin2-{sample}-unbinned"
+if [ "$n" -gt 0 ]; then
     CAT_pack bins \
-        -n {threads} \
+        -n 6 \
         -b input_seqs/ \
-        -d "$wd/$db_dir" \
-        -t "$wd/$tax_dir" \
+        -d "$db_dir" \
+        -t "$tax_dir" \
         -s .fa \
-        -o SPAdes-SemiBin2-{sample}-unbinned
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/unbinned"
-    mv SPAdes-SemiBin2-{sample}-unbinned.* "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/unbinned/" 2>/dev/null || true
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # no unbinned chunks survived the min-length filter: emit empty
-    # artifacts so the declared-output contract holds
-    echo "catpack unbinned: no chunks matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/unbinned"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/unbinned/SPAdes-SemiBin2-{sample}-unbinned.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/unbinned/SPAdes-SemiBin2-{sample}-unbinned.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/unbinned/SPAdes-SemiBin2-{sample}-unbinned.log"
+    echo "catpack: no unbinned input FASTA matched for SPAdes/SemiBin2/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 unbinned bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_unbinned_spades_semibin2_{sample}
 """
 
 [rules.resources]
@@ -2339,7 +2718,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_unbinned_megahit_semibin2"
-when = "config.cat_db && config.cat_classify_unbinned"
+when = "(config.cat_db && config.cat_classify_unbinned) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
     "intermediates/cat_db/db",
@@ -2352,40 +2732,52 @@ output = [
 depends_on = ["semibin_megahit", "cat_db_preparation"]
 description = "CAT_pack classification of the MEGAHIT SemiBin2 unbinned contig chunks (upstream CATPACK_UNBINS, --cat_classify_unbinned)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
     echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_unbinned_megahit_semibin2_{sample} && cd .tmp/catpack_unbinned_megahit_semibin2_{sample}
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/unbinned"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-semibin2-unbinned-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 mkdir -p input_seqs
-for f in "$wd"/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}*[0-9].fa.gz; do
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned/MEGAHIT-SemiBin2-{sample}"[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_seqs/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_seqs/* >/dev/null 2>&1; then
+prefix="MEGAHIT-SemiBin2-{sample}-unbinned"
+if [ "$n" -gt 0 ]; then
     CAT_pack bins \
-        -n {threads} \
+        -n 6 \
         -b input_seqs/ \
-        -d "$wd/$db_dir" \
-        -t "$wd/$tax_dir" \
+        -d "$db_dir" \
+        -t "$tax_dir" \
         -s .fa \
-        -o MEGAHIT-SemiBin2-{sample}-unbinned
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/unbinned"
-    mv MEGAHIT-SemiBin2-{sample}-unbinned.* "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/unbinned/" 2>/dev/null || true
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # no unbinned chunks survived the min-length filter: emit empty
-    # artifacts so the declared-output contract holds
-    echo "catpack unbinned: no chunks matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/unbinned"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/unbinned/MEGAHIT-SemiBin2-{sample}-unbinned.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/unbinned/MEGAHIT-SemiBin2-{sample}-unbinned.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/unbinned/MEGAHIT-SemiBin2-{sample}-unbinned.log"
+    echo "catpack: no unbinned input FASTA matched for MEGAHIT/SemiBin2/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 unbinned bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_unbinned_megahit_semibin2_{sample}
 """
 
 [rules.resources]
@@ -2398,7 +2790,8 @@ conda = "envs/catpack.yaml"
 
 [[rules]]
 name = "catpack_unbinned_megahit_comebin"
-when = "config.cat_db && config.cat_classify_unbinned"
+when = "(config.cat_db && config.cat_classify_unbinned) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
     "intermediates/cat_db/db",
@@ -2411,40 +2804,52 @@ output = [
 depends_on = ["comebin_megahit", "cat_db_preparation"]
 description = "CAT_pack classification of the MEGAHIT COMEBin unbinned contig chunks (upstream CATPACK_UNBINS, --cat_classify_unbinned)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-db_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name db | head -1)
-tax_dir=$(find -L intermediates/cat_db -maxdepth 3 -type d -name tax | head -1)
+db_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name db -print -quit)
+tax_dir=$(find -L "$wd/intermediates/cat_db" -maxdepth 4 -type d -name tax -print -quit)
 if [ -z "$db_dir" ] || [ -z "$tax_dir" ]; then
     echo "cat_db: the database must contain db/ and tax/ directories" 1>&2
     exit 1
 fi
-mkdir -p .tmp/catpack_unbinned_megahit_comebin_{sample} && cd .tmp/catpack_unbinned_megahit_comebin_{sample}
+outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/unbinned"
+rm -rf "$outdir"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-comebin-unbinned-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 mkdir -p input_seqs
-for f in "$wd"/{config.out_dir}/GenomeBinning/COMEBin/unbinned/MEGAHIT-COMEBin-{sample}*[0-9].fa.gz; do
+n=0
+for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned/MEGAHIT-COMEBin-{sample}"[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
-    gunzip -c "$f" > input_seqs/$(basename "$f" .gz)
+    gunzip -c "$f" > "input_seqs/$(basename "$f" .gz)"
+    [ -s "input_seqs/$(basename "$f" .gz)" ] || { echo "catpack: empty decompressed input $f" 1>&2; exit 1; }
+    n=$((n + 1))
 done
-if ls input_seqs/* >/dev/null 2>&1; then
+prefix="MEGAHIT-COMEBin-{sample}-unbinned"
+if [ "$n" -gt 0 ]; then
     CAT_pack bins \
-        -n {threads} \
+        -n 6 \
         -b input_seqs/ \
-        -d "$wd/$db_dir" \
-        -t "$wd/$tax_dir" \
+        -d "$db_dir" \
+        -t "$tax_dir" \
         -s .fa \
-        -o MEGAHIT-COMEBin-{sample}-unbinned
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/unbinned"
-    mv MEGAHIT-COMEBin-{sample}-unbinned.* "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/unbinned/" 2>/dev/null || true
+        -o "$prefix"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$prefix.$ext" ] || { echo "catpack: missing/empty output $prefix.$ext" 1>&2; exit 1; }
+    done
+    mv "$prefix".* "$outdir/"
+    for ext in bin2classification.txt ORF2LCA.txt log; do
+        [ -s "$outdir/$prefix.$ext" ] || { echo "catpack: published output missing $prefix.$ext" 1>&2; exit 1; }
+    done
 else
-    # no unbinned chunks survived the min-length filter: emit empty
-    # artifacts so the declared-output contract holds
-    echo "catpack unbinned: no chunks matched for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/unbinned"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/unbinned/MEGAHIT-COMEBin-{sample}-unbinned.bin2classification.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/unbinned/MEGAHIT-COMEBin-{sample}-unbinned.ORF2LCA.txt"
-    touch "$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/unbinned/MEGAHIT-COMEBin-{sample}-unbinned.log"
+    echo "catpack: no unbinned input FASTA matched for MEGAHIT/COMEBin/{sample}" 1>&2
+    : > "$outdir/$prefix.bin2classification.txt"
+    : > "$outdir/$prefix.ORF2LCA.txt"
+    : > "$outdir/$prefix.log"
+    printf '%s\n' "CAT_pack: 0 unbinned bins (no input FASTA matched)" > "$outdir/$prefix.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/catpack_unbinned_megahit_comebin_{sample}
 """
 
 [rules.resources]
@@ -2475,17 +2880,33 @@ depends_on = [
 ]
 description = "Concatenate all CAT_pack add_names tables (upstream CATPACK collectFile bat_summary.tsv, keepHeader + sort deep)"
 shell = """
-mkdir -p {config.out_dir}/Taxonomy/CAT
-if ls {config.out_dir}/Taxonomy/CAT/*/*/*/bins/*bin2classification.names.txt >/dev/null 2>&1; then
-    first=$(ls {config.out_dir}/Taxonomy/CAT/*/*/*/bins/*bin2classification.names.txt | head -1)
-    head -1 "$first" > bat_summary.tsv
-    for f in {config.out_dir}/Taxonomy/CAT/*/*/*/bins/*bin2classification.names.txt; do
-        tail -n +2 "$f"
-    done | sort >> bat_summary.tsv
+set -euo pipefail
+wd=$(pwd)
+out="$wd/{config.out_dir}/Taxonomy/CAT/bat_summary.tsv"
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-bat-summary-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+found=0
+header=""
+for f in "$wd/{config.out_dir}/Taxonomy/CAT"/*/*/*/bins/*bin2classification.names.txt; do
+    [ -s "$f" ] || continue
+    if [ "$found" -eq 0 ]; then
+        header=$(head -n 1 "$f")
+        printf '%s\n' "$header" > bat_summary.tsv
+        found=1
+    fi
+    tail -n +2 "$f" >> bat_summary.tsv
+done
+if [ "$found" -eq 1 ]; then
+    tail -n +2 bat_summary.tsv | LC_ALL=C sort > sorted.tsv
+    { printf '%s\n' "$header"; cat sorted.tsv; } > final.tsv
 else
-    touch bat_summary.tsv
+    : > final.tsv
 fi
-mv bat_summary.tsv {config.out_dir}/Taxonomy/CAT/
+mkdir -p "$wd/{config.out_dir}/Taxonomy/CAT"
+mv final.tsv "$out"
 """
 
 [rules.resources]
