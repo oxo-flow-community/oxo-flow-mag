@@ -128,6 +128,15 @@ def test_longread_binning_branches():
     check(len(bins) == 1 and read_gz(bins[0]), "MetaMDBG MetaBAT2 bin missing/empty")
     check((outdir / "unbinned/METAMDBG-MetaBAT2-longreads.unbinned.fa.gz").exists(),
           "MetaMDBG MetaBAT2 unbinned archive missing")
+    # Missing input on a rerun must clear prior outputs too (fail closed, no stale).
+    (root / META_ASM).unlink()
+    p = run_shell(shell, root)
+    check(p.returncode != 0, "MetaMDBG MetaBAT2 missing-assembly failure masked")
+    check(not (outdir / "bins").exists() and not (outdir / "unbinned").exists(),
+          "MetaMDBG MetaBAT2 missing-input rerun left stale bins/unbinned outputs")
+    seed_assembly(root, "METAMDBG")
+    p = run_shell(shell, root)
+    check(p.returncode == 0, f"MetaMDBG MetaBAT2 reseed run failed: {p.stderr}")
     p = run_shell(shell, root, {"METABAT2_LR_MODE": "fail_after_output"})
     check(p.returncode != 0, "MetaMDBG MetaBAT2 failure masked")
     check(not (outdir / "bins").exists() and not (outdir / "unbinned").exists(),

@@ -42,12 +42,12 @@ PREFIX="${ASSEMBLER}-${LABEL}-longreads"
     echo "longread_binning: empty output directory argument" 1>&2
     exit 2
 }
+# Clear stale published outputs before doing any work so any failed rerun
+# (including missing-input failures) cannot leave stale bins/unbinned outputs.
+rm -rf -- "$OUT_BINS" "$OUT_UNBINNED"
+
 [ -s "$ASSEMBLY" ] || { echo "$BINNER: missing/empty assembly $ASSEMBLY" 1>&2; exit 1; }
 [ -s "$COVERAGE" ] || { echo "$BINNER: missing/empty coverage input $COVERAGE" 1>&2; exit 1; }
-
-# Clear stale published outputs before doing any work so a failed rerun can
-# never leave bins/unbinned artifacts from an earlier successful run.
-rm -rf -- "$OUT_BINS" "$OUT_UNBINNED"
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-longread-binning-${BINNER}-XXXXXX")
 cleanup_scratch() { rm -rf -- "$scratch"; }
@@ -134,9 +134,9 @@ case "$BINNER" in
             echo "maxbin2: depth table has no .bam depth column" 1>&2
             exit 1
         }
-        awk -v col="$depth_col" 'NR > 1 && NF > 0 { print $1 "\t" $col }' "$COVERAGE" > abundance.tsv
-        [ -s abundance.tsv ] || { echo "maxbin2: empty converted abundance table" 1>&2; exit 1; }
-        awk 'NF != 2 { bad=1 } END { exit(bad ? 1 : 0) }' abundance.tsv || {
+        awk -v col="$depth_col" 'NR > 1 && NF > 0 { print $1 "\t" $col }' "$COVERAGE" > abundance.abund
+        [ -s abundance.abund ] || { echo "maxbin2: empty converted abundance table" 1>&2; exit 1; }
+        awk 'NF != 2 { bad=1 } END { exit(bad ? 1 : 0) }' abundance.abund || {
             echo "maxbin2: converted abundance table is not two-column" 1>&2
             exit 1
         }
@@ -144,7 +144,7 @@ case "$BINNER" in
         set +e
         run_MaxBin.pl \
             -contig contigs.fa \
-            -abund abundance.tsv \
+            -abund abundance.abund \
             -out tool/bin \
             -thread "$THREADS" \
             > tool/stdout.log 2>&1
