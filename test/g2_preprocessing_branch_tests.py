@@ -100,6 +100,31 @@ def test_bbnorm_adapter_trimmomatic():
     assert_clean_tmp(root)
 
 
+def test_preprocessing_plan_flips():
+    def run_names(repl):
+        root = g2.make_variant(g2.temp_dir("g2-preproc-plan-"), repl)
+        plan = g2.dryrun_plan(root, samples="S1")
+        return {item["name"] for item in plan["plan"] if item["status"] == "run"}
+
+    default_run = run_names([])
+    for name in ("bbnorm_cohort_S1", "adapterremoval_pe_cohort_S1",
+                 "trimmomatic_cohort_S1"):
+        check(name not in default_run,
+              f"default plan unexpectedly scheduled {name}")
+    bbnorm_run = run_names([("bbnorm = false", "bbnorm = true")])
+    check("bbnorm_cohort_S1" in bbnorm_run, "bbnorm gate flip did not schedule bbnorm")
+    adapter_run = run_names([('clip_tool = "fastp"', 'clip_tool = "adapterremoval"')])
+    check("adapterremoval_pe_cohort_S1" in adapter_run,
+          "adapterremoval clip_tool flip did not schedule adapterremoval_pe")
+    check("fastp_cohort_S1" not in adapter_run,
+          "fastp still scheduled under adapterremoval clip_tool")
+    trim_run = run_names([('clip_tool = "fastp"', 'clip_tool = "trimmomatic"')])
+    check("trimmomatic_cohort_S1" in trim_run,
+          "trimmomatic clip_tool flip did not schedule trimmomatic")
+    check("fastp_cohort_S1" not in trim_run,
+          "fastp still scheduled under trimmomatic clip_tool")
+
+
 def test_phix_host_removal_branches():
     # phiX index build: absolute reference path, success and failure.
     shell, _ = g2.shell_variant("phix_build", [])
@@ -332,6 +357,7 @@ def test_spades_hybrid_and_pypolca_shells():
 def main():
     tests = [
         test_bbnorm_adapter_trimmomatic,
+        test_preprocessing_plan_flips,
         test_phix_host_removal_branches,
         test_sheet_guard_and_phix_sheet_host_integration,
         test_bigmag_summary,
