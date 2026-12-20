@@ -350,14 +350,21 @@ for report in "$wd"/intermediates/ancient_dna/SPAdes/*_pydamage_results.csv \
     for binner in MetaBAT2 MaxBin2 CONCOCT COMEBin MetaBinner SemiBin2; do
         binner_dir="$wd/{config.out_dir}/GenomeBinning/$binner"
         [ -d "$binner_dir" ] || continue
-        for sub in bins unbinned; do
-            [ -d "$binner_dir/$sub" ] || continue
-            for f in "$binner_dir/$sub/${assembler}-"*"-${samp}"[._]*.fa.gz; do
-                [ -e "$f" ] || continue
-                bin_id=$(basename "$f" .gz)
-                gzip -cdf "$f" | awk -v a="$base" -v b="$binner" -v id="$bin_id" \
-                    '/^>/{c=substr($1,2); print a "	" c "	" b "	" id}' >> "$map"
-            done
+        # Match bin_depths_summary exactly: all bins under bins/, and only
+        # numeric unbinned chunks ([._]*[0-9].fa.gz) under unbinned/. Raw
+        # archives such as *.unbinned.fa.gz / *_unbinned.fa.gz are not
+        # depth inputs and must not enter the pyDamage map.
+        for f in "$binner_dir/bins/${assembler}-"*"-${samp}"[._]*.fa.gz; do
+            [ -e "$f" ] || continue
+            bin_id=$(basename "$f" .gz)
+            gzip -cdf "$f" | awk -v a="$base" -v b="$binner" -v id="$bin_id" \
+                '/^>/{c=substr($1,2); print a "	" c "	" b "	" id}' >> "$map"
+        done
+        for f in "$binner_dir/unbinned/${assembler}-"*"-${samp}"[._]*[0-9].fa.gz; do
+            [ -e "$f" ] || continue
+            bin_id=$(basename "$f" .gz)
+            gzip -cdf "$f" | awk -v a="$base" -v b="$binner" -v id="$bin_id" \
+                '/^>/{c=substr($1,2); print a "	" c "	" b "	" id}' >> "$map"
         done
     done
 done

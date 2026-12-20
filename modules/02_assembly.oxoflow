@@ -321,7 +321,10 @@ conda = "envs/megahit.yaml"
 [[rules]]
 name = "spades_hybrid"
 when = "config.long_reads != '' && !config.skip_spadeshybrid && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '') && {meta.lane_base} == ''"
-
+# remove_phix and bbnorm reads are alternatives (bbnorm supersedes when on),
+# exactly like the normal spades rule; optional = "any" keeps the planner from
+# pruning hybrid when bbnorm is off and its globs match nothing.
+optional = "any"
 input = [
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz*",
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz*",

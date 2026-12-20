@@ -194,22 +194,35 @@ def test_ancient_dna_scripts_and_summary():
     # Two-sample summary over raw bins only, with DASTool refined bins present.
     shell, _ = g2.shell_variant("pydamage_bins_summary", repl)
     root = fresh("g2-anc-summary-")
-    for sample, contigs in (("S1", ["c1", "c2"]), ("S2", ["c3"])):
+    for sample, contigs in (("S1", ["c1", "c2", "c3"]), ("S2", ["c4"])):
         rows = "reference,mean,std\n" + "".join(f"{c},1.0,0.2\n" for c in contigs)
         g2.write_file(root, f"intermediates/ancient_dna/SPAdes/SPAdes-{sample}_pydamage_results.csv", rows)
         g2.write_gz(root,
                     f"results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}.1.fa.gz",
-                    "".join(f">{c}\nACGT\n" for c in contigs))
-    # Refined DASTool bin must NOT enter pydamage_bins_summary (raw_bins_only).
+                    "".join(f">{c}\nACGT\n" for c in contigs[:2]))
+    # Numeric unbinned chunk is a depth input and must enter the map.
+    g2.write_gz(root,
+                "results/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-S1.unbinned.1.fa.gz",
+                ">c3\nACGT\n")
+    # Refined DASTool bin and raw nonnumeric unbinned archives are NOT depth
+    # inputs and must NOT enter pydamage_bins_summary (raw_bins_only contract).
     g2.write_gz(root, "results/GenomeBinning/DASTool/bins/SPAdes-MetaBAT2Refined-S1.1.fa.gz",
                 ">c1\nACGT\n")
+    for raw_unbinned in (
+        "results/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-S1.unbinned.fa.gz",
+        "results/GenomeBinning/SemiBin2/unbinned/SPAdes-SemiBin2-S2_unbinned.fa.gz",
+    ):
+        g2.write_gz(root, raw_unbinned, ">c1\nACGT\n")
     p = run_shell(shell, root)
     check(p.returncode == 0, f"pydamage_bins_summary failed: {p.stderr}")
     summary = (root / "results/GenomeBinning/QC/pydamage_bins_summary.tsv").read_text()
     check("SPAdes-MetaBAT2-S1.1.fa" in summary and "SPAdes-MetaBAT2-S2.1.fa" in summary,
           f"pydamage summary missing raw bins: {summary}")
-    check("DASTool" not in summary and "Refined" not in summary,
-          f"pydamage summary included DASTool refined bins: {summary}")
+    check("SPAdes-MetaBAT2-S1.unbinned.1.fa" in summary,
+          f"pydamage summary missing numeric unbinned chunk: {summary}")
+    for bad in ("DASTool", "Refined", "MetaBinner", "SemiBin2"):
+        check(bad not in summary,
+              f"pydamage summary included non-depth bin source {bad}: {summary}")
     assert_clean_tmp(root)
 
     # Single-instance summary on a two-sample plan, even with DAS Tool on.
