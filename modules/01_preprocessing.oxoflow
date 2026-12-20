@@ -165,21 +165,39 @@ output = [
 ]
 description = "Adapter and quality trimming with fastp from the reads sheet (upstream FASTP, paired layout)"
 shell = """
-mkdir -p intermediates/QC_shortreads/fastp {config.out_dir}/QC_shortreads/fastp/{sample}
-ln -sf {input[0]} {sample}_run1_fastp_1.fastq.gz
-ln -sf {input[1]} {sample}_run1_fastp_2.fastq.gz
+set -euo pipefail
+wd=$(pwd)
+for f in "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz" \
+         "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_2.fastp.fastq.gz" \
+         "$wd/{config.out_dir}/QC_shortreads/fastp/{sample}/{sample}_run1_fastp.fastp.json" \
+         "$wd/{config.out_dir}/QC_shortreads/fastp/{sample}/{sample}_run1_fastp.fastp.html" \
+         "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp.fastp.log"; do
+    rm -f "$f"
+done
+mkdir -p "$wd/intermediates/QC_shortreads/fastp" "$wd/{config.out_dir}/QC_shortreads/fastp/{sample}"
+src1="{meta.reads_1}"
+src2="{meta.reads_2}"
+case "$src1" in /*) ;; *) src1="$wd/$src1" ;; esac
+case "$src2" in /*) ;; *) src2="$wd/$src2" ;; esac
+[ -s "$src1" ] || { echo "fastp: missing/empty R1 input $src1" 1>&2; exit 1; }
+[ -s "$src2" ] || { echo "fastp: missing/empty R2 input $src2" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-fastp-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+ln -sf "$src1" r1.fastq.gz
+ln -sf "$src2" r2.fastq.gz
 if [ "{config.fastp_trim_polyg}" = "true" ]; then
     fastp_polyg="--trim_poly_g"
 else
     fastp_polyg=""
 fi
 fastp \
-    --in1 {sample}_run1_fastp_1.fastq.gz \
-    --in2 {sample}_run1_fastp_2.fastq.gz \
-    --out1 {sample}_run1_fastp_1.fastp.fastq.gz \
-    --out2 {sample}_run1_fastp_2.fastp.fastq.gz \
-    --json {sample}_run1_fastp.fastp.json \
-    --html {sample}_run1_fastp.fastp.html \
+    --in1 r1.fastq.gz \
+    --in2 r2.fastq.gz \
+    --out1 out1.fastq.gz \
+    --out2 out2.fastq.gz \
+    --json fastp.json \
+    --html fastp.html \
     --thread {threads} \
     --detect_adapter_for_pe \
     -q {config.fastp_qualified_quality} \
@@ -188,12 +206,18 @@ fastp \
     --cut_mean_quality {config.fastp_cut_mean_quality} \
     --length_required {config.reads_minlength} \
     $fastp_polyg \
-    2> {sample}_run1_fastp.fastp.log
-mv {sample}_run1_fastp_1.fastp.fastq.gz intermediates/QC_shortreads/fastp/
-mv {sample}_run1_fastp_2.fastp.fastq.gz intermediates/QC_shortreads/fastp/
-mv {sample}_run1_fastp.fastp.json {config.out_dir}/QC_shortreads/fastp/{sample}/
-mv {sample}_run1_fastp.fastp.html {config.out_dir}/QC_shortreads/fastp/{sample}/
-mv {sample}_run1_fastp.fastp.log intermediates/QC_shortreads/fastp/
+    2> fastp.log
+for f in out1.fastq.gz out2.fastq.gz fastp.json fastp.html; do
+    [ -s "$f" ] || { echo "fastp: missing/empty output $f for {sample}" 1>&2; exit 1; }
+done
+[ -f fastp.log ] || { echo "fastp: missing log for {sample}" 1>&2; exit 1; }
+gzip -t out1.fastq.gz
+gzip -t out2.fastq.gz
+mv out1.fastq.gz "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz"
+mv out2.fastq.gz "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_2.fastp.fastq.gz"
+mv fastp.json "$wd/{config.out_dir}/QC_shortreads/fastp/{sample}/{sample}_run1_fastp.fastp.json"
+mv fastp.html "$wd/{config.out_dir}/QC_shortreads/fastp/{sample}/{sample}_run1_fastp.fastp.html"
+mv fastp.log "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp.fastp.log"
 """
 
 [rules.resources]
@@ -220,24 +244,33 @@ output = [
 ]
 description = "Adapter and quality trimming with fastp from the reads sheet (single-end / interleaved layout)"
 shell = """
-mkdir -p intermediates/QC_shortreads/fastp {config.out_dir}/QC_shortreads/fastp/{sample}
-ln -sf {input[0]} {sample}_run1_fastp_1.fastq.gz
+set -euo pipefail
+wd=$(pwd)
+for f in "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz" \
+         "$wd/{config.out_dir}/QC_shortreads/fastp/{sample}/{sample}_run1_fastp.fastp.json" \
+         "$wd/{config.out_dir}/QC_shortreads/fastp/{sample}/{sample}_run1_fastp.fastp.html" \
+         "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp.fastp.log"; do
+    rm -f "$f"
+done
+mkdir -p "$wd/intermediates/QC_shortreads/fastp" "$wd/{config.out_dir}/QC_shortreads/fastp/{sample}"
+src="{meta.reads_1}"
+case "$src" in /*) ;; *) src="$wd/$src" ;; esac
+[ -s "$src" ] || { echo "fastp: missing/empty input $src" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-fastp-single-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+ln -sf "$src" r1.fastq.gz
 if [ "{config.fastp_trim_polyg}" = "true" ]; then
     fastp_polyg="--trim_poly_g"
 else
     fastp_polyg=""
 fi
-# interleaved rows carry layout=interleaved in the sheet -> --interleaved_in.
-# fastp 1.0.1 requires --out2 when --interleaved_in is combined with --out1,
-# so the interleaved branch mirrors the upstream module exactly: fastp
-# --stdout (interleaved output) piped through gzip into the single stream
-# file; single-end rows take the plain --out1 form.
 if [ "{meta.reads_layout}" = "interleaved" ]; then
     fastp \
         --stdout \
-        --in1 {sample}_run1_fastp_1.fastq.gz \
-        --json {sample}_run1_fastp.fastp.json \
-        --html {sample}_run1_fastp.fastp.html \
+        --in1 r1.fastq.gz \
+        --json fastp.json \
+        --html fastp.html \
         --thread {threads} \
         --interleaved_in \
         -q {config.fastp_qualified_quality} \
@@ -246,14 +279,14 @@ if [ "{meta.reads_layout}" = "interleaved" ]; then
         --cut_mean_quality {config.fastp_cut_mean_quality} \
         --length_required {config.reads_minlength} \
         $fastp_polyg \
-        2> {sample}_run1_fastp.fastp.log \
-    | gzip -c > {sample}_run1_fastp_1.fastp.fastq.gz
+        2> fastp.log \
+    | gzip -n > out1.fastq.gz
 else
     fastp \
-        --in1 {sample}_run1_fastp_1.fastq.gz \
-        --out1 {sample}_run1_fastp_1.fastp.fastq.gz \
-        --json {sample}_run1_fastp.fastp.json \
-        --html {sample}_run1_fastp.fastp.html \
+        --in1 r1.fastq.gz \
+        --out1 out1.fastq.gz \
+        --json fastp.json \
+        --html fastp.html \
         --thread {threads} \
         -q {config.fastp_qualified_quality} \
         --cut_front \
@@ -261,12 +294,17 @@ else
         --cut_mean_quality {config.fastp_cut_mean_quality} \
         --length_required {config.reads_minlength} \
         $fastp_polyg \
-        2> {sample}_run1_fastp.fastp.log
+        2> fastp.log
 fi
-mv {sample}_run1_fastp_1.fastp.fastq.gz intermediates/QC_shortreads/fastp/
-mv {sample}_run1_fastp.fastp.json {config.out_dir}/QC_shortreads/fastp/{sample}/
-mv {sample}_run1_fastp.fastp.html {config.out_dir}/QC_shortreads/fastp/{sample}/
-mv {sample}_run1_fastp.fastp.log intermediates/QC_shortreads/fastp/
+for f in out1.fastq.gz fastp.json fastp.html; do
+    [ -s "$f" ] || { echo "fastp: missing/empty output $f for {sample}" 1>&2; exit 1; }
+done
+[ -f fastp.log ] || { echo "fastp: missing log for {sample}" 1>&2; exit 1; }
+gzip -t out1.fastq.gz
+mv out1.fastq.gz "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz"
+mv fastp.json "$wd/{config.out_dir}/QC_shortreads/fastp/{sample}/{sample}_run1_fastp.fastp.json"
+mv fastp.html "$wd/{config.out_dir}/QC_shortreads/fastp/{sample}/{sample}_run1_fastp.fastp.html"
+mv fastp.log "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp.fastp.log"
 """
 
 [rules.resources]
@@ -295,38 +333,59 @@ output = [
 ]
 description = "Adapter and quality trimming with fastp (upstream FASTP)"
 shell = """
-mkdir -p intermediates/QC_shortreads/fastp {config.out_dir}/QC_shortreads/fastp/{sample}
-ln -sf {input[0]} {sample}_run1_fastp_1.fastq.gz
-ln -sf {input[1]} {sample}_run1_fastp_2.fastq.gz
-# upstream: 2>| >(tee ...) process substitution is not available in the
-# oxo-flow sh -c executor; the log is captured with a plain redirect instead
-# upstream: params.fastp_trim_polyg ? "--trim_poly_g" : ''
+set -euo pipefail
+wd=$(pwd)
+for f in "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz" \
+         "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_2.fastp.fastq.gz" \
+         "$wd/{config.out_dir}/QC_shortreads/fastp/{sample}/{sample}_run1_fastp.fastp.json" \
+         "$wd/{config.out_dir}/QC_shortreads/fastp/{sample}/{sample}_run1_fastp.fastp.html" \
+         "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp.fastp.log"; do
+    rm -f "$f"
+done
+mkdir -p "$wd/intermediates/QC_shortreads/fastp" "$wd/{config.out_dir}/QC_shortreads/fastp/{sample}"
+src1="{input[0]}"
+src2="{input[1]}"
+case "$src1" in /*) ;; *) src1="$wd/$src1" ;; esac
+case "$src2" in /*) ;; *) src2="$wd/$src2" ;; esac
+[ -s "$src1" ] || { echo "fastp: missing/empty R1 input $src1" 1>&2; exit 1; }
+[ -s "$src2" ] || { echo "fastp: missing/empty R2 input $src2" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-fastp-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+ln -sf "$src1" r1.fastq.gz
+ln -sf "$src2" r2.fastq.gz
 if [ "{config.fastp_trim_polyg}" = "true" ]; then
     fastp_polyg="--trim_poly_g"
 else
     fastp_polyg=""
 fi
-fastp \\
-    --in1 {sample}_run1_fastp_1.fastq.gz \\
-    --in2 {sample}_run1_fastp_2.fastq.gz \\
-    --out1 {sample}_run1_fastp_1.fastp.fastq.gz \\
-    --out2 {sample}_run1_fastp_2.fastp.fastq.gz \\
-    --json {sample}_run1_fastp.fastp.json \\
-    --html {sample}_run1_fastp.fastp.html \\
-    --thread {threads} \\
-    --detect_adapter_for_pe \\
-    -q {config.fastp_qualified_quality} \\
-    --cut_front \\
-    --cut_tail \\
-    --cut_mean_quality {config.fastp_cut_mean_quality} \\
-    --length_required {config.reads_minlength} \\
-    $fastp_polyg \\
-    2> {sample}_run1_fastp.fastp.log
-mv {sample}_run1_fastp_1.fastp.fastq.gz intermediates/QC_shortreads/fastp/
-mv {sample}_run1_fastp_2.fastp.fastq.gz intermediates/QC_shortreads/fastp/
-mv {sample}_run1_fastp.fastp.json {config.out_dir}/QC_shortreads/fastp/{sample}/
-mv {sample}_run1_fastp.fastp.html {config.out_dir}/QC_shortreads/fastp/{sample}/
-mv {sample}_run1_fastp.fastp.log intermediates/QC_shortreads/fastp/
+fastp \
+    --in1 r1.fastq.gz \
+    --in2 r2.fastq.gz \
+    --out1 out1.fastq.gz \
+    --out2 out2.fastq.gz \
+    --json fastp.json \
+    --html fastp.html \
+    --thread {threads} \
+    --detect_adapter_for_pe \
+    -q {config.fastp_qualified_quality} \
+    --cut_front \
+    --cut_tail \
+    --cut_mean_quality {config.fastp_cut_mean_quality} \
+    --length_required {config.reads_minlength} \
+    $fastp_polyg \
+    2> fastp.log
+for f in out1.fastq.gz out2.fastq.gz fastp.json fastp.html; do
+    [ -s "$f" ] || { echo "fastp: missing/empty output $f for {sample}" 1>&2; exit 1; }
+done
+[ -f fastp.log ] || { echo "fastp: missing log for {sample}" 1>&2; exit 1; }
+gzip -t out1.fastq.gz
+gzip -t out2.fastq.gz
+mv out1.fastq.gz "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz"
+mv out2.fastq.gz "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_2.fastp.fastq.gz"
+mv fastp.json "$wd/{config.out_dir}/QC_shortreads/fastp/{sample}/{sample}_run1_fastp.fastp.json"
+mv fastp.html "$wd/{config.out_dir}/QC_shortreads/fastp/{sample}/{sample}_run1_fastp.fastp.html"
+mv fastp.log "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp.fastp.log"
 """
 
 [rules.resources]
@@ -463,9 +522,11 @@ mkdir -p intermediates/binning/phix_index
 cd intermediates/binning/phix_index
 # upstream: bowtie2-build <fasta> <fasta.simpleName>; the phiX reference is
 # kept gzipped (bowtie2-build detects it), index base = file name minus .gz
+phix_reference="{config.phix_reference}"
+case "$phix_reference" in /*) ;; *) phix_reference="$wd/$phix_reference" ;; esac
 bowtie2-build \\
     --threads {threads} \\
-    "$wd/{config.phix_reference}" \\
+    "$phix_reference" \\
     GCA_002596845.1_ASM259684v1_genomic.fna
 cd "$wd"
 """
@@ -491,11 +552,13 @@ mkdir -p intermediates/binning/host_index
 cd intermediates/binning/host_index
 # upstream: bowtie2-build <fasta> <fasta.simpleName>; the reference may be
 # gzipped (bowtie2-build detects it), index base = file name minus .gz
-base=$(basename "{config.host_fasta}")
+host_fasta="{config.host_fasta}"
+case "$host_fasta" in /*) ;; *) host_fasta="$wd/$host_fasta" ;; esac
+base=$(basename "$host_fasta")
 base=${base%.gz}
 bowtie2-build \\
     --threads {threads} \\
-    "$wd/{config.host_fasta}" \\
+    "$host_fasta" \\
     "$base"
 cd "$wd"
 """
@@ -513,7 +576,7 @@ conda = "envs/bowtie2.yaml"
 # --very-sensitive)
 [[rules]]
 name = "host_removal_align"
-when = "config.host_fasta != ''"
+when = "config.host_fasta != '' && (config.reads_sheet == '' || {meta.reads_1} != '')"
 # Alternative clip-tool inputs (see phix_align): exactly one variant
 # materializes, the rest are when-gated false. optional = "any" is the
 # declared alternative-input pattern; without it the full-run planner
@@ -627,40 +690,49 @@ description = "Remove phiX reads by bowtie2 mapping (upstream BOWTIE2_PHIX_REMOV
 # are named here to keep the ordering guarantee the inferred edges gave.
 depends_on = ["fastp", "phix_build", "host_removal_align", "adapterremoval_pe", "trimmomatic"]
 shell = """
-mkdir -p intermediates/QC_shortreads/remove_phix {config.out_dir}/QC_shortreads/remove_phix
-INDEX=`find -L intermediates/binning/phix_index -name "*.rev.1.bt2" | sed "s/\\.rev.1.bt2$//"`
-[ -z "$INDEX" ] && INDEX=`find -L intermediates/binning/phix_index -name "*.rev.1.bt2l" | sed "s/\\.rev.1.bt2l$//"`
-[ -z "$INDEX" ] && echo "Bowtie2 index files not found" 1>&2 && exit 1
-# precedence chain mirroring the upstream channel wiring: phiX removal runs on
-# the host-removed reads when host removal is enabled, else on the clipped
-# reads of the active clip_tool (the other candidates are gated out, and the
-# engine tolerates declared inputs that never materialize)
-if [ -f "intermediates/QC_shortreads/remove_host/{sample}_run1_host_removed.unmapped_1.fastq.gz" ]; then
-    r1=intermediates/QC_shortreads/remove_host/{sample}_run1_host_removed.unmapped_1.fastq.gz
-    r2=intermediates/QC_shortreads/remove_host/{sample}_run1_host_removed.unmapped_2.fastq.gz
-elif [ -f "intermediates/QC_shortreads/adapterremoval/{sample}_run1_ar2.pair1.truncated.fastq.gz" ]; then
-    r1=intermediates/QC_shortreads/adapterremoval/{sample}_run1_ar2.pair1.truncated.fastq.gz
-    r2=intermediates/QC_shortreads/adapterremoval/{sample}_run1_ar2.pair2.truncated.fastq.gz
-elif [ -f "intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.paired.trim_1.fastq.gz" ]; then
-    r1=intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.paired.trim_1.fastq.gz
-    r2=intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.paired.trim_2.fastq.gz
+set -euo pipefail
+wd=$(pwd)
+rm -f "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz" \
+      "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz" \
+      "$wd/{config.out_dir}/QC_shortreads/remove_phix/{sample}_run1_phix_removed.bowtie2.log"
+mkdir -p "$wd/intermediates/QC_shortreads/remove_phix" "$wd/{config.out_dir}/QC_shortreads/remove_phix"
+INDEX=$(find -L "$wd/intermediates/binning/phix_index" -type f -name "*.rev.1.bt2" -print -quit)
+if [ -z "$INDEX" ]; then INDEX=$(find -L "$wd/intermediates/binning/phix_index" -type f -name "*.rev.1.bt2l" -print -quit); fi
+[ -n "$INDEX" ] || { echo "phix_align: bowtie2 phiX index not found" 1>&2; exit 1; }
+INDEX=${INDEX%.rev.1.bt2}
+INDEX=${INDEX%.rev.1.bt2l}
+r1=""; r2=""
+if [ -s "$wd/intermediates/QC_shortreads/remove_host/{sample}_run1_host_removed.unmapped_1.fastq.gz" ]; then
+    r1="$wd/intermediates/QC_shortreads/remove_host/{sample}_run1_host_removed.unmapped_1.fastq.gz"
+    r2="$wd/intermediates/QC_shortreads/remove_host/{sample}_run1_host_removed.unmapped_2.fastq.gz"
+elif [ -s "$wd/intermediates/QC_shortreads/adapterremoval/{sample}_run1_ar2.pair1.truncated.fastq.gz" ]; then
+    r1="$wd/intermediates/QC_shortreads/adapterremoval/{sample}_run1_ar2.pair1.truncated.fastq.gz"
+    r2="$wd/intermediates/QC_shortreads/adapterremoval/{sample}_run1_ar2.pair2.truncated.fastq.gz"
+elif [ -s "$wd/intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.paired.trim_1.fastq.gz" ]; then
+    r1="$wd/intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.paired.trim_1.fastq.gz"
+    r2="$wd/intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.paired.trim_2.fastq.gz"
 else
-    r1=intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz
-    r2=intermediates/QC_shortreads/fastp/{sample}_run1_fastp_2.fastp.fastq.gz
+    r1="$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz"
+    r2="$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_2.fastp.fastq.gz"
 fi
-
-bowtie2 -p {threads} \\
-        -x "$INDEX" \\
-        -1 "$r1" -2 "$r2" \\
-        --un-conc-gz {sample}_run1_phix_removed_%.unmapped.fastq.gz \\
-        --al-conc-gz {sample}_run1_phix_removed_%.mapped.fastq.gz \\
-        1> /dev/null \\
-        2> {sample}_run1_phix_removed.bowtie2.log
-rm -f {sample}_run1_phix_removed_*.mapped.fastq.gz
-
-mv {sample}_run1_phix_removed_1.unmapped.fastq.gz intermediates/QC_shortreads/remove_phix/
-mv {sample}_run1_phix_removed_2.unmapped.fastq.gz intermediates/QC_shortreads/remove_phix/
-mv {sample}_run1_phix_removed.bowtie2.log {config.out_dir}/QC_shortreads/remove_phix/
+[ -s "$r1" ] && [ -s "$r2" ] || { echo "phix_align: missing paired clipped reads for {sample}" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-phix-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+bowtie2 -p {threads} \
+    -x "$INDEX" \
+    -1 "$r1" -2 "$r2" \
+    --un-conc-gz "{sample}_run1_phix_removed_%.unmapped.fastq.gz" \
+    --al-conc-gz "{sample}_run1_phix_removed_%.mapped.fastq.gz" \
+    1> /dev/null \
+    2> phix.bowtie2.log
+for f in "{sample}_run1_phix_removed_1.unmapped.fastq.gz" "{sample}_run1_phix_removed_2.unmapped.fastq.gz"; do
+    [ -s "$f" ] || { echo "phix_align: missing/empty $f for {sample}" 1>&2; exit 1; }
+    gzip -t "$f"
+done
+[ -s phix.bowtie2.log ] || { echo "phix_align: missing bowtie2 log for {sample}" 1>&2; exit 1; }
+mv "{sample}_run1_phix_removed_1.unmapped.fastq.gz" "{sample}_run1_phix_removed_2.unmapped.fastq.gz" "$wd/intermediates/QC_shortreads/remove_phix/"
+mv phix.bowtie2.log "$wd/{config.out_dir}/QC_shortreads/remove_phix/{sample}_run1_phix_removed.bowtie2.log"
 """
 
 [rules.resources]
@@ -697,32 +769,35 @@ output = [
 description = "Remove phiX reads by bowtie2 mapping from the reads sheet (upstream BOWTIE2_PHIX_REMOVAL_ALIGN, single/interleaved branch)"
 depends_on = ["fastp_single_sheet", "phix_build"]
 shell = """
-mkdir -p intermediates/QC_shortreads/remove_phix {config.out_dir}/QC_shortreads/remove_phix
-INDEX=`find -L intermediates/binning/phix_index -name "*.rev.1.bt2" | sed "s/\\.rev.1.bt2$//"`
-[ -z "$INDEX" ] && INDEX=`find -L intermediates/binning/phix_index -name "*.rev.1.bt2l" | sed "s/\\.rev.1.bt2l$//"`
-[ -z "$INDEX" ] && echo "Bowtie2 index files not found" 1>&2 && exit 1
-# upstream single-end branch: bowtie2 -U with --un-gz (single unmapped output)
+set -euo pipefail
+wd=$(pwd)
+rm -f "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz" \
+      "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz" \
+      "$wd/{config.out_dir}/QC_shortreads/remove_phix/{sample}_run1_phix_removed.bowtie2.log"
+mkdir -p "$wd/intermediates/QC_shortreads/remove_phix" "$wd/{config.out_dir}/QC_shortreads/remove_phix"
+INDEX=$(find -L "$wd/intermediates/binning/phix_index" -type f -name "*.rev.1.bt2" -print -quit)
+if [ -z "$INDEX" ]; then INDEX=$(find -L "$wd/intermediates/binning/phix_index" -type f -name "*.rev.1.bt2l" -print -quit); fi
+[ -n "$INDEX" ] || { echo "phix_align_sheet: bowtie2 phiX index not found" 1>&2; exit 1; }
+INDEX=${INDEX%.rev.1.bt2}
+INDEX=${INDEX%.rev.1.bt2l}
+r1="$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz"
+[ -s "$r1" ] || { echo "phix_align_sheet: missing clipped reads $r1" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-phix-sheet-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 bowtie2 -p {threads} \
-        -x "$INDEX" \
-        -U intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz \
-        --un-gz {sample}_run1_phix_removed.unmapped.fastq.gz \
-        --al-gz {sample}_run1_phix_removed.mapped.fastq.gz \
-        1> /dev/null \
-        2> {sample}_run1_phix_removed.bowtie2.log
-rm -f {sample}_run1_phix_removed.mapped.fastq.gz
-# downstream rules consume the _1/_2 name pair: interleaved rows keep the
-# same interleaved stream under both names; single-end rows emit an empty
-# gz under _2 so glob/manifest checks stay satisfied
-if [ "{meta.reads_layout}" = "interleaved" ]; then
-    cp {sample}_run1_phix_removed.unmapped.fastq.gz {sample}_run1_phix_removed_1.unmapped.fastq.gz
-    : > {sample}_run1_phix_removed_2.unmapped.fastq.gz
-else
-    cp {sample}_run1_phix_removed.unmapped.fastq.gz {sample}_run1_phix_removed_1.unmapped.fastq.gz
-    : > {sample}_run1_phix_removed_2.unmapped.fastq.gz
-fi
-mv {sample}_run1_phix_removed_1.unmapped.fastq.gz intermediates/QC_shortreads/remove_phix/
-mv {sample}_run1_phix_removed_2.unmapped.fastq.gz intermediates/QC_shortreads/remove_phix/
-mv {sample}_run1_phix_removed.bowtie2.log {config.out_dir}/QC_shortreads/remove_phix/
+    -x "$INDEX" \
+    -U "$r1" \
+    --un-gz phix_removed.unmapped.fastq.gz \
+    --al-gz phix_removed.mapped.fastq.gz \
+    1> /dev/null \
+    2> phix.bowtie2.log
+[ -s phix_removed.unmapped.fastq.gz ] || { echo "phix_align_sheet: missing/empty unmapped reads for {sample}" 1>&2; exit 1; }
+gzip -t phix_removed.unmapped.fastq.gz
+[ -s phix.bowtie2.log ] || { echo "phix_align_sheet: missing bowtie2 log for {sample}" 1>&2; exit 1; }
+cp phix_removed.unmapped.fastq.gz "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz"
+: | gzip -n > "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz"
+mv phix.bowtie2.log "$wd/{config.out_dir}/QC_shortreads/remove_phix/{sample}_run1_phix_removed.bowtie2.log"
 """
 
 [rules.resources]
@@ -736,7 +811,7 @@ conda = "envs/bowtie2.yaml"
 # BBMAP_BBNORM (--bbnorm; runs on the phiX-removed reads, feeds the assembly)
 [[rules]]
 name = "bbnorm"
-when = "config.bbnorm"
+when = "config.bbnorm && {meta.lane_base} == ''"
 input = [
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz",
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz",
@@ -832,7 +907,7 @@ input_groups = [
 ]
 output = ["intermediates/QC_shortreads/remove_phix/{base}_run1_phix_removed_1.unmapped.fastq.gz"]
 description = "Concatenate per-lane phiX-removed mate-1 reads (upstream CAT_FASTQ)"
-depends_on = ["phix_align_sheet"]
+depends_on = ["phix_align_sheet", "lane_sheet_contract_guard"]
 shell = """
 mkdir -p intermediates/QC_shortreads/remove_phix
 cat {input} > {output[0]}
@@ -854,7 +929,7 @@ input_groups = [
 ]
 output = ["intermediates/QC_shortreads/remove_phix/{base}_run1_phix_removed_2.unmapped.fastq.gz"]
 description = "Concatenate per-lane phiX-removed mate-2 reads (upstream CAT_FASTQ)"
-depends_on = ["phix_align_sheet"]
+depends_on = ["phix_align_sheet", "lane_sheet_contract_guard"]
 shell = """
 mkdir -p intermediates/QC_shortreads/remove_phix
 cat {input} > {output[0]}
@@ -864,6 +939,94 @@ cat {input} > {output[0]}
 threads = 1
 memory = "6G"
 time_limit = "4h"
+
+[rules.environment]
+conda = "envs/core.yaml"
+
+# LANE SHEET CONTRACT GUARD: lane rows must carry lane_base = the merged base id
+# and be paired-end (the concat rules concatenate mate1/mate2); the merged base
+# must not also be a sheet row, and non-lane rows must leave lane_base empty.
+# Without lane_base the downstream when-gates cannot distinguish lane inputs
+# from analysis samples, so this fails closed before the merge starts.
+[[rules]]
+name = "lane_sheet_contract_guard"
+when = "config.reads_sheet != ''"
+input = ["{config.reads_sheet}"]
+output = ["intermediates/lane_sheet_guard.ok"]
+description = "Validate the optional lane_base column for multi-lane reads sheets"
+shell = """
+set -euo pipefail
+mkdir -p intermediates
+rm -f intermediates/lane_sheet_guard.ok
+awk -F'\t' '
+NR == 1 {
+    ncol = NF
+    for (i = 1; i <= NF; i++) {
+        if ($i == "sample") s = i
+        if ($i == "reads_layout") l = i
+        if ($i == "lane_base") b = i
+    }
+    if (!s || !l) {
+        print "lane sheet guard: missing required sample/reads_layout columns" > "/dev/stderr"
+        bad = 1
+    }
+    next
+}
+{
+    if (!s || !l) next
+    sample = $s
+    layout = tolower($l)
+    base = (b ? $b : "")
+    if (sample ~ /_lane[0-9]+$/) {
+        if (!b) {
+            print "lane sheet guard: " sample " is a lane row but the sheet has no lane_base column" > "/dev/stderr"
+            bad = 1
+            next
+        }
+        if (base == "") {
+            print "lane sheet guard: lane row " sample " has empty lane_base" > "/dev/stderr"
+            bad = 1
+            next
+        }
+        expected = sample
+        sub(/_lane[0-9]+$/, "", expected)
+        if (base != expected) {
+            print "lane sheet guard: lane row " sample " lane_base=" base " does not match expected base " expected > "/dev/stderr"
+            bad = 1
+        }
+        if (layout != "pe") {
+            print "lane sheet guard: lane row " sample " layout=" layout " (lane merging requires pe)" > "/dev/stderr"
+            bad = 1
+        }
+        bases[base] = 1
+    } else {
+        if (base != "") {
+            print "lane sheet guard: non-lane row " sample " has lane_base=" base > "/dev/stderr"
+            bad = 1
+        }
+        rows[sample] = 1
+    }
+}
+END {
+    if (NR == 0) {
+        print "lane sheet guard: reads sheet is empty" > "/dev/stderr"
+        bad = 1
+    }
+    for (base in bases) {
+        if (base in rows) {
+            print "lane sheet guard: merged base " base " must not also be a sheet row" > "/dev/stderr"
+            bad = 1
+        }
+    }
+    exit bad ? 1 : 0
+}' "{config.reads_sheet}"
+: > intermediates/lane_sheet_guard.ok
+"""
+
+[rules.resources]
+threads = 1
+memory = "1G"
+time_limit = "10m"
 
 [rules.environment]
 conda = "envs/core.yaml"

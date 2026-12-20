@@ -55,16 +55,18 @@ out_dir = "results"
 # and the paired-end {sample}_R1/_R2 rules are replaced by per-layout sheet
 # rules (see modules/01_preprocessing.oxoflow / 02_assembly.oxoflow). Sheet
 # columns: sample, reads_1, reads_2 (empty for single-end / interleaved),
-# reads_layout (pe | single | interleaved).
+# reads_layout (pe | single | interleaved), and optional lane_base (set only
+# on lane rows, e.g. S1 for S1_lane1/S1_lane2; lane_sheet_contract_guard
+# validates the contract).
 # The sample set still comes from [[sample_groups]] below (the engine treats
 # metadata_file as a lookup only) — point both at your sheet's samples, or
 # pass --samples S1,S2,.... Empty (default) keeps the paired-end
 # {sample}_R1/_R2 pattern untouched (byte-identical plan).
 # Example sheet (test/fixtures/reads_sheet.tsv ships one):
-#   sample  short_reads_fastq1              short_reads_fastq2              short_reads_layout
-#   S1      test/fixtures/raw/S1_R1.fastq.gz test/fixtures/raw/S1_R2.fastq.gz pe
-#   SE1     test/fixtures/raw/S1_R1.fastq.gz                                 single
-#   IL1     test/fixtures/interleaved_IL1.fastq.gz                           interleaved
+#   sample  reads_1                           reads_2                       reads_layout lane_base
+#   S2      test/fixtures/raw/S2_R1.fastq.gz  test/fixtures/raw/S2_R2.fastq.gz pe
+#   SE1     test/fixtures/raw/S1_R1.fastq.gz                                single
+#   IL1     test/fixtures/interleaved_IL1.fastq.gz                          interleaved
 reads_sheet = ""
 # Multi-lane merging (upstream --merge_lanes, CAT_FASTQ): lanes of one sample
 # are DISTINCT sheet rows with distinct sample ids (e.g. S1_lane1, S1_lane2 —
@@ -78,11 +80,15 @@ reads_sheet = ""
 # anything whose phix-removed outputs exist and whose name carries `_lane`).
 # Single-lane samples (ids without `_lane`) never match and are consumed
 # per-lane as before (upstream: single-lane samples skip the merge).
-# The merged base id (e.g. S1) is NOT a sheet sample id and needs no metadata
-# row ({meta.*} gates render '' for it). The sheet alignment loop iterates
-# cohort_samples and reads the canonical merged paths, so cohort_samples must
-# list the merged base id (the default S1 S2 already includes the fixture base
-# S1) and must NOT list the lane ids: upstream merges lanes before binning prep.
+# Lane rows must be paired-end and carry lane_base=<merged base id>; the
+# merged base id (e.g. S1) is NOT a sheet sample id and needs no metadata row
+# ({meta.*} gates render '' for it). All post-merge per-sample rules carry
+# {meta.lane_base} == '', so lane ids run only preprocessing and are excluded
+# from assembly/binning/QC/annotation; merged bases run downstream via the
+# rowless-base disjunct. The sheet alignment loop iterates cohort_samples and
+# reads the canonical merged paths, so cohort_samples must list the merged
+# base id (the default S1 S2 already includes the fixture base S1) and must
+# NOT list the lane ids: upstream merges lanes before binning prep.
 # For non-default sheet cohorts, keep cohort_samples in sync with the read-set
 # ids present (ordinary sheet ids plus merged base ids).
 # phiX reference (upstream --phix_reference default =

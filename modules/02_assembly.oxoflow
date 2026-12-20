@@ -15,7 +15,8 @@ description = "nf-core/mag 5.5.0 02_assembly fragment"
 # so the rule runs in a scratch dir and moves the named outputs out.
 [[rules]]
 name = "spades"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_1} == ''"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '') && {meta.lane_base} == ''"
+
 # remove_phix and bbnorm reads are alternatives (bbnorm supersedes when
 # on). optional = "any" keeps the full-run planner from pruning the rule
 # when the inactive producer is when-gated false.
@@ -100,7 +101,8 @@ conda = "envs/spades.yaml"
 # Default mode: no metadata rows -> every instance pruned at plan time.
 [[rules]]
 name = "spades_interleaved_sheet"
-when = "config.reads_sheet != '' && {meta.reads_layout} == 'interleaved'"
+when = "config.reads_sheet != '' && {meta.reads_layout} == 'interleaved' && {meta.lane_base} == ''"
+
 input = [
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz",
 ]
@@ -146,7 +148,8 @@ conda = "envs/spades.yaml"
 # MEGAHIT (label process_high + 8 cpu/40GB/16h override, prefix MEGAHIT-{id})
 [[rules]]
 name = "megahit"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_1} == ''"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '') && {meta.lane_base} == ''"
+
 # Alternative read inputs (see spades): optional = "any" is the declared
 # alternative-input pattern.
 optional = "any"
@@ -220,7 +223,8 @@ conda = "envs/megahit.yaml"
 # Default mode: pruned at plan time.
 [[rules]]
 name = "megahit_interleaved_sheet"
-when = "config.reads_sheet != '' && {meta.reads_layout} == 'interleaved'"
+when = "config.reads_sheet != '' && {meta.reads_layout} == 'interleaved' && {meta.lane_base} == ''"
+
 input = [
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz",
 ]
@@ -265,7 +269,8 @@ conda = "envs/megahit.yaml"
 # module single-end branch: -r <reads>.
 [[rules]]
 name = "megahit_single_sheet"
-when = "config.reads_sheet != '' && {meta.reads_layout} == 'single'"
+when = "config.reads_sheet != '' && {meta.reads_layout} == 'single' && {meta.lane_base} == ''"
+
 input = [
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz",
 ]
@@ -315,7 +320,8 @@ conda = "envs/megahit.yaml"
 # joined with its long reads by sample id).
 [[rules]]
 name = "spades_hybrid"
-when = "config.long_reads != '' && !config.skip_spadeshybrid && (config.reads_sheet == '' || {meta.reads_2} != '')"
+when = "config.long_reads != '' && !config.skip_spadeshybrid && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '') && {meta.lane_base} == ''"
+
 input = [
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz*",
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz*",
@@ -340,7 +346,9 @@ mkdir -p intermediates/assembly/SPAdesHybrid {config.out_dir}/Assembly/SPAdesHyb
 rm -rf .tmp/spades_hybrid_{sample} && mkdir -p .tmp/spades_hybrid_{sample} && cd .tmp/spades_hybrid_{sample}
 ln -sf "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz" r1.fastq.gz
 ln -sf "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz" r2.fastq.gz
-ln -sf "$wd/{config.long_reads}" lr.fastq.gz
+lr_input="{config.long_reads}"
+case "$lr_input" in /*) ;; *) lr_input="$wd/$lr_input" ;; esac
+ln -sf "$lr_input" lr.fastq.gz
 spades.py \\
     --meta \\
     $LR_MODE \\
@@ -378,7 +386,8 @@ conda = "envs/spades.yaml"
 # short reads (phix-removed) with the Flye/MetaMDBG assembly.
 [[rules]]
 name = "pypolca"
-when = "config.long_reads != '' && config.run_pypolca"
+when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
+
 input = [
     "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
     "intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz",
@@ -463,12 +472,18 @@ conda = "envs/pypolca.yaml"
 # GUNZIP (label process_single; output name = input minus .gz minus last ext)
 [[rules]]
 name = "gunzip_spades"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_1} == ''"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz"]
 output = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa"]
 description = "Decompress the SPAdes assembly (upstream GUNZIP on SPAdes output)"
 shell = """
-gzip -cd {input[0]} > {output[0]}
+set -euo pipefail
+wd=$(pwd)
+rm -f "$wd/{output[0]}"
+mkdir -p "$(dirname "$wd/{output[0]}")"
+gzip -cdf "$wd/{input[0]}" > "$wd/{output[0]}"
+[ -f "$wd/{output[0]}" ] || { echo "gunzip: missing output {output[0]}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -481,11 +496,17 @@ conda = "envs/gunzip.yaml"
 
 [[rules]]
 name = "gunzip_megahit"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz"]
 output = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa"]
 description = "Decompress the MEGAHIT assembly (upstream GUNZIP on MEGAHIT output)"
 shell = """
-gzip -cd {input[0]} > {output[0]}
+set -euo pipefail
+wd=$(pwd)
+rm -f "$wd/{output[0]}"
+mkdir -p "$(dirname "$wd/{output[0]}")"
+gzip -cdf "$wd/{input[0]}" > "$wd/{output[0]}"
+[ -f "$wd/{output[0]}" ] || { echo "gunzip: missing output {output[0]}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -503,7 +524,8 @@ conda = "envs/gunzip.yaml"
 # pattern), with report_rawassemblies.tsv additionally kept in intermediates.
 [[rules]]
 name = "quast_spades"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_1} == ''"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa"]
 output = [
     "intermediates/assembly/quast/SPAdes-{sample}.report_rawassemblies.tsv",
@@ -515,30 +537,38 @@ output = [
 ]
 description = "QUAST QC of the SPAdes assembly (upstream QUAST)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/assembly/quast {config.out_dir}/Assembly/SPAdes/QC/{sample}
-mkdir -p .tmp/quast_spades_{sample} && cd .tmp/quast_spades_{sample}
+[ -s "$wd/{input[0]}" ] || { echo "quast: missing/empty assembly {input[0]}" 1>&2; exit 1; }
+outdir="$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}"
+rm -rf "$outdir"
+rm -f "$wd/intermediates/assembly/quast/SPAdes-{sample}.report_rawassemblies.tsv"
+mkdir -p "$wd/intermediates/assembly/quast"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
-metaquast.py \\
-    --threads {threads} \\
-    --rna-finding \\
-    --max-ref-number 0 \\
-    -l "SPAdes-{sample}" \\
-    assembly.fa \\
+metaquast.py \
+    --threads {threads} \
+    --rna-finding \
+    --max-ref-number 0 \
+    -l "SPAdes-{sample}" \
+    assembly.fa \
     -o QUAST
-[ -f QUAST/report.tsv ] || { echo "metaquast produced no report for SPAdes-{sample}" 1>&2; exit 1; }
-cp QUAST/report.tsv QUAST/report_rawassemblies.tsv
-# keep a copy in intermediates (the MultiQC feed); the QUAST copy rides
-# the flatten mv below into the declared results path (live: the old mv
-# here stripped it from QUAST/* and the declared output never appeared)
-cp QUAST/report_rawassemblies.tsv "$wd/intermediates/assembly/quast/SPAdes-{sample}.report_rawassemblies.tsv"
-# no-reference runs never write contigs_reports (--max-ref-number 0) —
-# emit the empty dir so the declared-output contract holds
+for f in QUAST/report.tsv QUAST/report.html QUAST/transposed_report.tsv; do
+    [ -s "$f" ] || { echo "quast: missing/empty $f for SPAdes-{sample}" 1>&2; exit 1; }
+done
+[ -d QUAST/basic_stats ] || { echo "quast: missing basic_stats for SPAdes-{sample}" 1>&2; exit 1; }
 mkdir -p QUAST/contigs_reports
-# upstream publishDir flattens QUAST/* into QC/{sample}/
-mv QUAST/* "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}/"
-cd "$wd"
-rm -rf .tmp/quast_spades_{sample}
+cp QUAST/report.tsv QUAST/report_rawassemblies.tsv
+[ -s QUAST/report_rawassemblies.tsv ] || { echo "quast: missing report_rawassemblies for SPAdes-{sample}" 1>&2; exit 1; }
+cp QUAST/report_rawassemblies.tsv "$wd/intermediates/assembly/quast/SPAdes-{sample}.report_rawassemblies.tsv"
+mkdir -p "$outdir"
+cp -a QUAST/. "$outdir/"
+for f in "$outdir/report_rawassemblies.tsv" "$outdir/report.html" "$outdir/transposed_report.tsv"; do
+    [ -s "$f" ] || { echo "quast: published output missing $f for SPAdes-{sample}" 1>&2; exit 1; }
+done
+[ -d "$outdir/basic_stats" ] && [ -d "$outdir/contigs_reports" ] || { echo "quast: published directories missing for SPAdes-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -551,6 +581,7 @@ conda = "envs/quast.yaml"
 
 [[rules]]
 name = "quast_megahit"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa"]
 output = [
     "intermediates/assembly/quast/MEGAHIT-{sample}.report_rawassemblies.tsv",
@@ -562,30 +593,38 @@ output = [
 ]
 description = "QUAST QC of the MEGAHIT assembly (upstream QUAST)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/assembly/quast {config.out_dir}/Assembly/MEGAHIT/QC/{sample}
-mkdir -p .tmp/quast_megahit_{sample} && cd .tmp/quast_megahit_{sample}
+[ -s "$wd/{input[0]}" ] || { echo "quast: missing/empty assembly {input[0]}" 1>&2; exit 1; }
+outdir="$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}"
+rm -rf "$outdir"
+rm -f "$wd/intermediates/assembly/quast/MEGAHIT-{sample}.report_rawassemblies.tsv"
+mkdir -p "$wd/intermediates/assembly/quast"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 ln -sf "$wd/{input[0]}" assembly.fa
-metaquast.py \\
-    --threads {threads} \\
-    --rna-finding \\
-    --max-ref-number 0 \\
-    -l "MEGAHIT-{sample}" \\
-    assembly.fa \\
+metaquast.py \
+    --threads {threads} \
+    --rna-finding \
+    --max-ref-number 0 \
+    -l "MEGAHIT-{sample}" \
+    assembly.fa \
     -o QUAST
-[ -f QUAST/report.tsv ] || { echo "metaquast produced no report for MEGAHIT-{sample}" 1>&2; exit 1; }
-cp QUAST/report.tsv QUAST/report_rawassemblies.tsv
-# keep a copy in intermediates (the MultiQC feed); the QUAST copy rides
-# the flatten mv below into the declared results path (live: the old mv
-# here stripped it from QUAST/* and the declared output never appeared)
-cp QUAST/report_rawassemblies.tsv "$wd/intermediates/assembly/quast/MEGAHIT-{sample}.report_rawassemblies.tsv"
-# no-reference runs never write contigs_reports (--max-ref-number 0) —
-# emit the empty dir so the declared-output contract holds
+for f in QUAST/report.tsv QUAST/report.html QUAST/transposed_report.tsv; do
+    [ -s "$f" ] || { echo "quast: missing/empty $f for MEGAHIT-{sample}" 1>&2; exit 1; }
+done
+[ -d QUAST/basic_stats ] || { echo "quast: missing basic_stats for MEGAHIT-{sample}" 1>&2; exit 1; }
 mkdir -p QUAST/contigs_reports
-# upstream publishDir flattens QUAST/* into QC/{sample}/
-mv QUAST/* "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}/"
-cd "$wd"
-rm -rf .tmp/quast_megahit_{sample}
+cp QUAST/report.tsv QUAST/report_rawassemblies.tsv
+[ -s QUAST/report_rawassemblies.tsv ] || { echo "quast: missing report_rawassemblies for MEGAHIT-{sample}" 1>&2; exit 1; }
+cp QUAST/report_rawassemblies.tsv "$wd/intermediates/assembly/quast/MEGAHIT-{sample}.report_rawassemblies.tsv"
+mkdir -p "$outdir"
+cp -a QUAST/. "$outdir/"
+for f in "$outdir/report_rawassemblies.tsv" "$outdir/report.html" "$outdir/transposed_report.tsv"; do
+    [ -s "$f" ] || { echo "quast: published output missing $f for MEGAHIT-{sample}" 1>&2; exit 1; }
+done
+[ -d "$outdir/basic_stats" ] && [ -d "$outdir/contigs_reports" ] || { echo "quast: published directories missing for MEGAHIT-{sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -599,7 +638,8 @@ conda = "envs/quast.yaml"
 # PRODIGAL (label process_single + 4GB override, prefix {assembler}-{id}_prodigal)
 [[rules]]
 name = "prodigal_spades"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_1} == ''"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa"]
 output = [
     "{config.out_dir}/Annotation/Prodigal/SPAdes/{sample}/SPAdes-{sample}_prodigal.fna.gz",
@@ -647,6 +687,7 @@ conda = "envs/prodigal.yaml"
 
 [[rules]]
 name = "prodigal_megahit"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa"]
 output = [
     "{config.out_dir}/Annotation/Prodigal/MEGAHIT/{sample}/MEGAHIT-{sample}_prodigal.fna.gz",

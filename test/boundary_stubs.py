@@ -50,8 +50,8 @@ inf = args[args.index("-i") + 1]
 if os.path.isdir(inf):
     sys.stderr.write("metabat2 stub: -i must be a FASTA file, got directory " + inf + "\n")
     sys.exit(98)
-if mode == "fail_no_output":
-    sys.exit(1)
+if mode in ("fail_no_output", "exit_124"):
+    sys.exit(124 if mode == "exit_124" else 1)
 ids = []
 with open(inf) as fh:
     for line in fh:

@@ -4,14 +4,9 @@ description = "nf-core/mag 5.5.0 10_virus_identification fragment"
 # ---------------------------------------------------------------------------
 # oxo-flow port of nf-core/mag 5.5.0 virus identification
 # (upstream subworkflows/local/virus_identification/main.nf +
-# GENOMAD_ENDTOEND). Gated on config.run_virus_identification; see
-# main.oxoflow for the database contract.
-
-# ---------------------------------------------------------------------------
-# Virus identification (upstream subworkflows/local/virus_identification/main.nf
-# + GENOMAD_ENDTOEND). Needs a local geNomad database (config.genomad_db =
-# database .tar.gz archive or unpacked directory with markers/ and
-# trained_models/; upstream --genomad_db). Default args --cleanup
+# GENOMAD_ENDTOEND). Gated on config.run_virus_identification. Needs a local
+# geNomad database (config.genomad_db = database .tar.gz archive or unpacked
+# directory with markers/ and trained_models/). Default args --cleanup
 # --min-score 0.7 --splits 1 are baked in.
 # ---------------------------------------------------------------------------
 [[rules]]
@@ -21,17 +16,27 @@ input = ["{config.genomad_db}"]
 output = ["intermediates/genomad_db/db"]
 description = "Unpack or copy the local geNomad database (upstream GENOMAD_UNTAR / fromPath)"
 shell = """
-if [ -z "{input[0]}" ]; then
-    echo "genomad_db is empty: set config.genomad_db to the local geNomad database archive (.tar.gz) or unpacked directory, or run with run_virus_identification=false" 1>&2
-    exit 1
-fi
-mkdir -p intermediates/genomad_db/db
-if [ -d "{input[0]}" ]; then
-    # user passed a directory instead of a tar.gz
-    cp -r "{input[0]}"/. intermediates/genomad_db/db/
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/genomad_db/db"
+rm -rf "$out"
+src="{config.genomad_db}"
+case "$src" in /*) ;; *) src="$wd/$src" ;; esac
+[ -e "$src" ] || { echo "genomad_db does not exist: $src" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-genomad-db-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+mkdir -p "$scratch/db"
+if [ -d "$src" ]; then
+    cp -a "$src"/. "$scratch/db/"
 else
-    tar -xzf "{input[0]}" -C intermediates/genomad_db/db
+    tar -xzf "$src" -C "$scratch/db"
 fi
+[ -n "$(find "$scratch/db" -maxdepth 3 -type d -name markers -print -quit)" ] || {
+    echo "genomad_db: unpacked database lacks a markers/ directory: $src" 1>&2
+    exit 1
+}
+mkdir -p "$wd/intermediates/genomad_db"
+mv "$scratch/db" "$out"
 """
 
 [rules.resources]
@@ -42,9 +47,16 @@ time_limit = "4h"
 [rules.environment]
 conda = "envs/genomad.yaml"
 
+# ---------------------------------------------------------------------------
+# geNomad end-to-end. Outputs are staged in scratch and validated before
+# publication: a failed tool invocation exits nonzero (set -e/pipefail) and
+# never publishes placeholders; a successful zero-virus run is accepted only
+# when geNomad wrote a header-only summary, in which case valid empty gzip
+# FASTA/FASTA archives are generated for the declared output contract.
+# ---------------------------------------------------------------------------
 [[rules]]
 name = "genomad_spades"
-when = "config.run_virus_identification"
+when = "config.run_virus_identification && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
 input = [
     "intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa",
     "intermediates/genomad_db/db",
@@ -57,42 +69,49 @@ output = [
 depends_on = ["gunzip_spades", "genomad_db_preparation"]
 description = "geNomad end-to-end virus identification of the SPAdes assembly (upstream GENOMAD_ENDTOEND)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-if [ -z "{config.genomad_db}" ]; then
-    echo "genomad: config.genomad_db must point to a local geNomad database when run_virus_identification=true" 1>&2
-    exit 1
-fi
-db_path=$(find -L intermediates/genomad_db -maxdepth 3 -type d -name markers -exec dirname {} \\; | head -1)
-if [ -z "$db_path" ]; then
-    echo "genomad: no database found under intermediates/genomad_db (set config.genomad_db to a geNomad database archive or directory)" 1>&2
-    exit 1
-fi
-mkdir -p {config.out_dir}/VirusIdentification/geNomad/{sample}
-mkdir -p .tmp/genomad_spades_{sample} && cd .tmp/genomad_spades_{sample}
-ln -sf "$wd/{input[0]}" ./
-genomad \\
-    end-to-end \\
-    SPAdes-{sample}.scaffolds.fa \\
-    ./ \\
-    "$wd/$db_path" \\
-    --threads {threads} \\
-    --cleanup \\
-    --min-score 0.7 \\
-    --splits 1
-gzip -f ./*.fna ./*.faa 2>/dev/null || true
-# geNomad 1.11 writes all final results into *_summary/ already gzipped;
-# *.log files stay uncompressed at the outdir root (do not try to gzip them).
-# upstream publishes the whole per-sample dir (everything but versions.yml)
-mv SPAdes-{sample}.scaffolds_* "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}/" 2>/dev/null || {
-    # degenerate empty results: make the declared-output contract hold
-    echo "genomad: no results for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}/SPAdes-{sample}.scaffolds_summary"
-    touch "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}/SPAdes-{sample}.scaffolds_summary/SPAdes-{sample}.scaffolds_virus_summary.tsv"
-    touch "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}/SPAdes-{sample}.scaffolds_summary/SPAdes-{sample}.scaffolds_virus.fna.gz"
-    touch "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}/SPAdes-{sample}.scaffolds_summary/SPAdes-{sample}.scaffolds_virus_proteins.faa.gz"
-}
-cd "$wd"
-rm -rf .tmp/genomad_spades_{sample}
+rm -rf "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}"
+[ -s "$wd/{input[0]}" ] || { echo "genomad: missing/empty SPAdes assembly for {sample}" 1>&2; exit 1; }
+db_path=$(find -L "$wd/intermediates/genomad_db" -maxdepth 4 -type d -name markers -exec dirname {} \\; | LC_ALL=C sort | head -1)
+[ -n "$db_path" ] || { echo "genomad: no database markers/ found under intermediates/genomad_db" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-genomad-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+ln -sf "$wd/{input[0]}" SPAdes-{sample}.scaffolds.fa
+genomad end-to-end SPAdes-{sample}.scaffolds.fa ./ "$db_path" --threads {threads} --cleanup --min-score 0.7 --splits 1
+prefix="SPAdes-{sample}.scaffolds"
+summary_dir="${prefix}_summary"
+[ -d "$summary_dir" ] || { echo "genomad: missing summary output directory for {sample}" 1>&2; exit 1; }
+summary="$summary_dir/${prefix}_virus_summary.tsv"
+fna="$summary_dir/${prefix}_virus.fna.gz"
+faa="$summary_dir/${prefix}_virus_proteins.faa.gz"
+[ -s "$summary" ] || { echo "genomad: missing/empty virus summary TSV for {sample}" 1>&2; exit 1; }
+n_rows=$(awk 'NR > 1 && $0 !~ /^[[:space:]]*$/ {n++} END {print n+0}' "$summary")
+for f in "$fna" "$faa"; do
+    if [ -e "$f" ] && [ -s "$f" ]; then
+        gzip -t "$f" || { echo "genomad: corrupt gzip output $f" 1>&2; exit 1; }
+        [ "$(gzip -cdf "$f" | wc -c | tr -d ' ')" -gt 0 ] || {
+            echo "genomad: empty viral sequence archive $f with $n_rows summary row(s)" 1>&2
+            exit 1
+        }
+    elif [ "$n_rows" -eq 0 ]; then
+        : | gzip -n > "$f"
+        gzip -t "$f"
+    else
+        echo "genomad: missing/empty viral sequence archive $f despite $n_rows summary row(s)" 1>&2
+        exit 1
+    fi
+done
+outdir="$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}"
+mkdir -p "$outdir"
+mv "$prefix"_* "$outdir/"
+for f in "$outdir/$summary_dir/${prefix}_virus_summary.tsv" "$outdir/$summary_dir/${prefix}_virus.fna.gz" "$outdir/$summary_dir/${prefix}_virus_proteins.faa.gz"; do
+    [ -s "$f" ] || { echo "genomad: published output missing: $f" 1>&2; exit 1; }
+done
+[ "$(gzip -cdf "$outdir/$summary_dir/${prefix}_virus.fna.gz" | wc -c | tr -d ' ')" -ge 0 ] || exit 1
+gzip -t "$outdir/$summary_dir/${prefix}_virus.fna.gz"
+gzip -t "$outdir/$summary_dir/${prefix}_virus_proteins.faa.gz"
 """
 
 [rules.resources]
@@ -105,7 +124,7 @@ conda = "envs/genomad.yaml"
 
 [[rules]]
 name = "genomad_megahit"
-when = "config.run_virus_identification"
+when = "config.run_virus_identification && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa",
     "intermediates/genomad_db/db",
@@ -118,42 +137,49 @@ output = [
 depends_on = ["gunzip_megahit", "genomad_db_preparation"]
 description = "geNomad end-to-end virus identification of the MEGAHIT assembly (upstream GENOMAD_ENDTOEND)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-if [ -z "{config.genomad_db}" ]; then
-    echo "genomad: config.genomad_db must point to a local geNomad database when run_virus_identification=true" 1>&2
-    exit 1
-fi
-db_path=$(find -L intermediates/genomad_db -maxdepth 3 -type d -name markers -exec dirname {} \\; | head -1)
-if [ -z "$db_path" ]; then
-    echo "genomad: no database found under intermediates/genomad_db (set config.genomad_db to a geNomad database archive or directory)" 1>&2
-    exit 1
-fi
-mkdir -p {config.out_dir}/VirusIdentification/geNomad/{sample}
-mkdir -p .tmp/genomad_megahit_{sample} && cd .tmp/genomad_megahit_{sample}
-ln -sf "$wd/{input[0]}" ./
-genomad \\
-    end-to-end \\
-    MEGAHIT-{sample}.contigs.fa \\
-    ./ \\
-    "$wd/$db_path" \\
-    --threads {threads} \\
-    --cleanup \\
-    --min-score 0.7 \\
-    --splits 1
-gzip -f ./*.fna ./*.faa 2>/dev/null || true
-# geNomad 1.11 writes all final results into *_summary/ already gzipped;
-# *.log files stay uncompressed at the outdir root (do not try to gzip them).
-# upstream publishes the whole per-sample dir (everything but versions.yml)
-mv MEGAHIT-{sample}.contigs_* "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}/" 2>/dev/null || {
-    # degenerate empty results: make the declared-output contract hold
-    echo "genomad: no results for {sample}" 1>&2
-    mkdir -p "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}/MEGAHIT-{sample}.contigs_summary"
-    touch "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}/MEGAHIT-{sample}.contigs_summary/MEGAHIT-{sample}.contigs_virus_summary.tsv"
-    touch "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}/MEGAHIT-{sample}.contigs_summary/MEGAHIT-{sample}.contigs_virus.fna.gz"
-    touch "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}/MEGAHIT-{sample}.contigs_summary/MEGAHIT-{sample}.contigs_virus_proteins.faa.gz"
-}
-cd "$wd"
-rm -rf .tmp/genomad_megahit_{sample}
+rm -rf "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}"
+[ -s "$wd/{input[0]}" ] || { echo "genomad: missing/empty MEGAHIT assembly for {sample}" 1>&2; exit 1; }
+db_path=$(find -L "$wd/intermediates/genomad_db" -maxdepth 4 -type d -name markers -exec dirname {} \\; | LC_ALL=C sort | head -1)
+[ -n "$db_path" ] || { echo "genomad: no database markers/ found under intermediates/genomad_db" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-genomad-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+ln -sf "$wd/{input[0]}" MEGAHIT-{sample}.contigs.fa
+genomad end-to-end MEGAHIT-{sample}.contigs.fa ./ "$db_path" --threads {threads} --cleanup --min-score 0.7 --splits 1
+prefix="MEGAHIT-{sample}.contigs"
+summary_dir="${prefix}_summary"
+[ -d "$summary_dir" ] || { echo "genomad: missing summary output directory for {sample}" 1>&2; exit 1; }
+summary="$summary_dir/${prefix}_virus_summary.tsv"
+fna="$summary_dir/${prefix}_virus.fna.gz"
+faa="$summary_dir/${prefix}_virus_proteins.faa.gz"
+[ -s "$summary" ] || { echo "genomad: missing/empty virus summary TSV for {sample}" 1>&2; exit 1; }
+n_rows=$(awk 'NR > 1 && $0 !~ /^[[:space:]]*$/ {n++} END {print n+0}' "$summary")
+for f in "$fna" "$faa"; do
+    if [ -e "$f" ] && [ -s "$f" ]; then
+        gzip -t "$f" || { echo "genomad: corrupt gzip output $f" 1>&2; exit 1; }
+        [ "$(gzip -cdf "$f" | wc -c | tr -d ' ')" -gt 0 ] || {
+            echo "genomad: empty viral sequence archive $f with $n_rows summary row(s)" 1>&2
+            exit 1
+        }
+    elif [ "$n_rows" -eq 0 ]; then
+        : | gzip -n > "$f"
+        gzip -t "$f"
+    else
+        echo "genomad: missing/empty viral sequence archive $f despite $n_rows summary row(s)" 1>&2
+        exit 1
+    fi
+done
+outdir="$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}"
+mkdir -p "$outdir"
+mv "$prefix"_* "$outdir/"
+for f in "$outdir/$summary_dir/${prefix}_virus_summary.tsv" "$outdir/$summary_dir/${prefix}_virus.fna.gz" "$outdir/$summary_dir/${prefix}_virus_proteins.faa.gz"; do
+    [ -s "$f" ] || { echo "genomad: published output missing: $f" 1>&2; exit 1; }
+done
+[ "$(gzip -cdf "$outdir/$summary_dir/${prefix}_virus.fna.gz" | wc -c | tr -d ' ')" -ge 0 ] || exit 1
+gzip -t "$outdir/$summary_dir/${prefix}_virus.fna.gz"
+gzip -t "$outdir/$summary_dir/${prefix}_virus_proteins.faa.gz"
 """
 
 [rules.resources]
@@ -163,5 +189,3 @@ time_limit = "16h"
 
 [rules.environment]
 conda = "envs/genomad.yaml"
-
-

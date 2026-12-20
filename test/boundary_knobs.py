@@ -566,7 +566,7 @@ def test_sheet_align_pe_single():
     # only that gate on a temporary copy so the unchanged sheet shell renders.
     mod = root / "modules/03_binning_prep.oxoflow"
     text = mod.read_text()
-    old_when = """when = "config.reads_sheet != '' && ({meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_1} == '')" """ .strip()
+    old_when = """when = "config.reads_sheet != '' && ({meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''" """ .strip()
     new_when = """when = "config.reads_sheet != ''" """ .strip()
     assert old_when in text, "sheet when condition not found"
     text = text.replace(old_when, new_when, 1)
@@ -1185,8 +1185,8 @@ def test_mutations():
 
     # --- N1: cross-group staging mutation (BUSCO early publish) -----------
     fixed_bus = shell_for(default_shells(), "busco_spades_metabat2")
-    old_bus = 'run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}*.fa.gz" out_bins'
-    new_bus = ('run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}*.fa.gz" out_bins; '
+    old_bus = 'run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}[._]*.fa.gz" out_bins'
+    new_bus = ('run_busco "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}[._]*.fa.gz" out_bins; '
                'mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"; '
                'mv out_bins "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined-{sample}"')
     mut_bus_early, _ = _mutated("modules/05_binqc.oxoflow", "busco_spades_metabat2",
@@ -1831,7 +1831,7 @@ def test_bowtie2_sheet_megahit_and_missing_read():
     ])
     mod = root / "modules/03_binning_prep.oxoflow"
     text = mod.read_text()
-    old_when = """when = "config.reads_sheet != '' && ({meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single' || {meta.reads_1} == '')" """.strip()
+    old_when = """when = "config.reads_sheet != '' && ({meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''" """.strip()
     new_when = """when = "config.reads_sheet != ''" """.strip()
     assert old_when in text, "megahit sheet when condition not found"
     text = text.replace(old_when, new_when, 1)

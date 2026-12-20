@@ -4,63 +4,61 @@ description = "nf-core/mag 5.5.0 longreads fragment (upstream long-read branches
 # ---------------------------------------------------------------------------
 # LONGREADS (nf-core/mag 5.5.0, gated on config.long_reads):
 # preprocessing_longread -> assembly_longread (FLYE + MetaMDBG) ->
-# binning_preparation_longread (minimap2) -> binning_longread
-# (MetaBAT2/MaxBin2/CONCOCT). The port gates the whole family on
-# config.long_reads (a single long-read FASTQ[.gz], the common
-# one-LR-library run shape); the platform follows
-# config.long_reads_platform (--nano-raw|--nano-hq|--pacbio-raw|
-# --pacbio-hifi, default --nano-raw) which also derives MetaMDBG's
-# ont/hifi mode. The upstream preprocessing_longread QC chain
-# (chopper/nanoq/nanolyse/porechop/filtlong/nanoplot) and long-read host
-# removal are ported separately in modules/13_longread_qc.oxoflow, gated
-# on config.long_reads_qc (default false — the port treats
-# config.long_reads as QC-passed FASTQ). When the QC chain is enabled,
-# the assembly rules below pick the QC'd file at shell level
-# (khmer-style: the deepest existing stage output wins).
-# Default: config.long_reads = "" -> all 10 rules prune at plan time.
+# binning_preparation_longread (minimap2) -> depth estimation ->
+# binning_longread (MetaBAT2/MaxBin2/CONCOCT).
+#
+# The port gates the whole family on config.long_reads (one long-read
+# FASTQ[.gz], the common one-library run shape). The upstream preprocessing
+# QC chain is ported in modules/13_longread_qc.oxoflow (gated on
+# config.long_reads_qc, default false — config.long_reads is treated as
+# QC-passed FASTQ when QC is off). When QC is enabled, assembly/alignment
+# rules wait on the QC rules and select the deepest existing stage output
+# (hostremoved > filtered > nanolyse > trimmed > raw) at shell level.
+# Default: config.long_reads = "" -> all rules prune at plan time.
 # ---------------------------------------------------------------------------
 
 [[rules]]
 name = "flye_lr"
 when = "config.long_reads != ''"
-input = ["config.long_reads"]
-output = ["intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
+input = ["{config.long_reads}"]
+output = [
+    "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
     "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly_info.txt",
-    "{config.out_dir}/Assembly/FLYE/FLYE-longreads.flye.log"]
-# when config.long_reads_qc is on, the read file is selected shell-side
-# (QCD = hostremoved > filtered > nanolyse > trimmed > raw);
-# a closed gate counts as satisfied, so the default path is unchanged.
+    "{config.out_dir}/Assembly/FLYE/FLYE-longreads.flye.log",
+]
 depends_on = ["nanoplot_filtered_lr", "host_removal_lr", "filtlong_lr", "nanoq_lr", "chopper_lr", "nanolyse_lr", "porechop_lr", "porechop_abi_lr"]
 description = "Long-read assembly with Flye (upstream FLYE; mode from config.long_reads_platform)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
 mode="{config.long_reads_platform}"
-# QCD file selection (long_reads_qc chain, see modules/13_longread_qc.oxoflow)
-if [ -f intermediates/longread_qc/hostremoved.fastq.gz ]; then
-    LRF=intermediates/longread_qc/hostremoved.fastq.gz
-elif [ -f intermediates/longread_qc/filtered.fastq.gz ]; then
-    LRF=intermediates/longread_qc/filtered.fastq.gz
-elif [ -f intermediates/longread_qc/nanolyse.fastq.gz ]; then
-    LRF=intermediates/longread_qc/nanolyse.fastq.gz
-elif [ -f intermediates/longread_qc/trimmed.fastq.gz ]; then
-    LRF=intermediates/longread_qc/trimmed.fastq.gz
-else
-    LRF="{config.long_reads}"
+rm -f "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz" \\
+      "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly_info.txt" \\
+      "$wd/{config.out_dir}/Assembly/FLYE/FLYE-longreads.flye.log"
+mkdir -p "$wd/intermediates/assembly_lr/FLYE" "$wd/{config.out_dir}/Assembly/FLYE"
+LR=""
+for cand in hostremoved filtered nanolyse trimmed; do
+    if [ -s "$wd/intermediates/longread_qc/${cand}.fastq.gz" ]; then LR="$wd/intermediates/longread_qc/${cand}.fastq.gz"; break; fi
+done
+if [ -z "$LR" ]; then
+    case "{config.long_reads}" in
+        /*) LR="{config.long_reads}" ;;
+        *)  LR="$wd/{config.long_reads}" ;;
+    esac
 fi
-mkdir -p intermediates/assembly_lr/FLYE {config.out_dir}/Assembly/FLYE
-rm -rf .tmp/flye_lr && mkdir -p .tmp/flye_lr && cd .tmp/flye_lr
-ln -sf "$wd/$LRF" reads.fastq
-flye \
-    $mode \
-    reads.fastq \
-    --out-dir . \
-    --threads {threads}
-[ $? -eq 0 ] || { echo "flye failed" 1>&2; exit 1; }
-gzip -c assembly.fasta > "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz"
+[ -s "$LR" ] || { echo "flye: missing/empty long-read input $LR" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-flye-lr-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+ln -sf "$LR" reads.fastq
+flye $mode reads.fastq --out-dir . --threads {threads}
+[ -s assembly.fasta ] || { echo "flye: missing/empty assembly.fasta" 1>&2; exit 1; }
+[ -s assembly_info.txt ] || { echo "flye: missing/empty assembly_info.txt" 1>&2; exit 1; }
+[ -s flye.log ] || { echo "flye: missing/empty flye.log" 1>&2; exit 1; }
+gzip -n -c assembly.fasta > "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz"
 mv assembly_info.txt "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly_info.txt"
 mv flye.log "$wd/{config.out_dir}/Assembly/FLYE/FLYE-longreads.flye.log"
-cd "$wd"
-rm -rf .tmp/flye_lr
+gzip -t "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz"
 """
 
 [rules.resources]
@@ -74,43 +72,44 @@ conda = "envs/flye.yaml"
 [[rules]]
 name = "metamdbg_lr"
 when = "config.long_reads != ''"
-input = ["config.long_reads"]
-output = ["intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz",
-    "{config.out_dir}/Assembly/METAMDBG/METAMDBG-longreads.metaMDBG.log"]
+input = ["{config.long_reads}"]
+output = [
+    "intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz",
+    "{config.out_dir}/Assembly/METAMDBG/METAMDBG-longreads.metaMDBG.log",
+]
 depends_on = ["nanoplot_filtered_lr", "host_removal_lr", "filtlong_lr", "nanoq_lr", "chopper_lr", "nanolyse_lr", "porechop_lr", "porechop_abi_lr"]
-description = "Long-read assembly with MetaMDBG (upstream METAMDBG_ASM; ont/hifi derived from config.long_reads_platform)"
+description = "Long-read assembly with MetaMDBG (upstream METAMDBG_ASM; ont/hifi from config.long_reads_platform)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-# ont for nanopore, hifi for pacbio (upstream mapping)
+rm -f "$wd/intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz" \\
+      "$wd/{config.out_dir}/Assembly/METAMDBG/METAMDBG-longreads.metaMDBG.log"
+mkdir -p "$wd/intermediates/assembly_lr/METAMDBG" "$wd/{config.out_dir}/Assembly/METAMDBG"
 case "{config.long_reads_platform}" in
     --nano-raw|--nano-hq) mmode="ont" ;;
     *)                    mmode="hifi" ;;
 esac
-# QCD file selection (long_reads_qc chain, see modules/13_longread_qc.oxoflow)
-if [ -f intermediates/longread_qc/hostremoved.fastq.gz ]; then
-    LRF=intermediates/longread_qc/hostremoved.fastq.gz
-elif [ -f intermediates/longread_qc/filtered.fastq.gz ]; then
-    LRF=intermediates/longread_qc/filtered.fastq.gz
-elif [ -f intermediates/longread_qc/nanolyse.fastq.gz ]; then
-    LRF=intermediates/longread_qc/nanolyse.fastq.gz
-elif [ -f intermediates/longread_qc/trimmed.fastq.gz ]; then
-    LRF=intermediates/longread_qc/trimmed.fastq.gz
-else
-    LRF="{config.long_reads}"
+LR=""
+for cand in hostremoved filtered nanolyse trimmed; do
+    if [ -s "$wd/intermediates/longread_qc/${cand}.fastq.gz" ]; then LR="$wd/intermediates/longread_qc/${cand}.fastq.gz"; break; fi
+done
+if [ -z "$LR" ]; then
+    case "{config.long_reads}" in
+        /*) LR="{config.long_reads}" ;;
+        *)  LR="$wd/{config.long_reads}" ;;
+    esac
 fi
-mkdir -p intermediates/assembly_lr/METAMDBG {config.out_dir}/Assembly/METAMDBG
-rm -rf .tmp/metamdbg_lr && mkdir -p .tmp/metamdbg_lr && cd .tmp/metamdbg_lr
-ln -sf "$wd/$LRF" reads.fastq
-metaMDBG asm \
-    --threads {threads} \
-    --out-dir . \
-    --in-$mmode reads.fastq
-[ $? -eq 0 ] || { echo "metaMDBG failed" 1>&2; exit 1; }
-rm -rf tmp/
+[ -s "$LR" ] || { echo "metamdbg: missing/empty long-read input $LR" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-metamdbg-lr-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+ln -sf "$LR" reads.fastq
+metaMDBG asm --threads {threads} --out-dir . --in-$mmode reads.fastq
+[ -s contigs.fasta.gz ] || { echo "metamdbg: missing/empty contigs.fasta.gz" 1>&2; exit 1; }
+[ -s metaMDBG.log ] || { echo "metamdbg: missing/empty metaMDBG.log" 1>&2; exit 1; }
+gzip -t contigs.fasta.gz
 mv contigs.fasta.gz "$wd/intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz"
 mv metaMDBG.log "$wd/{config.out_dir}/Assembly/METAMDBG/METAMDBG-longreads.metaMDBG.log"
-cd "$wd"
-rm -rf .tmp/metamdbg_lr
 """
 
 [rules.resources]
@@ -124,27 +123,46 @@ conda = "envs/metamdbg.yaml"
 [[rules]]
 name = "minimap2_align_lr_flye"
 when = "config.long_reads != ''"
-input = ["intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
-    "config.long_reads"]
-output = ["intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam",
-    "intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam.bai"]
+input = [
+    "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
+    "{config.long_reads}",
+]
+output = [
+    "intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam",
+    "intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam.bai",
+]
 depends_on = ["flye_lr"]
 description = "minimap2 index + align the FLYE long-read assembly vs the long reads (upstream MINIMAP2_ASSEMBLY_INDEX/ALIGN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning_lr/alignments/FLYE
-mkdir -p .tmp/mm2_lr_flye && cd .tmp/mm2_lr_flye
-ln -sf "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz" asm.fa.gz
-gunzip -c asm.fa.gz > asm.fa
+rm -f "$wd/intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam" \\
+      "$wd/intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam.bai"
+mkdir -p "$wd/intermediates/binning_lr/alignments/FLYE"
+LR=""
+for cand in hostremoved filtered nanolyse trimmed; do
+    if [ -s "$wd/intermediates/longread_qc/${cand}.fastq.gz" ]; then LR="$wd/intermediates/longread_qc/${cand}.fastq.gz"; break; fi
+done
+if [ -z "$LR" ]; then
+    case "{config.long_reads}" in
+        /*) LR="{config.long_reads}" ;;
+        *)  LR="$wd/{config.long_reads}" ;;
+    esac
+fi
+[ -s "$LR" ] || { echo "minimap2: missing/empty long-read input $LR" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mm2-lr-flye-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+gzip -cdf "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz" > asm.fa
+[ -s asm.fa ] || { echo "minimap2: empty FLYE assembly" 1>&2; exit 1; }
 minimap2 -t {threads} -d asm.mmi asm.fa
-minimap2 -t {threads} -a asm.mmi "$wd/{config.long_reads}" \
-    2> map.log \
-    | samtools sort -@ {threads} -o aln.bam
+minimap2 -t {threads} -a asm.mmi "$LR" 2> map.log | samtools sort -@ {threads} -o aln.bam
+[ -s aln.bam ] || { echo "minimap2: missing/empty alignment BAM" 1>&2; exit 1; }
+samtools quickcheck aln.bam
 samtools index aln.bam
+[ -s aln.bam.bai ] || { echo "minimap2: missing BAM index" 1>&2; exit 1; }
 mv aln.bam "$wd/intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam"
 mv aln.bam.bai "$wd/intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam.bai"
-cd "$wd"
-rm -rf .tmp/mm2_lr_flye
 """
 
 [rules.resources]
@@ -158,27 +176,46 @@ conda = "envs/minimap2_samtools.yaml"
 [[rules]]
 name = "minimap2_align_lr_metamdbg"
 when = "config.long_reads != ''"
-input = ["intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz",
-    "config.long_reads"]
-output = ["intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam",
-    "intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam.bai"]
+input = [
+    "intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz",
+    "{config.long_reads}",
+]
+output = [
+    "intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam",
+    "intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam.bai",
+]
 depends_on = ["metamdbg_lr"]
 description = "minimap2 index + align the METAMDBG long-read assembly vs the long reads (upstream MINIMAP2_ASSEMBLY_INDEX/ALIGN)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning_lr/alignments/METAMDBG
-mkdir -p .tmp/mm2_lr_metamdbg && cd .tmp/mm2_lr_metamdbg
-ln -sf "$wd/intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz" asm.fa.gz
-gunzip -c asm.fa.gz > asm.fa
+rm -f "$wd/intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam" \\
+      "$wd/intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam.bai"
+mkdir -p "$wd/intermediates/binning_lr/alignments/METAMDBG"
+LR=""
+for cand in hostremoved filtered nanolyse trimmed; do
+    if [ -s "$wd/intermediates/longread_qc/${cand}.fastq.gz" ]; then LR="$wd/intermediates/longread_qc/${cand}.fastq.gz"; break; fi
+done
+if [ -z "$LR" ]; then
+    case "{config.long_reads}" in
+        /*) LR="{config.long_reads}" ;;
+        *)  LR="$wd/{config.long_reads}" ;;
+    esac
+fi
+[ -s "$LR" ] || { echo "minimap2: missing/empty long-read input $LR" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mm2-lr-metamdbg-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+gzip -cdf "$wd/intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz" > asm.fa
+[ -s asm.fa ] || { echo "minimap2: empty METAMDBG assembly" 1>&2; exit 1; }
 minimap2 -t {threads} -d asm.mmi asm.fa
-minimap2 -t {threads} -a asm.mmi "$wd/{config.long_reads}" \
-    2> map.log \
-    | samtools sort -@ {threads} -o aln.bam
+minimap2 -t {threads} -a asm.mmi "$LR" 2> map.log | samtools sort -@ {threads} -o aln.bam
+[ -s aln.bam ] || { echo "minimap2: missing/empty alignment BAM" 1>&2; exit 1; }
+samtools quickcheck aln.bam
 samtools index aln.bam
+[ -s aln.bam.bai ] || { echo "minimap2: missing BAM index" 1>&2; exit 1; }
 mv aln.bam "$wd/intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam"
 mv aln.bam.bai "$wd/intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam.bai"
-cd "$wd"
-rm -rf .tmp/mm2_lr_metamdbg
 """
 
 [rules.resources]
@@ -190,39 +227,88 @@ time_limit = "24h"
 conda = "envs/minimap2_samtools.yaml"
 
 [[rules]]
+name = "depths_lr_flye"
+when = "config.long_reads != ''"
+input = ["intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam"]
+output = ["intermediates/binning_lr/depths/FLYE-depth.txt"]
+depends_on = ["minimap2_align_lr_flye"]
+description = "Per-contig long-read depths of the FLYE alignment (upstream METABAT2_JGISUMMARIZEBAMCONTIGDEPTHS_LONGREAD)"
+shell = """
+set -euo pipefail
+wd=$(pwd)
+rm -f "$wd/intermediates/binning_lr/depths/FLYE-depth.txt"
+mkdir -p "$wd/intermediates/binning_lr/depths"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-depths-lr-flye-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+jgi_summarize_bam_contig_depths --outputDepth FLYE-depth.txt "$wd/intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam"
+[ -s FLYE-depth.txt ] || { echo "depths_lr: missing/empty FLYE depth table" 1>&2; exit 1; }
+awk 'NR > 1 && NF > 0 {found=1} END {exit(found ? 0 : 1)}' FLYE-depth.txt || {
+    echo "depths_lr: FLYE depth table has no contig rows" 1>&2; exit 1;
+}
+mv FLYE-depth.txt "$wd/intermediates/binning_lr/depths/FLYE-depth.txt"
+"""
+
+[rules.resources]
+threads = 2
+memory = "16G"
+time_limit = "12h"
+
+[rules.environment]
+conda = "envs/mag_depths.yaml"
+
+[[rules]]
+name = "depths_lr_metamdbg"
+when = "config.long_reads != ''"
+input = ["intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam"]
+output = ["intermediates/binning_lr/depths/METAMDBG-depth.txt"]
+depends_on = ["minimap2_align_lr_metamdbg"]
+description = "Per-contig long-read depths of the MetaMDBG alignment (upstream METABAT2_JGISUMMARIZEBAMCONTIGDEPTHS_LONGREAD)"
+shell = """
+set -euo pipefail
+wd=$(pwd)
+rm -f "$wd/intermediates/binning_lr/depths/METAMDBG-depth.txt"
+mkdir -p "$wd/intermediates/binning_lr/depths"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-depths-lr-metamdbg-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+jgi_summarize_bam_contig_depths --outputDepth METAMDBG-depth.txt "$wd/intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam"
+[ -s METAMDBG-depth.txt ] || { echo "depths_lr: missing/empty METAMDBG depth table" 1>&2; exit 1; }
+awk 'NR > 1 && NF > 0 {found=1} END {exit(found ? 0 : 1)}' METAMDBG-depth.txt || {
+    echo "depths_lr: METAMDBG depth table has no contig rows" 1>&2; exit 1;
+}
+mv METAMDBG-depth.txt "$wd/intermediates/binning_lr/depths/METAMDBG-depth.txt"
+"""
+
+[rules.resources]
+threads = 2
+memory = "16G"
+time_limit = "12h"
+
+[rules.environment]
+conda = "envs/mag_depths.yaml"
+
+[[rules]]
 name = "metabat2_lr_flye"
 when = "config.long_reads != ''"
-input = ["intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
-    "intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam"]
-output = ["{config.out_dir}/GenomeBinning/FLYE/METABAT2/bins",
-    "{config.out_dir}/GenomeBinning/FLYE/METABAT2/unbinned"]
-depends_on = ["minimap2_align_lr_flye"]
-description = "METABAT2 binning of the FLYE long-read assembly (upstream binning_longread)"
+input = [
+    "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
+    "intermediates/binning_lr/depths/FLYE-depth.txt",
+    "scripts/longread_binning.sh",
+]
+output = [
+    "{config.out_dir}/GenomeBinning/FLYE/METABAT2/bins",
+    "{config.out_dir}/GenomeBinning/FLYE/METABAT2/unbinned",
+]
+depends_on = ["depths_lr_flye"]
+description = "MetaBAT2 binning of the FLYE long-read assembly (upstream binning_longread)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/metabat2_lr_flye && cd .tmp/metabat2_lr_flye
-ln -sf "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz" contigs.fa.gz
-gunzip -c contigs.fa.gz > contigs.fa
-ln -sf "$wd/intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam" depth_input.bam
-jgi_summarize_bam_contig_depths --outputDepth depth.txt depth_input.bam 2>/dev/null || cp depth_input.bam depth.txt
-metabat2 \
-    -t {threads} \
-    -i contigs.fa \
-    -a depth.txt \
-    -o bins/bins 2>/dev/null || \
-metabat2 \
-    -t {threads} \
-    -i contigs.fa \
-    -o bins/bins
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/FLYE/METABAT2/bins"
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/FLYE/METABAT2/unbinned"
-mkdir -p bins
-for f in bins/bins.*.fa; do
-    [ -e "$f" ] || continue
-    gzip -c "$f" > "$wd/{config.out_dir}/GenomeBinning/FLYE/METABAT2/bins/$(basename "$f" .fa).fa.gz"
-done
-cd "$wd"
-rm -rf .tmp/metabat2_lr_flye
+bash "$wd/scripts/longread_binning.sh" metabat2 FLYE \\
+    "$wd/{input[0]}" "$wd/{input[1]}" \\
+    "$wd/{output[0]}" "$wd/{output[1]}" \\
+    {threads} {config.min_contig_size} {config.metabat_rng_seed}
 """
 
 [rules.resources]
@@ -236,37 +322,24 @@ conda = "envs/metabat2.yaml"
 [[rules]]
 name = "maxbin2_lr_flye"
 when = "config.long_reads != ''"
-input = ["intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
-    "intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam"]
-output = ["{config.out_dir}/GenomeBinning/FLYE/MAXBIN2/bins",
-    "{config.out_dir}/GenomeBinning/FLYE/MAXBIN2/unbinned"]
-depends_on = ["minimap2_align_lr_flye"]
-description = "MAXBIN2 binning of the FLYE long-read assembly (upstream binning_longread)"
+input = [
+    "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
+    "intermediates/binning_lr/depths/FLYE-depth.txt",
+    "scripts/longread_binning.sh",
+]
+output = [
+    "{config.out_dir}/GenomeBinning/FLYE/MAXBIN2/bins",
+    "{config.out_dir}/GenomeBinning/FLYE/MAXBIN2/unbinned",
+]
+depends_on = ["depths_lr_flye"]
+description = "MaxBin2 binning of the FLYE long-read assembly (upstream binning_longread)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/maxbin2_lr_flye && cd .tmp/maxbin2_lr_flye
-ln -sf "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz" contigs.fa.gz
-gunzip -c contigs.fa.gz > contigs.fa
-ln -sf "$wd/intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam" depth_input.bam
-jgi_summarize_bam_contig_depths --outputDepth depth.txt depth_input.bam 2>/dev/null || cp depth_input.bam depth.txt
-maxbin2 \
-    -t {threads} \
-    -i contigs.fa \
-    -a depth.txt \
-    -o bins/bins || \
-maxbin2 \
-    -t {threads} \
-    -i contigs.fa \
-    -o bins/bins
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/FLYE/MAXBIN2/bins"
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/FLYE/MAXBIN2/unbinned"
-mkdir -p bins
-for f in bins/bins.*.fa; do
-    [ -e "$f" ] || continue
-    gzip -c "$f" > "$wd/{config.out_dir}/GenomeBinning/FLYE/MAXBIN2/bins/$(basename "$f" .fa).fa.gz"
-done
-cd "$wd"
-rm -rf .tmp/maxbin2_lr_flye
+bash "$wd/scripts/longread_binning.sh" maxbin2 FLYE \\
+    "$wd/{input[0]}" "$wd/{input[1]}" \\
+    "$wd/{output[0]}" "$wd/{output[1]}" \\
+    {threads} {config.min_contig_size} 1
 """
 
 [rules.resources]
@@ -280,35 +353,29 @@ conda = "envs/maxbin2.yaml"
 [[rules]]
 name = "concoct_lr_flye"
 when = "config.long_reads != ''"
-input = ["intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
-    "intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam"]
-output = ["{config.out_dir}/GenomeBinning/FLYE/CONCOCT/bins",
-    "{config.out_dir}/GenomeBinning/FLYE/CONCOCT/unbinned"]
+input = [
+    "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
+    "intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam",
+    "scripts/longread_binning.sh",
+]
+output = [
+    "{config.out_dir}/GenomeBinning/FLYE/CONCOCT/bins",
+    "{config.out_dir}/GenomeBinning/FLYE/CONCOCT/unbinned",
+]
 depends_on = ["minimap2_align_lr_flye"]
 description = "CONCOCT binning of the FLYE long-read assembly (upstream binning_longread)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/concoct_lr_flye && cd .tmp/concoct_lr_flye
-ln -sf "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz" contigs.fa.gz
-gunzip -c contigs.fa.gz > contigs.fa
-ln -sf "$wd/intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam" depth_input.bam
-jgi_summarize_bam_contig_depths --outputDepth depth.txt depth_input.bam 2>/dev/null || cp depth_input.bam depth.txt
-mkdir -p bins
-concoct --coverage_file depth.txt --composition_file contigs.fa contigs.fa -b bins 2>/dev/null || \
-concoct -c 1000 contigs.fa -b bins
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/FLYE/CONCOCT/bins"
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/FLYE/CONCOCT/unbinned"
-for f in bins/bins.*.fa; do
-    [ -e "$f" ] || continue
-    gzip -c "$f" > "$wd/{config.out_dir}/GenomeBinning/FLYE/CONCOCT/bins/$(basename "$f" .fa).fa.gz"
-done
-cd "$wd"
-rm -rf .tmp/concoct_lr_flye
+bash "$wd/scripts/longread_binning.sh" concoct FLYE \\
+    "$wd/{input[0]}" "$wd/{input[1]}" \\
+    "$wd/{output[0]}" "$wd/{output[1]}" \\
+    {threads} {config.min_contig_size} 1
 """
 
 [rules.resources]
-threads = 8
-memory = "20G"
+threads = 12
+memory = "24G"
 time_limit = "24h"
 
 [rules.environment]
@@ -317,37 +384,24 @@ conda = "envs/concoct.yaml"
 [[rules]]
 name = "metabat2_lr_metamdbg"
 when = "config.long_reads != ''"
-input = ["intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz",
-    "intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam"]
-output = ["{config.out_dir}/GenomeBinning/METAMDBG/METABAT2/bins",
-    "{config.out_dir}/GenomeBinning/METAMDBG/METABAT2/unbinned"]
-depends_on = ["minimap2_align_lr_metamdbg"]
-description = "METABAT2 binning of the METAMDBG long-read assembly (upstream binning_longread)"
+input = [
+    "intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz",
+    "intermediates/binning_lr/depths/METAMDBG-depth.txt",
+    "scripts/longread_binning.sh",
+]
+output = [
+    "{config.out_dir}/GenomeBinning/METAMDBG/METABAT2/bins",
+    "{config.out_dir}/GenomeBinning/METAMDBG/METABAT2/unbinned",
+]
+depends_on = ["depths_lr_metamdbg"]
+description = "MetaBAT2 binning of the MetaMDBG long-read assembly (upstream binning_longread)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/metabat2_lr_metamdbg && cd .tmp/metabat2_lr_metamdbg
-ln -sf "$wd/intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz" contigs.fa.gz
-gunzip -c contigs.fa.gz > contigs.fa
-ln -sf "$wd/intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam" depth_input.bam
-jgi_summarize_bam_contig_depths --outputDepth depth.txt depth_input.bam 2>/dev/null || cp depth_input.bam depth.txt
-metabat2 \
-    -t {threads} \
-    -i contigs.fa \
-    -a depth.txt \
-    -o bins/bins 2>/dev/null || \
-metabat2 \
-    -t {threads} \
-    -i contigs.fa \
-    -o bins/bins
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/METAMDBG/METABAT2/bins"
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/METAMDBG/METABAT2/unbinned"
-mkdir -p bins
-for f in bins/bins.*.fa; do
-    [ -e "$f" ] || continue
-    gzip -c "$f" > "$wd/{config.out_dir}/GenomeBinning/METAMDBG/METABAT2/bins/$(basename "$f" .fa).fa.gz"
-done
-cd "$wd"
-rm -rf .tmp/metabat2_lr_metamdbg
+bash "$wd/scripts/longread_binning.sh" metabat2 METAMDBG \\
+    "$wd/{input[0]}" "$wd/{input[1]}" \\
+    "$wd/{output[0]}" "$wd/{output[1]}" \\
+    {threads} {config.min_contig_size} {config.metabat_rng_seed}
 """
 
 [rules.resources]
@@ -361,37 +415,24 @@ conda = "envs/metabat2.yaml"
 [[rules]]
 name = "maxbin2_lr_metamdbg"
 when = "config.long_reads != ''"
-input = ["intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz",
-    "intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam"]
-output = ["{config.out_dir}/GenomeBinning/METAMDBG/MAXBIN2/bins",
-    "{config.out_dir}/GenomeBinning/METAMDBG/MAXBIN2/unbinned"]
-depends_on = ["minimap2_align_lr_metamdbg"]
-description = "MAXBIN2 binning of the METAMDBG long-read assembly (upstream binning_longread)"
+input = [
+    "intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz",
+    "intermediates/binning_lr/depths/METAMDBG-depth.txt",
+    "scripts/longread_binning.sh",
+]
+output = [
+    "{config.out_dir}/GenomeBinning/METAMDBG/MAXBIN2/bins",
+    "{config.out_dir}/GenomeBinning/METAMDBG/MAXBIN2/unbinned",
+]
+depends_on = ["depths_lr_metamdbg"]
+description = "MaxBin2 binning of the MetaMDBG long-read assembly (upstream binning_longread)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/maxbin2_lr_metamdbg && cd .tmp/maxbin2_lr_metamdbg
-ln -sf "$wd/intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz" contigs.fa.gz
-gunzip -c contigs.fa.gz > contigs.fa
-ln -sf "$wd/intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam" depth_input.bam
-jgi_summarize_bam_contig_depths --outputDepth depth.txt depth_input.bam 2>/dev/null || cp depth_input.bam depth.txt
-maxbin2 \
-    -t {threads} \
-    -i contigs.fa \
-    -a depth.txt \
-    -o bins/bins || \
-maxbin2 \
-    -t {threads} \
-    -i contigs.fa \
-    -o bins/bins
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/METAMDBG/MAXBIN2/bins"
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/METAMDBG/MAXBIN2/unbinned"
-mkdir -p bins
-for f in bins/bins.*.fa; do
-    [ -e "$f" ] || continue
-    gzip -c "$f" > "$wd/{config.out_dir}/GenomeBinning/METAMDBG/MAXBIN2/bins/$(basename "$f" .fa).fa.gz"
-done
-cd "$wd"
-rm -rf .tmp/maxbin2_lr_metamdbg
+bash "$wd/scripts/longread_binning.sh" maxbin2 METAMDBG \\
+    "$wd/{input[0]}" "$wd/{input[1]}" \\
+    "$wd/{output[0]}" "$wd/{output[1]}" \\
+    {threads} {config.min_contig_size} 1
 """
 
 [rules.resources]
@@ -405,38 +446,30 @@ conda = "envs/maxbin2.yaml"
 [[rules]]
 name = "concoct_lr_metamdbg"
 when = "config.long_reads != ''"
-input = ["intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz",
-    "intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam"]
-output = ["{config.out_dir}/GenomeBinning/METAMDBG/CONCOCT/bins",
-    "{config.out_dir}/GenomeBinning/METAMDBG/CONCOCT/unbinned"]
+input = [
+    "intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz",
+    "intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam",
+    "scripts/longread_binning.sh",
+]
+output = [
+    "{config.out_dir}/GenomeBinning/METAMDBG/CONCOCT/bins",
+    "{config.out_dir}/GenomeBinning/METAMDBG/CONCOCT/unbinned",
+]
 depends_on = ["minimap2_align_lr_metamdbg"]
-description = "CONCOCT binning of the METAMDBG long-read assembly (upstream binning_longread)"
+description = "CONCOCT binning of the MetaMDBG long-read assembly (upstream binning_longread)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p .tmp/concoct_lr_metamdbg && cd .tmp/concoct_lr_metamdbg
-ln -sf "$wd/intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz" contigs.fa.gz
-gunzip -c contigs.fa.gz > contigs.fa
-ln -sf "$wd/intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam" depth_input.bam
-jgi_summarize_bam_contig_depths --outputDepth depth.txt depth_input.bam 2>/dev/null || cp depth_input.bam depth.txt
-mkdir -p bins
-concoct --coverage_file depth.txt --composition_file contigs.fa contigs.fa -b bins 2>/dev/null || \
-concoct -c 1000 contigs.fa -b bins
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/METAMDBG/CONCOCT/bins"
-mkdir -p "$wd/{config.out_dir}/GenomeBinning/METAMDBG/CONCOCT/unbinned"
-mkdir -p bins
-for f in bins/bins.*.fa; do
-    [ -e "$f" ] || continue
-    gzip -c "$f" > "$wd/{config.out_dir}/GenomeBinning/METAMDBG/CONCOCT/bins/$(basename "$f" .fa).fa.gz"
-done
-cd "$wd"
-rm -rf .tmp/concoct_lr_metamdbg
+bash "$wd/scripts/longread_binning.sh" concoct METAMDBG \\
+    "$wd/{input[0]}" "$wd/{input[1]}" \\
+    "$wd/{output[0]}" "$wd/{output[1]}" \\
+    {threads} {config.min_contig_size} 1
 """
 
 [rules.resources]
-threads = 8
-memory = "20G"
+threads = 12
+memory = "24G"
 time_limit = "24h"
 
 [rules.environment]
 conda = "envs/concoct.yaml"
-

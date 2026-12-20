@@ -62,7 +62,8 @@ time_limit = "4h"
 conda = "envs/gtdbtk_db_preparation.yaml"
 [[rules]]
 name = "gtdbtk_spades_metabat2"
-when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved')"
+when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt",
     "{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt",
@@ -74,7 +75,7 @@ output = [
     "intermediates/binning/gtdbtk/discarded/SPAdes-MetaBAT2-{sample}.txt",
     "intermediates/binning/gtdbtk/summaries/SPAdes-MetaBAT2-{sample}",
 ]
-depends_on = ["busco_spades_metabat2", "gtdbtk_db_preparation", "checkm2_spades_metabat2"]
+depends_on = ["busco_spades_metabat2", "gtdbtk_db_preparation", "checkm2_spades_metabat2", "checkm_qa_spades_metabat2"]
 description = "GTDB-Tk classification of the SPAdes MetaBAT2 bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
 set -euo pipefail
@@ -97,7 +98,7 @@ mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins" \\
-    --bins-glob "SPAdes-MetaBAT2-{sample}*.fa.gz" \\
+    --bins-glob "SPAdes-MetaBAT2-{sample}[._]*.fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBAT2-unclassified-unrefined-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBAT2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -108,7 +109,7 @@ python "$wd/scripts/filter_bins_by_qc.py" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned" \\
-    --bins-glob "SPAdes-MetaBAT2-{sample}*[0-9].fa.gz" \\
+    --bins-glob "SPAdes-MetaBAT2-{sample}[._]*[0-9].fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -193,7 +194,8 @@ conda = "envs/gtdbtk.yaml"
 
 [[rules]]
 name = "gtdbtk_spades_maxbin2"
-when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved')"
+when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MaxBin2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt",
     "{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt",
@@ -205,7 +207,7 @@ output = [
     "intermediates/binning/gtdbtk/discarded/SPAdes-MaxBin2-{sample}.txt",
     "intermediates/binning/gtdbtk/summaries/SPAdes-MaxBin2-{sample}",
 ]
-depends_on = ["busco_spades_maxbin2", "gtdbtk_db_preparation", "checkm2_spades_maxbin2"]
+depends_on = ["busco_spades_maxbin2", "gtdbtk_db_preparation", "checkm2_spades_maxbin2", "checkm_qa_spades_maxbin2"]
 description = "GTDB-Tk classification of the SPAdes MaxBin2 bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
 set -euo pipefail
@@ -228,7 +230,7 @@ mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MaxBin2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins" \\
-    --bins-glob "SPAdes-MaxBin2-{sample}*.fa.gz" \\
+    --bins-glob "SPAdes-MaxBin2-{sample}[._]*.fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MaxBin2-unclassified-unrefined-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MaxBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -239,7 +241,7 @@ python "$wd/scripts/filter_bins_by_qc.py" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned" \\
-    --bins-glob "SPAdes-MaxBin2-{sample}*[0-9].fa.gz" \\
+    --bins-glob "SPAdes-MaxBin2-{sample}[._]*[0-9].fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -324,7 +326,8 @@ conda = "envs/gtdbtk.yaml"
 
 [[rules]]
 name = "gtdbtk_spades_concoct"
-when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved')"
+when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-CONCOCT-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt",
     "{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt",
@@ -336,7 +339,7 @@ output = [
     "intermediates/binning/gtdbtk/discarded/SPAdes-CONCOCT-{sample}.txt",
     "intermediates/binning/gtdbtk/summaries/SPAdes-CONCOCT-{sample}",
 ]
-depends_on = ["busco_spades_concoct", "gtdbtk_db_preparation", "checkm2_spades_concoct"]
+depends_on = ["busco_spades_concoct", "gtdbtk_db_preparation", "checkm2_spades_concoct", "checkm_qa_spades_concoct"]
 description = "GTDB-Tk classification of the SPAdes CONCOCT bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
 set -euo pipefail
@@ -359,7 +362,7 @@ mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-CONCOCT-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins" \\
-    --bins-glob "SPAdes-CONCOCT-{sample}*.fa.gz" \\
+    --bins-glob "SPAdes-CONCOCT-{sample}[._]*.fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-CONCOCT-unclassified-unrefined-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-CONCOCT-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -370,7 +373,7 @@ python "$wd/scripts/filter_bins_by_qc.py" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned" \\
-    --bins-glob "SPAdes-CONCOCT-{sample}*[0-9].fa.gz" \\
+    --bins-glob "SPAdes-CONCOCT-{sample}[._]*[0-9].fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -455,7 +458,8 @@ conda = "envs/gtdbtk.yaml"
 
 [[rules]]
 name = "gtdbtk_spades_comebin"
-when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved')"
+when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-COMEBin-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt",
     "{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt",
@@ -467,7 +471,7 @@ output = [
     "intermediates/binning/gtdbtk/discarded/SPAdes-COMEBin-{sample}.txt",
     "intermediates/binning/gtdbtk/summaries/SPAdes-COMEBin-{sample}",
 ]
-depends_on = ["busco_spades_comebin", "gtdbtk_db_preparation", "checkm2_spades_comebin"]
+depends_on = ["busco_spades_comebin", "gtdbtk_db_preparation", "checkm2_spades_comebin", "checkm_qa_spades_comebin"]
 description = "GTDB-Tk classification of the SPAdes COMEBin bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
 set -euo pipefail
@@ -490,7 +494,7 @@ mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-COMEBin-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins" \\
-    --bins-glob "SPAdes-COMEBin-{sample}*.fa.gz" \\
+    --bins-glob "SPAdes-COMEBin-{sample}[._]*.fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-COMEBin-unclassified-unrefined-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-COMEBin-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -501,7 +505,7 @@ python "$wd/scripts/filter_bins_by_qc.py" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned" \\
-    --bins-glob "SPAdes-COMEBin-{sample}*[0-9].fa.gz" \\
+    --bins-glob "SPAdes-COMEBin-{sample}[._]*[0-9].fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -586,7 +590,8 @@ conda = "envs/gtdbtk.yaml"
 
 [[rules]]
 name = "gtdbtk_spades_metabinner"
-when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved')"
+when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBinner-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt",
     "{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt",
@@ -598,7 +603,7 @@ output = [
     "intermediates/binning/gtdbtk/discarded/SPAdes-MetaBinner-{sample}.txt",
     "intermediates/binning/gtdbtk/summaries/SPAdes-MetaBinner-{sample}",
 ]
-depends_on = ["busco_spades_metabinner", "gtdbtk_db_preparation", "checkm2_spades_metabinner"]
+depends_on = ["busco_spades_metabinner", "gtdbtk_db_preparation", "checkm2_spades_metabinner", "checkm_qa_spades_metabinner"]
 description = "GTDB-Tk classification of the SPAdes MetaBinner bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
 set -euo pipefail
@@ -621,7 +626,7 @@ mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBinner-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins" \\
-    --bins-glob "SPAdes-MetaBinner-{sample}*.fa.gz" \\
+    --bins-glob "SPAdes-MetaBinner-{sample}[._]*.fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBinner-unclassified-unrefined-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBinner-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -632,7 +637,7 @@ python "$wd/scripts/filter_bins_by_qc.py" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned" \\
-    --bins-glob "SPAdes-MetaBinner-{sample}*[0-9].fa.gz" \\
+    --bins-glob "SPAdes-MetaBinner-{sample}[._]*[0-9].fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -717,7 +722,8 @@ conda = "envs/gtdbtk.yaml"
 
 [[rules]]
 name = "gtdbtk_spades_semibin2"
-when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved')"
+when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-SemiBin2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt",
     "{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt",
@@ -729,7 +735,7 @@ output = [
     "intermediates/binning/gtdbtk/discarded/SPAdes-SemiBin2-{sample}.txt",
     "intermediates/binning/gtdbtk/summaries/SPAdes-SemiBin2-{sample}",
 ]
-depends_on = ["busco_spades_semibin2", "gtdbtk_db_preparation", "checkm2_spades_semibin2"]
+depends_on = ["busco_spades_semibin2", "gtdbtk_db_preparation", "checkm2_spades_semibin2", "checkm_qa_spades_semibin2"]
 description = "GTDB-Tk classification of the SPAdes SemiBin2 bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
 set -euo pipefail
@@ -752,7 +758,7 @@ mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-SemiBin2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" \\
-    --bins-glob "SPAdes-SemiBin2-{sample}*.fa.gz" \\
+    --bins-glob "SPAdes-SemiBin2-{sample}[._]*.fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-SemiBin2-unclassified-unrefined-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-SemiBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -763,7 +769,7 @@ python "$wd/scripts/filter_bins_by_qc.py" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned" \\
-    --bins-glob "SPAdes-SemiBin2-{sample}*[0-9].fa.gz" \\
+    --bins-glob "SPAdes-SemiBin2-{sample}[._]*[0-9].fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -848,7 +854,8 @@ conda = "envs/gtdbtk.yaml"
 
 [[rules]]
 name = "gtdbtk_megahit_metabat2"
-when = "config.run_gtdbtk"
+when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt",
     "{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt",
@@ -860,7 +867,7 @@ output = [
     "intermediates/binning/gtdbtk/discarded/MEGAHIT-MetaBAT2-{sample}.txt",
     "intermediates/binning/gtdbtk/summaries/MEGAHIT-MetaBAT2-{sample}",
 ]
-depends_on = ["busco_megahit_metabat2", "gtdbtk_db_preparation", "checkm2_megahit_metabat2"]
+depends_on = ["busco_megahit_metabat2", "gtdbtk_db_preparation", "checkm2_megahit_metabat2", "checkm_qa_megahit_metabat2"]
 description = "GTDB-Tk classification of the MEGAHIT MetaBAT2 bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
 set -euo pipefail
@@ -883,7 +890,7 @@ mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins" \\
-    --bins-glob "MEGAHIT-MetaBAT2-{sample}*.fa.gz" \\
+    --bins-glob "MEGAHIT-MetaBAT2-{sample}[._]*.fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -894,7 +901,7 @@ python "$wd/scripts/filter_bins_by_qc.py" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned" \\
-    --bins-glob "MEGAHIT-MetaBAT2-{sample}*[0-9].fa.gz" \\
+    --bins-glob "MEGAHIT-MetaBAT2-{sample}[._]*[0-9].fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -979,7 +986,8 @@ conda = "envs/gtdbtk.yaml"
 
 [[rules]]
 name = "gtdbtk_megahit_maxbin2"
-when = "config.run_gtdbtk"
+when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt",
     "{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt",
@@ -991,7 +999,7 @@ output = [
     "intermediates/binning/gtdbtk/discarded/MEGAHIT-MaxBin2-{sample}.txt",
     "intermediates/binning/gtdbtk/summaries/MEGAHIT-MaxBin2-{sample}",
 ]
-depends_on = ["busco_megahit_maxbin2", "gtdbtk_db_preparation", "checkm2_megahit_maxbin2"]
+depends_on = ["busco_megahit_maxbin2", "gtdbtk_db_preparation", "checkm2_megahit_maxbin2", "checkm_qa_megahit_maxbin2"]
 description = "GTDB-Tk classification of the MEGAHIT MaxBin2 bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
 set -euo pipefail
@@ -1014,7 +1022,7 @@ mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins" \\
-    --bins-glob "MEGAHIT-MaxBin2-{sample}*.fa.gz" \\
+    --bins-glob "MEGAHIT-MaxBin2-{sample}[._]*.fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -1025,7 +1033,7 @@ python "$wd/scripts/filter_bins_by_qc.py" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned" \\
-    --bins-glob "MEGAHIT-MaxBin2-{sample}*[0-9].fa.gz" \\
+    --bins-glob "MEGAHIT-MaxBin2-{sample}[._]*[0-9].fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -1110,7 +1118,8 @@ conda = "envs/gtdbtk.yaml"
 
 [[rules]]
 name = "gtdbtk_megahit_concoct"
-when = "config.run_gtdbtk"
+when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt",
     "{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt",
@@ -1122,7 +1131,7 @@ output = [
     "intermediates/binning/gtdbtk/discarded/MEGAHIT-CONCOCT-{sample}.txt",
     "intermediates/binning/gtdbtk/summaries/MEGAHIT-CONCOCT-{sample}",
 ]
-depends_on = ["busco_megahit_concoct", "gtdbtk_db_preparation", "checkm2_megahit_concoct"]
+depends_on = ["busco_megahit_concoct", "gtdbtk_db_preparation", "checkm2_megahit_concoct", "checkm_qa_megahit_concoct"]
 description = "GTDB-Tk classification of the MEGAHIT CONCOCT bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
 set -euo pipefail
@@ -1145,7 +1154,7 @@ mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins" \\
-    --bins-glob "MEGAHIT-CONCOCT-{sample}*.fa.gz" \\
+    --bins-glob "MEGAHIT-CONCOCT-{sample}[._]*.fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -1156,7 +1165,7 @@ python "$wd/scripts/filter_bins_by_qc.py" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/CONCOCT/unbinned" \\
-    --bins-glob "MEGAHIT-CONCOCT-{sample}*[0-9].fa.gz" \\
+    --bins-glob "MEGAHIT-CONCOCT-{sample}[._]*[0-9].fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -1241,7 +1250,8 @@ conda = "envs/gtdbtk.yaml"
 
 [[rules]]
 name = "gtdbtk_megahit_comebin"
-when = "config.run_gtdbtk"
+when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-COMEBin-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt",
     "{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt",
@@ -1253,7 +1263,7 @@ output = [
     "intermediates/binning/gtdbtk/discarded/MEGAHIT-COMEBin-{sample}.txt",
     "intermediates/binning/gtdbtk/summaries/MEGAHIT-COMEBin-{sample}",
 ]
-depends_on = ["busco_megahit_comebin", "gtdbtk_db_preparation", "checkm2_megahit_comebin"]
+depends_on = ["busco_megahit_comebin", "gtdbtk_db_preparation", "checkm2_megahit_comebin", "checkm_qa_megahit_comebin"]
 description = "GTDB-Tk classification of the MEGAHIT COMEBin bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
 set -euo pipefail
@@ -1276,7 +1286,7 @@ mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-COMEBin-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins" \\
-    --bins-glob "MEGAHIT-COMEBin-{sample}*.fa.gz" \\
+    --bins-glob "MEGAHIT-COMEBin-{sample}[._]*.fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-COMEBin-unclassified-unrefined-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-COMEBin-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -1287,7 +1297,7 @@ python "$wd/scripts/filter_bins_by_qc.py" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/COMEBin/unbinned" \\
-    --bins-glob "MEGAHIT-COMEBin-{sample}*[0-9].fa.gz" \\
+    --bins-glob "MEGAHIT-COMEBin-{sample}[._]*[0-9].fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -1372,7 +1382,8 @@ conda = "envs/gtdbtk.yaml"
 
 [[rules]]
 name = "gtdbtk_megahit_metabinner"
-when = "config.run_gtdbtk"
+when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt",
     "{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt",
@@ -1384,7 +1395,7 @@ output = [
     "intermediates/binning/gtdbtk/discarded/MEGAHIT-MetaBinner-{sample}.txt",
     "intermediates/binning/gtdbtk/summaries/MEGAHIT-MetaBinner-{sample}",
 ]
-depends_on = ["busco_megahit_metabinner", "gtdbtk_db_preparation", "checkm2_megahit_metabinner"]
+depends_on = ["busco_megahit_metabinner", "gtdbtk_db_preparation", "checkm2_megahit_metabinner", "checkm_qa_megahit_metabinner"]
 description = "GTDB-Tk classification of the MEGAHIT MetaBinner bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
 set -euo pipefail
@@ -1407,7 +1418,7 @@ mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins" \\
-    --bins-glob "MEGAHIT-MetaBinner-{sample}*.fa.gz" \\
+    --bins-glob "MEGAHIT-MetaBinner-{sample}[._]*.fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -1418,7 +1429,7 @@ python "$wd/scripts/filter_bins_by_qc.py" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned" \\
-    --bins-glob "MEGAHIT-MetaBinner-{sample}*[0-9].fa.gz" \\
+    --bins-glob "MEGAHIT-MetaBinner-{sample}[._]*[0-9].fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -1503,7 +1514,8 @@ conda = "envs/gtdbtk.yaml"
 
 [[rules]]
 name = "gtdbtk_megahit_semibin2"
-when = "config.run_gtdbtk"
+when = "config.run_gtdbtk && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt",
     "{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt",
@@ -1515,7 +1527,7 @@ output = [
     "intermediates/binning/gtdbtk/discarded/MEGAHIT-SemiBin2-{sample}.txt",
     "intermediates/binning/gtdbtk/summaries/MEGAHIT-SemiBin2-{sample}",
 ]
-depends_on = ["busco_megahit_semibin2", "gtdbtk_db_preparation", "checkm2_megahit_semibin2"]
+depends_on = ["busco_megahit_semibin2", "gtdbtk_db_preparation", "checkm2_megahit_semibin2", "checkm_qa_megahit_semibin2"]
 description = "GTDB-Tk classification of the MEGAHIT SemiBin2 bins passing the BUSCO filter (upstream GTDBTK filter + GTDBTK_CLASSIFYWF)"
 shell = """
 set -euo pipefail
@@ -1538,7 +1550,7 @@ mkdir -p "$wd/intermediates/binning/gtdbtk/discarded" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins" \\
-    --bins-glob "MEGAHIT-SemiBin2-{sample}*.fa.gz" \\
+    --bins-glob "MEGAHIT-SemiBin2-{sample}[._]*.fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -1549,7 +1561,7 @@ python "$wd/scripts/filter_bins_by_qc.py" \\
 python "$wd/scripts/filter_bins_by_qc.py" \\
     --batch-summary "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}/{sample}-auto-busco.batch_summary.txt" \\
     --bins-dir "$wd/{config.out_dir}/GenomeBinning/SemiBin2/unbinned" \\
-    --bins-glob "MEGAHIT-SemiBin2-{sample}*[0-9].fa.gz" \\
+    --bins-glob "MEGAHIT-SemiBin2-{sample}[._]*[0-9].fa.gz" \\
     --checkm-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_qa.txt" \\
     --checkm2-qa-file "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv" \\
     --min-completeness {config.gtdbtk_min_completeness} \\
@@ -1709,11 +1721,10 @@ conda = "envs/gtdbtk_summary.yaml"
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "bin_summary"
-# CAT/CheckM/CheckM2/GTDB-Tk tables are conditional contributions — the
-# shell guards each with [ -s ] — so this is the alternative-input pattern:
-# optional = "any" keeps the summary (and its consumers) in the plan when
-# those branches are off instead of pruning it in full-run dead-node
-# propagation.
+# CAT/CheckM/CheckM2/GTDB-Tk/pydamage tables are conditional contributions —
+# the shell guards each with [ -s ] — so this is the alternative-input
+# pattern: optional = "any" keeps the summary (and its consumers) in the
+# plan when those branches are off instead of pruning it.
 optional = "any"
 input = [
     "{config.out_dir}/GenomeBinning/depths/bins/bin_depths_summary.tsv",
@@ -1723,37 +1734,56 @@ input = [
     "{config.out_dir}/Taxonomy/CAT/bat_summary.tsv",
     "{config.out_dir}/GenomeBinning/QC/checkm_summary.tsv",
     "{config.out_dir}/GenomeBinning/QC/checkm2_summary.tsv",
-    # the helper ships in the repo, not on the env PATH (live: bare
-    # combine_tables.py -> command not found; upstream had it in the
-    # container's bin/)
+    "{config.out_dir}/GenomeBinning/QC/pydamage_bins_summary.tsv",
     "scripts/combine_tables.py",
 ]
 output = ["{config.out_dir}/GenomeBinning/bin_summary.tsv"]
-depends_on = ["mag_depths_summary", "concat_quast", "concat_busco", "gtdbtk_summary", "concat_checkm_tsv", "concat_checkm2_tsv", "catpack_bat_summary"]
+depends_on = [
+    "mag_depths_summary",
+    "concat_quast",
+    "concat_busco",
+    "gtdbtk_summary",
+    "concat_checkm_tsv",
+    "concat_checkm2_tsv",
+    "catpack_bat_summary",
+    "pydamage_bins_summary",
+]
 description = "Combine the bin QC and taxonomy tables into one summary (upstream BIN_SUMMARY)"
 shell = """
+set -euo pipefail
+wd=$(pwd)
+out="$wd/{config.out_dir}/GenomeBinning/bin_summary.tsv"
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-bin-summary-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 args_quast=""
-[ -s "{input[1]}" ] && args_quast="--quast_summary {input[1]}"
+[ -s "$wd/{input[1]}" ] && args_quast="--quast_summary $wd/{input[1]}"
 args_busco=""
-[ -s "{input[2]}" ] && args_busco="--busco_summary {input[2]}"
+[ -s "$wd/{input[2]}" ] && args_busco="--busco_summary $wd/{input[2]}"
 args_gtdbtk=""
-[ -s "{input[3]}" ] && args_gtdbtk="--gtdbtk_summary {input[3]}"
+[ -s "$wd/{input[3]}" ] && args_gtdbtk="--gtdbtk_summary $wd/{input[3]}"
 args_cat=""
-[ -s "{input[4]}" ] && args_cat="--cat_summary {input[4]}"
+[ -s "$wd/{input[4]}" ] && args_cat="--cat_summary $wd/{input[4]}"
 args_checkm=""
-[ -s "{input[5]}" ] && args_checkm="--checkm_summary {input[5]}"
+[ -s "$wd/{input[5]}" ] && args_checkm="--checkm_summary $wd/{input[5]}"
 args_checkm2=""
-[ -s "{input[6]}" ] && args_checkm2="--checkm2_summary {input[6]}"
-python scripts/combine_tables.py \
-    --depths_summary {input[0]} \
+[ -s "$wd/{input[6]}" ] && args_checkm2="--checkm2_summary $wd/{input[6]}"
+args_pydamage=""
+[ -s "$wd/{input[7]}" ] && args_pydamage="--pydamagebins_summary $wd/{input[7]}"
+python "$wd/{input[8]}" \
+    --depths_summary "$wd/{input[0]}" \
     $args_quast \
     $args_busco \
     $args_gtdbtk \
     $args_cat \
     $args_checkm \
     $args_checkm2 \
+    $args_pydamage \
     --out bin_summary.tsv
-mv bin_summary.tsv {config.out_dir}/GenomeBinning/
+[ -s bin_summary.tsv ] || { echo "bin_summary: combine_tables produced empty output" 1>&2; exit 1; }
+mkdir -p "$wd/{config.out_dir}/GenomeBinning"
+mv bin_summary.tsv "$out"
 """
 
 [rules.resources]
@@ -1816,7 +1846,8 @@ conda = "envs/bigmag_summary.yaml"
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "prokka_spades_metabat2"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
@@ -1845,7 +1876,7 @@ bin_root="$wd/{config.out_dir}/GenomeBinning/MetaBAT2"
 out_root="$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
 mkdir -p "$out_root"
 # clear stale rule-scoped outputs for this assembler/binner/sample
-for f in "$out_root"/SPAdes-MetaBAT2-{sample}*; do
+for f in "$out_root"/SPAdes-MetaBAT2-{sample}[._]*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
@@ -1853,8 +1884,8 @@ if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compli
     exit 1
 fi
 n_bins=0
-for f in "$bin_root"/bins/SPAdes-MetaBAT2-{sample}*.fa.gz \\
-         "$bin_root"/unbinned/SPAdes-MetaBAT2-{sample}*[0-9].fa.gz; do
+for f in "$bin_root"/bins/SPAdes-MetaBAT2-{sample}[._]*.fa.gz \\
+         "$bin_root"/unbinned/SPAdes-MetaBAT2-{sample}[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
     n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
@@ -1889,7 +1920,8 @@ conda = "envs/prokka.yaml"
 
 [[rules]]
 name = "prokka_spades_maxbin2"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
@@ -1918,7 +1950,7 @@ bin_root="$wd/{config.out_dir}/GenomeBinning/MaxBin2"
 out_root="$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
 mkdir -p "$out_root"
 # clear stale rule-scoped outputs for this assembler/binner/sample
-for f in "$out_root"/SPAdes-MaxBin2-{sample}*; do
+for f in "$out_root"/SPAdes-MaxBin2-{sample}[._]*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
@@ -1926,8 +1958,8 @@ if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compli
     exit 1
 fi
 n_bins=0
-for f in "$bin_root"/bins/SPAdes-MaxBin2-{sample}*.fa.gz \\
-         "$bin_root"/unbinned/SPAdes-MaxBin2-{sample}*[0-9].fa.gz; do
+for f in "$bin_root"/bins/SPAdes-MaxBin2-{sample}[._]*.fa.gz \\
+         "$bin_root"/unbinned/SPAdes-MaxBin2-{sample}[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
     n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
@@ -1962,7 +1994,8 @@ conda = "envs/prokka.yaml"
 
 [[rules]]
 name = "prokka_spades_concoct"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/bins",
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
@@ -1991,7 +2024,7 @@ bin_root="$wd/{config.out_dir}/GenomeBinning/CONCOCT"
 out_root="$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
 mkdir -p "$out_root"
 # clear stale rule-scoped outputs for this assembler/binner/sample
-for f in "$out_root"/SPAdes-CONCOCT-{sample}*; do
+for f in "$out_root"/SPAdes-CONCOCT-{sample}[._]*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
@@ -1999,8 +2032,8 @@ if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compli
     exit 1
 fi
 n_bins=0
-for f in "$bin_root"/bins/SPAdes-CONCOCT-{sample}*.fa.gz \\
-         "$bin_root"/unbinned/SPAdes-CONCOCT-{sample}*[0-9].fa.gz; do
+for f in "$bin_root"/bins/SPAdes-CONCOCT-{sample}[._]*.fa.gz \\
+         "$bin_root"/unbinned/SPAdes-CONCOCT-{sample}[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
     n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
@@ -2035,7 +2068,8 @@ conda = "envs/prokka.yaml"
 
 [[rules]]
 name = "prokka_spades_comebin"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
@@ -2064,7 +2098,7 @@ bin_root="$wd/{config.out_dir}/GenomeBinning/COMEBin"
 out_root="$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
 mkdir -p "$out_root"
 # clear stale rule-scoped outputs for this assembler/binner/sample
-for f in "$out_root"/SPAdes-COMEBin-{sample}*; do
+for f in "$out_root"/SPAdes-COMEBin-{sample}[._]*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
@@ -2072,8 +2106,8 @@ if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compli
     exit 1
 fi
 n_bins=0
-for f in "$bin_root"/bins/SPAdes-COMEBin-{sample}*.fa.gz \\
-         "$bin_root"/unbinned/SPAdes-COMEBin-{sample}*[0-9].fa.gz; do
+for f in "$bin_root"/bins/SPAdes-COMEBin-{sample}[._]*.fa.gz \\
+         "$bin_root"/unbinned/SPAdes-COMEBin-{sample}[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
     n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
@@ -2108,7 +2142,8 @@ conda = "envs/prokka.yaml"
 
 [[rules]]
 name = "prokka_spades_metabinner"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/bins",
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
@@ -2137,7 +2172,7 @@ bin_root="$wd/{config.out_dir}/GenomeBinning/MetaBinner"
 out_root="$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
 mkdir -p "$out_root"
 # clear stale rule-scoped outputs for this assembler/binner/sample
-for f in "$out_root"/SPAdes-MetaBinner-{sample}*; do
+for f in "$out_root"/SPAdes-MetaBinner-{sample}[._]*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
@@ -2145,8 +2180,8 @@ if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compli
     exit 1
 fi
 n_bins=0
-for f in "$bin_root"/bins/SPAdes-MetaBinner-{sample}*.fa.gz \\
-         "$bin_root"/unbinned/SPAdes-MetaBinner-{sample}*[0-9].fa.gz; do
+for f in "$bin_root"/bins/SPAdes-MetaBinner-{sample}[._]*.fa.gz \\
+         "$bin_root"/unbinned/SPAdes-MetaBinner-{sample}[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
     n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
@@ -2181,7 +2216,8 @@ conda = "envs/prokka.yaml"
 
 [[rules]]
 name = "prokka_spades_semibin2"
-when = "config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved'"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
@@ -2210,7 +2246,7 @@ bin_root="$wd/{config.out_dir}/GenomeBinning/SemiBin2"
 out_root="$wd/{config.out_dir}/Annotation/Prokka/SPAdes"
 mkdir -p "$out_root"
 # clear stale rule-scoped outputs for this assembler/binner/sample
-for f in "$out_root"/SPAdes-SemiBin2-{sample}*; do
+for f in "$out_root"/SPAdes-SemiBin2-{sample}[._]*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
@@ -2218,8 +2254,8 @@ if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compli
     exit 1
 fi
 n_bins=0
-for f in "$bin_root"/bins/SPAdes-SemiBin2-{sample}*.fa.gz \\
-         "$bin_root"/unbinned/SPAdes-SemiBin2-{sample}*[0-9].fa.gz; do
+for f in "$bin_root"/bins/SPAdes-SemiBin2-{sample}[._]*.fa.gz \\
+         "$bin_root"/unbinned/SPAdes-SemiBin2-{sample}[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
     n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
@@ -2254,6 +2290,7 @@ conda = "envs/prokka.yaml"
 
 [[rules]]
 name = "prokka_megahit_metabat2"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
@@ -2282,7 +2319,7 @@ bin_root="$wd/{config.out_dir}/GenomeBinning/MetaBAT2"
 out_root="$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
 mkdir -p "$out_root"
 # clear stale rule-scoped outputs for this assembler/binner/sample
-for f in "$out_root"/MEGAHIT-MetaBAT2-{sample}*; do
+for f in "$out_root"/MEGAHIT-MetaBAT2-{sample}[._]*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
@@ -2290,8 +2327,8 @@ if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compli
     exit 1
 fi
 n_bins=0
-for f in "$bin_root"/bins/MEGAHIT-MetaBAT2-{sample}*.fa.gz \\
-         "$bin_root"/unbinned/MEGAHIT-MetaBAT2-{sample}*[0-9].fa.gz; do
+for f in "$bin_root"/bins/MEGAHIT-MetaBAT2-{sample}[._]*.fa.gz \\
+         "$bin_root"/unbinned/MEGAHIT-MetaBAT2-{sample}[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
     n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
@@ -2326,6 +2363,7 @@ conda = "envs/prokka.yaml"
 
 [[rules]]
 name = "prokka_megahit_maxbin2"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/MaxBin2/bins",
     "{config.out_dir}/GenomeBinning/MaxBin2/unbinned",
@@ -2354,7 +2392,7 @@ bin_root="$wd/{config.out_dir}/GenomeBinning/MaxBin2"
 out_root="$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
 mkdir -p "$out_root"
 # clear stale rule-scoped outputs for this assembler/binner/sample
-for f in "$out_root"/MEGAHIT-MaxBin2-{sample}*; do
+for f in "$out_root"/MEGAHIT-MaxBin2-{sample}[._]*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
@@ -2362,8 +2400,8 @@ if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compli
     exit 1
 fi
 n_bins=0
-for f in "$bin_root"/bins/MEGAHIT-MaxBin2-{sample}*.fa.gz \\
-         "$bin_root"/unbinned/MEGAHIT-MaxBin2-{sample}*[0-9].fa.gz; do
+for f in "$bin_root"/bins/MEGAHIT-MaxBin2-{sample}[._]*.fa.gz \\
+         "$bin_root"/unbinned/MEGAHIT-MaxBin2-{sample}[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
     n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
@@ -2398,6 +2436,7 @@ conda = "envs/prokka.yaml"
 
 [[rules]]
 name = "prokka_megahit_concoct"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/CONCOCT/bins",
     "{config.out_dir}/GenomeBinning/CONCOCT/unbinned",
@@ -2426,7 +2465,7 @@ bin_root="$wd/{config.out_dir}/GenomeBinning/CONCOCT"
 out_root="$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
 mkdir -p "$out_root"
 # clear stale rule-scoped outputs for this assembler/binner/sample
-for f in "$out_root"/MEGAHIT-CONCOCT-{sample}*; do
+for f in "$out_root"/MEGAHIT-CONCOCT-{sample}[._]*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
@@ -2434,8 +2473,8 @@ if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compli
     exit 1
 fi
 n_bins=0
-for f in "$bin_root"/bins/MEGAHIT-CONCOCT-{sample}*.fa.gz \\
-         "$bin_root"/unbinned/MEGAHIT-CONCOCT-{sample}*[0-9].fa.gz; do
+for f in "$bin_root"/bins/MEGAHIT-CONCOCT-{sample}[._]*.fa.gz \\
+         "$bin_root"/unbinned/MEGAHIT-CONCOCT-{sample}[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
     n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
@@ -2470,6 +2509,7 @@ conda = "envs/prokka.yaml"
 
 [[rules]]
 name = "prokka_megahit_comebin"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/COMEBin/bins",
     "{config.out_dir}/GenomeBinning/COMEBin/unbinned",
@@ -2498,7 +2538,7 @@ bin_root="$wd/{config.out_dir}/GenomeBinning/COMEBin"
 out_root="$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
 mkdir -p "$out_root"
 # clear stale rule-scoped outputs for this assembler/binner/sample
-for f in "$out_root"/MEGAHIT-COMEBin-{sample}*; do
+for f in "$out_root"/MEGAHIT-COMEBin-{sample}[._]*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
@@ -2506,8 +2546,8 @@ if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compli
     exit 1
 fi
 n_bins=0
-for f in "$bin_root"/bins/MEGAHIT-COMEBin-{sample}*.fa.gz \\
-         "$bin_root"/unbinned/MEGAHIT-COMEBin-{sample}*[0-9].fa.gz; do
+for f in "$bin_root"/bins/MEGAHIT-COMEBin-{sample}[._]*.fa.gz \\
+         "$bin_root"/unbinned/MEGAHIT-COMEBin-{sample}[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
     n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
@@ -2542,6 +2582,7 @@ conda = "envs/prokka.yaml"
 
 [[rules]]
 name = "prokka_megahit_metabinner"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/MetaBinner/bins",
     "{config.out_dir}/GenomeBinning/MetaBinner/unbinned",
@@ -2570,7 +2611,7 @@ bin_root="$wd/{config.out_dir}/GenomeBinning/MetaBinner"
 out_root="$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
 mkdir -p "$out_root"
 # clear stale rule-scoped outputs for this assembler/binner/sample
-for f in "$out_root"/MEGAHIT-MetaBinner-{sample}*; do
+for f in "$out_root"/MEGAHIT-MetaBinner-{sample}[._]*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
@@ -2578,8 +2619,8 @@ if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compli
     exit 1
 fi
 n_bins=0
-for f in "$bin_root"/bins/MEGAHIT-MetaBinner-{sample}*.fa.gz \\
-         "$bin_root"/unbinned/MEGAHIT-MetaBinner-{sample}*[0-9].fa.gz; do
+for f in "$bin_root"/bins/MEGAHIT-MetaBinner-{sample}[._]*.fa.gz \\
+         "$bin_root"/unbinned/MEGAHIT-MetaBinner-{sample}[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
     n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
@@ -2614,6 +2655,7 @@ conda = "envs/prokka.yaml"
 
 [[rules]]
 name = "prokka_megahit_semibin2"
+when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/SemiBin2/bins",
     "{config.out_dir}/GenomeBinning/SemiBin2/unbinned",
@@ -2642,7 +2684,7 @@ bin_root="$wd/{config.out_dir}/GenomeBinning/SemiBin2"
 out_root="$wd/{config.out_dir}/Annotation/Prokka/MEGAHIT"
 mkdir -p "$out_root"
 # clear stale rule-scoped outputs for this assembler/binner/sample
-for f in "$out_root"/MEGAHIT-SemiBin2-{sample}*; do
+for f in "$out_root"/MEGAHIT-SemiBin2-{sample}[._]*; do
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compliance_centre}" ]; then
@@ -2650,8 +2692,8 @@ if [ "{config.prokka_with_compliance}" = "true" ] && [ -z "{config.prokka_compli
     exit 1
 fi
 n_bins=0
-for f in "$bin_root"/bins/MEGAHIT-SemiBin2-{sample}*.fa.gz \\
-         "$bin_root"/unbinned/MEGAHIT-SemiBin2-{sample}*[0-9].fa.gz; do
+for f in "$bin_root"/bins/MEGAHIT-SemiBin2-{sample}[._]*.fa.gz \\
+         "$bin_root"/unbinned/MEGAHIT-SemiBin2-{sample}[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
     n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
@@ -2843,20 +2885,24 @@ depends_on = [
 ]
 description = "MultiQC report over all published results (upstream MULTIQC)"
 shell = """
-mkdir -p {config.out_dir}/multiqc
-# pass only the result dirs that exist: the Taxonomy dir is produced
-# by the GTDB-Tk rules and is absent with run_gtdbtk=false (live:
-# multiqc died on the missing path)
+set -euo pipefail
+wd=$(pwd)
+outdir="$wd/{config.out_dir}/multiqc"
+rm -rf "$outdir/multiqc_report.html" "$outdir/multiqc_data" "$outdir/multiqc_plots"
+mkdir -p "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-multiqc-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 dirs=""
-for d in {input[0]} {input[1]} {input[2]} {input[3]} {input[4]}; do
-    [ -d "$d" ] && dirs="$dirs $d"
+for d in "$wd/{input[0]}" "$wd/{input[1]}" "$wd/{input[2]}" "$wd/{input[3]}" "$wd/{input[4]}"; do
+    if [ -d "$d" ]; then dirs="$dirs $d"; fi
 done
-multiqc --config assets/multiqc_config.yml --force $dirs
-# re-run safe: clear dirs a previous attempt left behind before mv
-rm -rf {config.out_dir}/multiqc/multiqc_data {config.out_dir}/multiqc/multiqc_plots
-mv multiqc_report.html {config.out_dir}/multiqc/
-mv multiqc_data {config.out_dir}/multiqc/
-mv multiqc_plots {config.out_dir}/multiqc/
+[ -n "$dirs" ] || { echo "multiqc: no input result directories exist" 1>&2; exit 1; }
+multiqc --config "$wd/assets/multiqc_config.yml" --force $dirs
+[ -s multiqc_report.html ] || { echo "multiqc: missing/empty multiqc_report.html" 1>&2; exit 1; }
+[ -d multiqc_data ] || { echo "multiqc: missing multiqc_data directory" 1>&2; exit 1; }
+[ -d multiqc_plots ] || { echo "multiqc: missing multiqc_plots directory" 1>&2; exit 1; }
+mv multiqc_report.html multiqc_data multiqc_plots "$outdir/"
 """
 
 [rules.resources]

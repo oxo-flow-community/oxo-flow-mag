@@ -4,8 +4,9 @@ description = "nf-core/mag 5.5.0 10_eukaryotic_annotation fragment"
 # ---------------------------------------------------------------------------
 # oxo-flow port of nf-core/mag 5.5.0 eukaryotic gene prediction
 # (upstream METAEUK_EASYPREDICT + MMSEQS_DATABASES). Gated on a non-empty
-# config.metaeuk_db or config.metaeuk_mmseqs_db (cat_db precedent: the
-# database path is the gate). Runs on ALL bins like the shipped PROKKA
+# config.metaeuk_db (direct FASTA/HH-suite/MMseqs database path) or
+# config.metaeuk_mmseqs_db (MMseqs database archive/directory; unpacked by
+# metaeuk_mmseqs_db_preparation). Runs on ALL bins like the shipped PROKKA
 # rules; upstream restricts to Tiara eukarya/unclassified domains when
 # --bin_domain_classification is on — documented deviation (see README).
 # ---------------------------------------------------------------------------
@@ -16,17 +17,27 @@ input = ["{config.metaeuk_mmseqs_db}"]
 output = ["intermediates/metaeuk_db/db"]
 description = "Unpack or copy the local MMseqs database for MetaEuk (upstream MMSEQS_DATABASES fromPath)"
 shell = """
-if [ -z "{input[0]}" ]; then
-    echo "metaeuk_mmseqs_db is empty: set config.metaeuk_mmseqs_db to the local MMseqs database archive (.tar.gz) or unpacked directory" 1>&2
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/metaeuk_db/db"
+rm -rf "$out"
+src="{input[0]}"
+case "$src" in /*) ;; *) src="$wd/$src" ;; esac
+[ -e "$src" ] || { echo "metaeuk_mmseqs_db does not exist: $src" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-metaeuk-db-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+mkdir -p "$scratch/db"
+if [ -d "$src" ]; then
+    cp -a "$src"/. "$scratch/db/"
+else
+    tar -xzf "$src" -C "$scratch/db"
+fi
+if [ -z "$(find "$scratch/db" -mindepth 1 -maxdepth 2 -type f | head -1)" ]; then
+    echo "metaeuk_mmseqs_db unpacked to an empty database directory: $src" 1>&2
     exit 1
 fi
-mkdir -p intermediates/metaeuk_db/db
-if [ -d "{input[0]}" ]; then
-    # user passed a directory instead of a tar.gz
-    cp -r "{input[0]}"/. intermediates/metaeuk_db/db/
-else
-    tar -xzf "{input[0]}" -C intermediates/metaeuk_db/db
-fi
+mkdir -p "$wd/intermediates/metaeuk_db"
+mv "$scratch/db" "$out"
 """
 
 [rules.resources]
@@ -37,53 +48,85 @@ time_limit = "4h"
 [rules.environment]
 conda = "envs/mmseqs_databases.yaml"
 
+# ---------------------------------------------------------------------------
+# One rule per assembler (MetaBAT2 bins + unbinned chunks). All outputs are
+# staged in the rule scratch directory and only published after every bin
+# succeeds; the target directory is shared across samples, so stale cleanup
+# is scoped to this sample's prefix and never removes another sample's files.
+# ---------------------------------------------------------------------------
 [[rules]]
 name = "metaeuk_spades"
-when = "(config.metaeuk_db != '' || config.metaeuk_mmseqs_db != '') && (config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved')"
+when = "(config.metaeuk_db != '' || config.metaeuk_mmseqs_db != '') && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
-    "intermediates/metaeuk_db/db",
 ]
 output = ["{config.out_dir}/Annotation/MetaEuk/SPAdes"]
 depends_on = ["metabat2_spades", "split_fasta_metabat2_spades", "metaeuk_mmseqs_db_preparation"]
 description = "MetaEuk easy-predict protein prediction on the SPAdes MetaBAT2 bins and chunks (upstream METAEUK_EASYPREDICT, one process per bin)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Annotation/MetaEuk/SPAdes
-# upstream: when the database is a directory, metaeuk needs the basename
-# (the file without the .version suffix)
-DBBASE=$(find -L intermediates/metaeuk_db/db -name '*.version' -exec sh -c 'file=$(basename {}); echo ${file%%.*}' \\; | head -1)
-if [ -n "$DBBASE" ]; then
-    DB="intermediates/metaeuk_db/db/$DBBASE"
+out_root="$wd/{config.out_dir}/Annotation/MetaEuk/SPAdes"
+mkdir -p "$out_root"
+# Clear only this sample's stale outputs.
+for old in "$out_root"/SPAdes-MetaBAT2-{sample}[-._]*; do
+    if [ -e "$old" ]; then rm -rf "$old"; fi
+done
+if [ -n "{config.metaeuk_db}" ]; then
+    db="{config.metaeuk_db}"
+    case "$db" in /*) ;; *) db="$wd/$db" ;; esac
+    [ -e "$db" ] || { echo "metaeuk: config.metaeuk_db does not exist: $db" 1>&2; exit 1; }
+    DB="$db"
+elif [ -n "{config.metaeuk_mmseqs_db}" ]; then
+    dbroot="$wd/intermediates/metaeuk_db/db"
+    [ -d "$dbroot" ] || { echo "metaeuk: MMseqs database directory missing: $dbroot" 1>&2; exit 1; }
+    DBBASE=$(find -L "$dbroot" -maxdepth 3 -type f -name '*.version' -exec sh -c 'file=$(basename "$1"); echo "${file%%.*}"' _ {} \\; | LC_ALL=C sort | head -1)
+    if [ -n "$DBBASE" ]; then
+        DB="$dbroot/$DBBASE"
+    else
+        DB="$dbroot/database"
+    fi
+    [ -e "$DB" ] || { echo "metaeuk: no MMseqs database found under $dbroot" 1>&2; exit 1; }
 else
-    DB="intermediates/metaeuk_db/db/database"
-    [ -e "$DB" ] || { echo "metaeuk: no MMseqs database found under intermediates/metaeuk_db (set config.metaeuk_mmseqs_db to an MMseqs database archive or directory, or set config.metaeuk_db to a FASTA/HH-suite database path)" 1>&2; exit 1; }
+    echo "metaeuk: set config.metaeuk_db or config.metaeuk_mmseqs_db" 1>&2
+    exit 1
 fi
-mkdir -p .tmp/metaeuk_spades_{sample} && cd .tmp/metaeuk_spades_{sample}
-for f in "$wd"/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}*.fa.gz \
-         "$wd"/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}*[0-9].fa.gz; do
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-metaeuk-spades-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+mkdir -p stage
+n_bins=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}"[._]*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}"[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
+    n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
     prefix=${prefix%.fa.gz}
     prefix=${prefix%.fasta.gz}
     prefix=${prefix%.fa}
     prefix=${prefix%.fasta}
     gunzip -c "$f" > "$prefix.fa"
-    metaeuk easy-predict "$prefix.fa" "$wd/$DB" "$prefix" tmp/ --threads {threads}
-    mv "$prefix".fas "$wd/{config.out_dir}/Annotation/MetaEuk/SPAdes/" 2>/dev/null || true
-    mv "$prefix".codon.fas "$wd/{config.out_dir}/Annotation/MetaEuk/SPAdes/" 2>/dev/null || true
-    mv "$prefix".headersMap.tsv "$wd/{config.out_dir}/Annotation/MetaEuk/SPAdes/" 2>/dev/null || true
-    mv "$prefix".gff "$wd/{config.out_dir}/Annotation/MetaEuk/SPAdes/" 2>/dev/null || true
-    rm -rf tmp "$prefix.fa"
+    [ -s "$prefix.fa" ] || { echo "metaeuk: empty bin FASTA $f" 1>&2; exit 1; }
+    mkdir -p "tmp_${n_bins}"
+    metaeuk easy-predict "$prefix.fa" "$DB" "$prefix" "tmp_${n_bins}/" --threads {threads}
+    for suffix in .fas .codon.fas .headersMap.tsv .gff; do
+        [ -f "$prefix$suffix" ] || { echo "metaeuk: missing output $prefix$suffix for SPAdes-{sample}" 1>&2; exit 1; }
+    done
+    mv "$prefix.fas" "$prefix.codon.fas" "$prefix.headersMap.tsv" "$prefix.gff" stage/
+    rm -rf "tmp_${n_bins}" "$prefix.fa"
 done
-# zero-bin groups: make the declared-output contract hold
-if [ -z "$(ls -A "$wd/{config.out_dir}/Annotation/MetaEuk/SPAdes" 2>/dev/null)" ]; then
-    echo "metaeuk: no bins for {sample}" 1>&2
-    touch "$wd/{config.out_dir}/Annotation/MetaEuk/SPAdes/SPAdes-MetaBAT2-{sample}.fas"
+if [ "$n_bins" -eq 0 ]; then
+    echo "metaeuk: no SPAdes MetaBAT2 bins for {sample}; emitting explicit zero-bin marker" 1>&2
+    : > "stage/SPAdes-MetaBAT2-{sample}.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/metaeuk_spades_{sample}
+if [ -n "$(ls -A stage)" ]; then
+    mv stage/* "$out_root/"
+fi
+[ "$(find "$out_root" -maxdepth 1 -name 'SPAdes-MetaBAT2-{sample}[-._]*' | wc -l | tr -d ' ')" -ge 1 ] || {
+    echo "metaeuk: no outputs published for SPAdes-{sample}" 1>&2
+    exit 1
+}
 """
 
 [rules.resources]
@@ -96,49 +139,76 @@ conda = "envs/metaeuk.yaml"
 
 [[rules]]
 name = "metaeuk_megahit"
-when = "(config.metaeuk_db != '' || config.metaeuk_mmseqs_db != '') && (config.reads_sheet == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved')"
+when = "(config.metaeuk_db != '' || config.metaeuk_mmseqs_db != '') && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
     "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
     "{config.out_dir}/GenomeBinning/MetaBAT2/unbinned",
-    "intermediates/metaeuk_db/db",
 ]
 output = ["{config.out_dir}/Annotation/MetaEuk/MEGAHIT"]
 depends_on = ["metabat2_megahit", "split_fasta_metabat2_megahit", "metaeuk_mmseqs_db_preparation"]
 description = "MetaEuk easy-predict protein prediction on the MEGAHIT MetaBAT2 bins and chunks (upstream METAEUK_EASYPREDICT, one process per bin)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/Annotation/MetaEuk/MEGAHIT
-DBBASE=$(find -L intermediates/metaeuk_db/db -name '*.version' -exec sh -c 'file=$(basename {}); echo ${file%%.*}' \\; | head -1)
-if [ -n "$DBBASE" ]; then
-    DB="intermediates/metaeuk_db/db/$DBBASE"
+out_root="$wd/{config.out_dir}/Annotation/MetaEuk/MEGAHIT"
+mkdir -p "$out_root"
+for old in "$out_root"/MEGAHIT-MetaBAT2-{sample}[-._]*; do
+    if [ -e "$old" ]; then rm -rf "$old"; fi
+done
+if [ -n "{config.metaeuk_db}" ]; then
+    db="{config.metaeuk_db}"
+    case "$db" in /*) ;; *) db="$wd/$db" ;; esac
+    [ -e "$db" ] || { echo "metaeuk: config.metaeuk_db does not exist: $db" 1>&2; exit 1; }
+    DB="$db"
+elif [ -n "{config.metaeuk_mmseqs_db}" ]; then
+    dbroot="$wd/intermediates/metaeuk_db/db"
+    [ -d "$dbroot" ] || { echo "metaeuk: MMseqs database directory missing: $dbroot" 1>&2; exit 1; }
+    DBBASE=$(find -L "$dbroot" -maxdepth 3 -type f -name '*.version' -exec sh -c 'file=$(basename "$1"); echo "${file%%.*}"' _ {} \\; | LC_ALL=C sort | head -1)
+    if [ -n "$DBBASE" ]; then
+        DB="$dbroot/$DBBASE"
+    else
+        DB="$dbroot/database"
+    fi
+    [ -e "$DB" ] || { echo "metaeuk: no MMseqs database found under $dbroot" 1>&2; exit 1; }
 else
-    DB="intermediates/metaeuk_db/db/database"
-    [ -e "$DB" ] || { echo "metaeuk: no MMseqs database found under intermediates/metaeuk_db (set config.metaeuk_mmseqs_db to an MMseqs database archive or directory, or set config.metaeuk_db to a FASTA/HH-suite database path)" 1>&2; exit 1; }
+    echo "metaeuk: set config.metaeuk_db or config.metaeuk_mmseqs_db" 1>&2
+    exit 1
 fi
-mkdir -p .tmp/metaeuk_megahit_{sample} && cd .tmp/metaeuk_megahit_{sample}
-for f in "$wd"/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}*.fa.gz \
-         "$wd"/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}*[0-9].fa.gz; do
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-metaeuk-megahit-{sample}-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+mkdir -p stage
+n_bins=0
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}"[._]*.fa.gz \\
+         "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}"[._]*[0-9].fa.gz; do
     [ -e "$f" ] || continue
+    n_bins=$((n_bins + 1))
     prefix=$(basename "$f")
     prefix=${prefix%.fa.gz}
     prefix=${prefix%.fasta.gz}
     prefix=${prefix%.fa}
     prefix=${prefix%.fasta}
     gunzip -c "$f" > "$prefix.fa"
-    metaeuk easy-predict "$prefix.fa" "$wd/$DB" "$prefix" tmp/ --threads {threads}
-    mv "$prefix".fas "$wd/{config.out_dir}/Annotation/MetaEuk/MEGAHIT/" 2>/dev/null || true
-    mv "$prefix".codon.fas "$wd/{config.out_dir}/Annotation/MetaEuk/MEGAHIT/" 2>/dev/null || true
-    mv "$prefix".headersMap.tsv "$wd/{config.out_dir}/Annotation/MetaEuk/MEGAHIT/" 2>/dev/null || true
-    mv "$prefix".gff "$wd/{config.out_dir}/Annotation/MetaEuk/MEGAHIT/" 2>/dev/null || true
-    rm -rf tmp "$prefix.fa"
+    [ -s "$prefix.fa" ] || { echo "metaeuk: empty bin FASTA $f" 1>&2; exit 1; }
+    mkdir -p "tmp_${n_bins}"
+    metaeuk easy-predict "$prefix.fa" "$DB" "$prefix" "tmp_${n_bins}/" --threads {threads}
+    for suffix in .fas .codon.fas .headersMap.tsv .gff; do
+        [ -f "$prefix$suffix" ] || { echo "metaeuk: missing output $prefix$suffix for MEGAHIT-{sample}" 1>&2; exit 1; }
+    done
+    mv "$prefix.fas" "$prefix.codon.fas" "$prefix.headersMap.tsv" "$prefix.gff" stage/
+    rm -rf "tmp_${n_bins}" "$prefix.fa"
 done
-# zero-bin groups: make the declared-output contract hold
-if [ -z "$(ls -A "$wd/{config.out_dir}/Annotation/MetaEuk/MEGAHIT" 2>/dev/null)" ]; then
-    echo "metaeuk: no bins for {sample}" 1>&2
-    touch "$wd/{config.out_dir}/Annotation/MetaEuk/MEGAHIT/MEGAHIT-MetaBAT2-{sample}.fas"
+if [ "$n_bins" -eq 0 ]; then
+    echo "metaeuk: no MEGAHIT MetaBAT2 bins for {sample}; emitting explicit zero-bin marker" 1>&2
+    : > "stage/MEGAHIT-MetaBAT2-{sample}.zero_bins.txt"
 fi
-cd "$wd"
-rm -rf .tmp/metaeuk_megahit_{sample}
+if [ -n "$(ls -A stage)" ]; then
+    mv stage/* "$out_root/"
+fi
+[ "$(find "$out_root" -maxdepth 1 -name 'MEGAHIT-MetaBAT2-{sample}[-._]*' | wc -l | tr -d ' ')" -ge 1 ] || {
+    echo "metaeuk: no outputs published for MEGAHIT-{sample}" 1>&2
+    exit 1
+}
 """
 
 [rules.resources]

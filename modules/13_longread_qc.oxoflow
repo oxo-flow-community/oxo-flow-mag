@@ -6,24 +6,13 @@
 # exists) → NanoLyse lambda removal (unless keep_lambda or the filter tool is
 # chopper, which does lambda exclusion itself via --contam) → filtering
 # (Filtlong | Nanoq | Chopper, per config.longread_filtering_tool) → host
-# removal (minimap2 align + samtools unmapped, when config.host_fasta is set)
-# → NanoPlot (filtered) → assembly_longread.
+# removal (minimap2 align + samtools unmapped + samtools stats, when
+# config.host_fasta is set) → NanoPlot (filtered) → assembly_longread.
 #
 # Gated on config.long_reads_qc (default false: the port long-read branch
-# takes QC-passed FASTQ, the pre-existing documented divergence). The
-# chain's stages are when-gated exactly like upstream; each stage resolves
-# its input at shell level (khmer-style): the deepest existing stage
-# output wins, else the original FASTQ.
-#
-# Upstream defaults mirrored as config keys in main.oxoflow:
-#   longread_adaptertrimming_tool = "porechop_abi"  (nextflow.config)
-#   longread_filtering_tool = "chopper"              (nextflow.config)
-#   longreads_min_length = 1000; longreads_keep_percent = 90;
-#   longreads_length_weight = 10; longreads_min_quality = unset
-#   keep_lambda = false (nanolyse off when tool == chopper anyway)
-#   lambda reference bundled at assets/data/GCA_000840245.1_ViralProj14204_genomic.fna.gz
-#     (upstream projectDir/assets/data/...; the 5.5.0 mag.nf falls back to it
-#     when params.lambda_reference is unset)
+# takes QC-passed FASTQ, the pre-existing documented divergence). Each stage
+# resolves its input at shell level: the deepest existing stage output wins,
+# else the original FASTQ.
 
 [workflow]
 name = "13_longread_qc"
@@ -31,25 +20,30 @@ description = "nf-core/mag 5.5.0 long-read preprocessing + QC + host removal (ga
 
 # ---------------------------------------------------------------------------
 # NanoPlot on the raw long reads (upstream NANOPLOT_RAW, conf arg:
-# "-p raw_ --title <id>_raw -c darkblue -f").
+# "-p raw_ --title <id>_raw -c darkblue -f"). NanoPlot 1.46.1 writes
+# {prefix}NanoPlot-report.html, i.e. raw_NanoPlot-report.html with -p raw_.
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "nanoplot_raw_lr"
 when = "config.long_reads_qc"
 input = ["{config.long_reads}"]
-output = ["intermediates/longread_qc/NanoPlot/raw_NanoPlot.html"]
-description = "NANOPLOT_RAW: NanoPlot report on raw long reads (upstream NANOPLOT_RAW; declares the deterministic NanoPlot html; the sibling png/txt reports are extra outputs of the same run)"
+output = ["intermediates/longread_qc/NanoPlot/raw_NanoPlot-report.html"]
+description = "NANOPLOT_RAW: NanoPlot report on raw long reads (upstream NANOPLOT_RAW)"
 shell = """
-mkdir -p intermediates/longread_qc/NanoPlot
-NanoPlot \\
-    -p raw_ \\
-    --title raw \\
-    -c darkblue \\
-    -f \\
-    -t {threads} \\
-    --fastq {config.long_reads} \\
-    -o intermediates/longread_qc/NanoPlot/
-[ "$?" -eq 0 ] || { echo "NanoPlot (block 1) failed" 1>&2; exit 1; }
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/longread_qc/NanoPlot/raw_NanoPlot-report.html"
+rm -f "$out"
+raw="{config.long_reads}"
+case "$raw" in /*) ;; *) raw="$wd/$raw" ;; esac
+[ -s "$raw" ] || { echo "nanoplot_raw_lr: missing/empty long-read input $raw" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-nanoplot-raw-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+NanoPlot -p raw_ --title raw -c darkblue -f -t {threads} --fastq "$raw" -o "$scratch"
+[ -s "raw_NanoPlot-report.html" ] || { echo "nanoplot_raw_lr: NanoPlot did not write raw_NanoPlot-report.html" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/longread_qc/NanoPlot"
+mv "raw_NanoPlot-report.html" "$out"
 """
 
 [rules.resources]
@@ -60,10 +54,8 @@ memory = "6G"
 conda = "envs/nanoplot.yaml"
 
 # ---------------------------------------------------------------------------
-# Adapter trimming. Upstream: ONT reads only (PacBio bypasses — no trimming
-# tool for them); when !skip_adapter_trimming && !val_skip_qc, and the tool
-# is chosen by longread_adaptertrimming_tool. The gate below combines the
-# tool switch with the platform derivation (nano-raw|nano-hq = OXFORD_NANOPORE).
+# Adapter trimming. Upstream: ONT reads only (PacBio bypasses); tool selected
+# by config.longread_adaptertrimming_tool.
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "porechop_lr"
@@ -72,12 +64,21 @@ input = ["{config.long_reads}"]
 output = ["intermediates/longread_qc/trimmed.fastq.gz"]
 description = "PORECHOP: divide and shred adapter chimeras from ONT reads (upstream PORECHOP_PORECHOP)"
 shell = """
-mkdir -p intermediates/longread_qc
-porechop \\
-    -i {config.long_reads} \\
-    -t {threads} \\
-    -o intermediates/longread_qc/trimmed.fastq.gz
-[ "$?" -eq 0 ] || { echo "porechop failed for longreads" 1>&2; exit 1; }
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/longread_qc/trimmed.fastq.gz"
+rm -f "$out"
+raw="{config.long_reads}"
+case "$raw" in /*) ;; *) raw="$wd/$raw" ;; esac
+[ -s "$raw" ] || { echo "porechop: missing/empty long-read input $raw" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-porechop-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+porechop -i "$raw" -t {threads} -o trimmed.fastq.gz
+[ -s trimmed.fastq.gz ] || { echo "porechop: missing/empty trimmed.fastq.gz" 1>&2; exit 1; }
+gzip -t trimmed.fastq.gz
+mkdir -p "$wd/intermediates/longread_qc"
+mv trimmed.fastq.gz "$out"
 """
 
 [rules.resources]
@@ -94,12 +95,21 @@ input = ["{config.long_reads}"]
 output = ["intermediates/longread_qc/trimmed.fastq.gz"]
 description = "PORECHOP_ABI: ABI-based adapter trimming of ONT reads (upstream PORECHOP_ABI)"
 shell = """
-mkdir -p intermediates/longread_qc
-porechop_abi \\
-    -i {config.long_reads} \\
-    -t {threads} \\
-    -o intermediates/longread_qc/trimmed.fastq.gz
-[ "$?" -eq 0 ] || { echo "porechop_abi failed for longreads" 1>&2; exit 1; }
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/longread_qc/trimmed.fastq.gz"
+rm -f "$out"
+raw="{config.long_reads}"
+case "$raw" in /*) ;; *) raw="$wd/$raw" ;; esac
+[ -s "$raw" ] || { echo "porechop_abi: missing/empty long-read input $raw" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-porechop-abi-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+porechop_abi -i "$raw" -t {threads} -o trimmed.fastq.gz
+[ -s trimmed.fastq.gz ] || { echo "porechop_abi: missing/empty trimmed.fastq.gz" 1>&2; exit 1; }
+gzip -t trimmed.fastq.gz
+mkdir -p "$wd/intermediates/longread_qc"
+mv trimmed.fastq.gz "$out"
 """
 
 [rules.resources]
@@ -110,11 +120,8 @@ memory = "12G"
 conda = "envs/porechop_abi.yaml"
 
 # ---------------------------------------------------------------------------
-# NanoLyse lambda removal. Upstream gate: !params.keep_lambda &&
-# longread_filtering_tool != 'chopper' && !val_skip_qc (chopper excludes
-# lambda itself via --contam). Input is the trimmed FASTQ when trimming ran
-# (a closed gate counts as satisfied for dependents, so the relies on the
-# closed-trim rules resolve to the raw file shell-side).
+# NanoLyse lambda removal. Upstream gate: filtering_tool != chopper (chopper
+# excludes lambda itself via --contam).
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "nanolyse_lr"
@@ -122,17 +129,34 @@ when = "config.long_reads_qc && config.longread_filtering_tool != 'chopper'"
 input = ["{config.long_reads}"]
 output = ["intermediates/longread_qc/nanolyse.fastq.gz"]
 depends_on = ["porechop_lr", "porechop_abi_lr"]
-description = "NANOLYSE: remove lambda contamination from long reads (upstream NANOLYSE; lambda ref assets/data/GCA_000840245.1_ViralProj14204_genomic.fna.gz)"
+description = "NANOLYSE: remove lambda contamination from long reads (upstream NANOLYSE)"
 shell = """
-mkdir -p intermediates/longread_qc
-if [ -f intermediates/longread_qc/trimmed.fastq.gz ]; then
-    LR=intermediates/longread_qc/trimmed.fastq.gz
-else
-    LR={config.long_reads}
-fi
-gunzip -c "$LR" | NanoLyse -r assets/data/GCA_000840245.1_ViralProj14204_genomic.fna.gz | gzip > intermediates/longread_qc/nanolyse.fastq.gz
-[ "$?" -eq 0 ] || { echo "nanolyse failed for longreads" 1>&2; exit 1; }
-mv NanoLyse.log intermediates/longread_qc/nanolyse.log
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/longread_qc/nanolyse.fastq.gz"
+rm -f "$out" "$wd/intermediates/longread_qc/nanolyse.log"
+raw="{config.long_reads}"
+case "$raw" in /*) ;; *) raw="$wd/$raw" ;; esac
+LR="$raw"
+if [ -s "$wd/intermediates/longread_qc/trimmed.fastq.gz" ]; then LR="$wd/intermediates/longread_qc/trimmed.fastq.gz"; fi
+[ -s "$LR" ] || { echo "nanolyse: missing/empty long-read input $LR" 1>&2; exit 1; }
+lambda="$wd/assets/data/GCA_000840245.1_ViralProj14204_genomic.fna.gz"
+[ -s "$lambda" ] || { echo "nanolyse: missing bundled lambda reference $lambda" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-nanolyse-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+gzip -cdf "$lambda" > lambda.fna
+case "$LR" in
+    *.gz) gzip -cdf "$LR" > reads.fastq ;;
+    *) cp "$LR" reads.fastq ;;
+esac
+NanoLyse -r lambda.fna < reads.fastq | gzip -n > nanolyse.fastq.gz
+[ -s nanolyse.fastq.gz ] || { echo "nanolyse: missing/empty output" 1>&2; exit 1; }
+gzip -t nanolyse.fastq.gz
+[ -s NanoLyse.log ] || { echo "nanolyse: missing NanoLyse.log" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/longread_qc"
+mv nanolyse.fastq.gz "$out"
+mv NanoLyse.log "$wd/intermediates/longread_qc/nanolyse.log"
 """
 
 [rules.resources]
@@ -144,9 +168,6 @@ conda = "envs/nanolyse.yaml"
 
 # ---------------------------------------------------------------------------
 # Long-read filtering (one tool per config.longread_filtering_tool).
-# Upstream gate: !params.skip_longread_filtering && !val_skip_qc. Args from
-# conf/modules.config (longreads_min_length / _min_quality / _keep_percent /
-# _length_weight).
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "filtlong_lr"
@@ -154,31 +175,28 @@ when = "config.long_reads_qc && config.longread_filtering_tool == 'filtlong'"
 input = ["{config.long_reads}"]
 output = ["intermediates/longread_qc/filtered.fastq.gz"]
 depends_on = ["porechop_lr", "porechop_abi_lr", "nanolyse_lr"]
-description = "FILTLONG: quality-filter long reads with Filtlong (upstream FILTLONG; single-end shortread assisted mode only when filter_by_shortreads enabled upstream — the port omits the short-reads join, original Phred filtering)"
+description = "FILTLONG: quality-filter long reads with Filtlong (upstream FILTLONG)"
 shell = """
-mkdir -p intermediates/longread_qc
-if [ -f intermediates/longread_qc/nanolyse.fastq.gz ]; then
-    LR=intermediates/longread_qc/nanolyse.fastq.gz
-elif [ -f intermediates/longread_qc/trimmed.fastq.gz ]; then
-    LR=intermediates/longread_qc/trimmed.fastq.gz
-else
-    LR={config.long_reads}
-fi
-# upstream args (conf/modules.config FILTLONG): --min_length, --keep_percent,
-# [--trim], --length_weight, and --min_mean_q only when
-# params.longreads_min_quality is set (default unset).
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/longread_qc/filtered.fastq.gz"
+rm -f "$out"
+raw="{config.long_reads}"
+case "$raw" in /*) ;; *) raw="$wd/$raw" ;; esac
+LR="$raw"
+if [ -s "$wd/intermediates/longread_qc/nanolyse.fastq.gz" ]; then LR="$wd/intermediates/longread_qc/nanolyse.fastq.gz"; fi
+if [ -s "$wd/intermediates/longread_qc/trimmed.fastq.gz" ] && [ ! -s "$wd/intermediates/longread_qc/nanolyse.fastq.gz" ]; then LR="$wd/intermediates/longread_qc/trimmed.fastq.gz"; fi
+[ -s "$LR" ] || { echo "filtlong: missing/empty long-read input $LR" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-filtlong-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
 filtlong_args=""
-if [ -n "{config.longreads_min_quality}" ]; then
-    filtlong_args="--min_mean_q {config.longreads_min_quality}"
-fi
-filtlong \\
-    --min_length {config.longreads_min_length} \\
-    --keep_percent {config.longreads_keep_percent} \\
-    --length_weight {config.longreads_length_weight} \\
-    $filtlong_args \\
-    "$LR" \\
-    | gzip > intermediates/longread_qc/filtered.fastq.gz
-[ "$?" -eq 0 ] || { echo "filtlong failed for longreads" 1>&2; exit 1; }
+if [ -n "{config.longreads_min_quality}" ]; then filtlong_args="--min_mean_q {config.longreads_min_quality}"; fi
+filtlong --min_length {config.longreads_min_length} --keep_percent {config.longreads_keep_percent} --length_weight {config.longreads_length_weight} $filtlong_args "$LR" | gzip -n > filtered.fastq.gz
+[ -s filtered.fastq.gz ] || { echo "filtlong: missing/empty filtered output" 1>&2; exit 1; }
+gzip -t filtered.fastq.gz
+mkdir -p "$wd/intermediates/longread_qc"
+mv filtered.fastq.gz "$out"
 """
 
 [rules.resources]
@@ -199,20 +217,26 @@ output = [
 depends_on = ["porechop_lr", "porechop_abi_lr", "nanolyse_lr"]
 description = "NANOQ: quality filter long reads with Nanoq (upstream NANOQ)"
 shell = """
-mkdir -p intermediates/longread_qc
-if [ -f intermediates/longread_qc/nanolyse.fastq.gz ]; then
-    LR=intermediates/longread_qc/nanolyse.fastq.gz
-elif [ -f intermediates/longread_qc/trimmed.fastq.gz ]; then
-    LR=intermediates/longread_qc/trimmed.fastq.gz
-else
-    LR={config.long_reads}
-fi
-nanoq \\
-    -i "$LR" \\
-    --min-len {config.longreads_min_length} \\
-    -o intermediates/longread_qc/filtered.fastq.gz \\
-    -r intermediates/longread_qc/nanoq_filtered.stats
-[ "$?" -eq 0 ] || { echo "nanoq failed for longreads" 1>&2; exit 1; }
+set -euo pipefail
+wd=$(pwd)
+rm -f "$wd/intermediates/longread_qc/filtered.fastq.gz" "$wd/intermediates/longread_qc/nanoq_filtered.stats"
+raw="{config.long_reads}"
+case "$raw" in /*) ;; *) raw="$wd/$raw" ;; esac
+LR="$raw"
+if [ -s "$wd/intermediates/longread_qc/nanolyse.fastq.gz" ]; then LR="$wd/intermediates/longread_qc/nanolyse.fastq.gz"; fi
+if [ -s "$wd/intermediates/longread_qc/trimmed.fastq.gz" ] && [ ! -s "$wd/intermediates/longread_qc/nanolyse.fastq.gz" ]; then LR="$wd/intermediates/longread_qc/trimmed.fastq.gz"; fi
+[ -s "$LR" ] || { echo "nanoq: missing/empty long-read input $LR" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-nanoq-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+nanoq_args="--min-len {config.longreads_min_length}"
+if [ -n "{config.longreads_min_quality}" ]; then nanoq_args="$nanoq_args --min-qual {config.longreads_min_quality}"; fi
+nanoq -i "$LR" $nanoq_args -o filtered.fastq.gz -r nanoq_filtered.stats
+[ -s filtered.fastq.gz ] || { echo "nanoq: missing/empty filtered output" 1>&2; exit 1; }
+[ -s nanoq_filtered.stats ] || { echo "nanoq: missing/empty stats output" 1>&2; exit 1; }
+gzip -t filtered.fastq.gz
+mkdir -p "$wd/intermediates/longread_qc"
+mv filtered.fastq.gz nanoq_filtered.stats "$wd/intermediates/longread_qc/"
 """
 
 [rules.resources]
@@ -228,19 +252,34 @@ when = "config.long_reads_qc && config.longread_filtering_tool == 'chopper'"
 input = ["{config.long_reads}"]
 output = ["intermediates/longread_qc/filtered.fastq.gz"]
 depends_on = ["porechop_lr", "porechop_abi_lr"]
-description = "CHOPPER: quality filter long reads with Chopper (upstream CHOPPER)"
+description = "CHOPPER: quality/length filter and lambda-contamination removal with Chopper (upstream CHOPPER)"
 shell = """
-mkdir -p intermediates/longread_qc
-if [ -f intermediates/longread_qc/trimmed.fastq.gz ]; then
-    LR=intermediates/longread_qc/trimmed.fastq.gz
-else
-    LR={config.long_reads}
-fi
-zcat "$LR" | chopper \\
-    --threads {threads} \\
-    --minlength {config.longreads_min_length} \\
-    | gzip > intermediates/longread_qc/filtered.fastq.gz
-[ "$?" -eq 0 ] || { echo "chopper failed for longreads" 1>&2; exit 1; }
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/longread_qc/filtered.fastq.gz"
+rm -f "$out"
+raw="{config.long_reads}"
+case "$raw" in /*) ;; *) raw="$wd/$raw" ;; esac
+LR="$raw"
+if [ -s "$wd/intermediates/longread_qc/trimmed.fastq.gz" ]; then LR="$wd/intermediates/longread_qc/trimmed.fastq.gz"; fi
+[ -s "$LR" ] || { echo "chopper: missing/empty long-read input $LR" 1>&2; exit 1; }
+lambda="$wd/assets/data/GCA_000840245.1_ViralProj14204_genomic.fna.gz"
+[ -s "$lambda" ] || { echo "chopper: missing bundled lambda reference $lambda" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-chopper-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+gzip -cdf "$lambda" > lambda.fna
+case "$LR" in
+    *.gz) gzip -cdf "$LR" > reads.fastq ;;
+    *) cp "$LR" reads.fastq ;;
+esac
+chopper_args="--threads {threads} --minlength {config.longreads_min_length} --contam lambda.fna"
+if [ -n "{config.longreads_min_quality}" ]; then chopper_args="$chopper_args --quality {config.longreads_min_quality}"; fi
+chopper $chopper_args < reads.fastq | gzip -n > filtered.fastq.gz
+[ -s filtered.fastq.gz ] || { echo "chopper: missing/empty filtered output" 1>&2; exit 1; }
+gzip -t filtered.fastq.gz
+mkdir -p "$wd/intermediates/longread_qc"
+mv filtered.fastq.gz "$out"
 """
 
 [rules.resources]
@@ -251,24 +290,29 @@ memory = "6G"
 conda = "envs/chopper.yaml"
 
 # ---------------------------------------------------------------------------
-# Long-read host removal (upstream LONGREAD_HOSTREMOVAL, minimap2 + samtools;
-# port pipeline for the single-FASTQ shape — index, align, unmapped, all in
-# one rule-chain with per-stage when gates). Upstream runs it when
-# params.host_fasta || params.host_genome; the port uses config.host_fasta.
+# Long-read host removal (upstream LONGREAD_HOSTREMOVAL, minimap2 + samtools).
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "host_removal_lr_index"
 when = "config.long_reads_qc && config.host_fasta != ''"
 input = ["{config.host_fasta}"]
 output = ["intermediates/longread_qc/host_index/mm"]
-description = "MINIMAP2_HOST_INDEX: minimap2 index of the host reference (upstream MINIMAP2_HOST_INDEX; standalone — the align rule depends on it)"
+description = "MINIMAP2_HOST_INDEX: minimap2 index of the host reference (upstream MINIMAP2_HOST_INDEX)"
 shell = """
-mkdir -p intermediates/longread_qc/host_index
-minimap2 \\
-    -t {threads} \\
-    -d intermediates/longread_qc/host_index/mm \\
-    {config.host_fasta}
-[ "$?" -eq 0 ] || { echo "minimap2 index failed for host" 1>&2; exit 1; }
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/longread_qc/host_index/mm"
+rm -f "$out"
+host="{config.host_fasta}"
+case "$host" in /*) ;; *) host="$wd/$host" ;; esac
+[ -s "$host" ] || { echo "host_removal_lr_index: missing/empty host reference $host" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-host-index-lr-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+minimap2 -t {threads} -d mm "$host"
+[ -s mm ] || { echo "host_removal_lr_index: minimap2 produced no index" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/longread_qc/host_index"
+mv mm "$out"
 """
 
 [rules.resources]
@@ -287,34 +331,39 @@ output = [
     "intermediates/longread_qc/host_stats.txt",
 ]
 depends_on = ["host_removal_lr_index", "filtlong_lr", "nanoq_lr", "chopper_lr", "nanolyse_lr", "porechop_lr", "porechop_abi_lr"]
-description = "MINIMAP2_HOST_ALIGN + SAMTOOLS_HOSTREMOVED_UNMAPPED: align long reads to host and keep unmapped (upstream LONGREAD_HOSTREMOVAL)"
+description = "MINIMAP2_HOST_ALIGN + SAMTOOLS_HOSTREMOVED_UNMAPPED + SAMTOOLS_HOSTREMOVED_STATS (upstream LONGREAD_HOSTREMOVAL)"
 shell = """
-mkdir -p intermediates/longread_qc
-if [ -f intermediates/longread_qc/filtered.fastq.gz ]; then
-    LR=intermediates/longread_qc/filtered.fastq.gz
-elif [ -f intermediates/longread_qc/nanolyse.fastq.gz ]; then
-    LR=intermediates/longread_qc/nanolyse.fastq.gz
-elif [ -f intermediates/longread_qc/trimmed.fastq.gz ]; then
-    LR=intermediates/longread_qc/trimmed.fastq.gz
-else
-    LR={config.long_reads}
-fi
+set -euo pipefail
+wd=$(pwd)
+rm -f "$wd/intermediates/longread_qc/hostremoved.fastq.gz" "$wd/intermediates/longread_qc/host_stats.txt"
+raw="{config.long_reads}"
+case "$raw" in /*) ;; *) raw="$wd/$raw" ;; esac
+LR="$raw"
+for cand in filtered nanolyse trimmed; do
+    if [ -s "$wd/intermediates/longread_qc/${cand}.fastq.gz" ]; then LR="$wd/intermediates/longread_qc/${cand}.fastq.gz"; break; fi
+done
+[ -s "$LR" ] || { echo "host_removal_lr: missing/empty long-read input $LR" 1>&2; exit 1; }
+idx="$wd/intermediates/longread_qc/host_index/mm"
+[ -s "$idx" ] || { echo "host_removal_lr: missing host index $idx" 1>&2; exit 1; }
 case "{config.long_reads_platform}" in
-    --nano-raw|-nano-raw) MAPX="map-ont" ;;
-    --nano-hq) MAPX="map-ont" ;;
+    --nano-raw|--nano-hq) MAPX="map-ont" ;;
     --pacbio-raw) MAPX="map-pb" ;;
     --pacbio-hifi) MAPX="map-hifi" ;;
     *) MAPX="map-ont" ;;
 esac
-minimap2 \\
-    $MAPX \\
-    -t {threads} \\
-    -a \\
-    intermediates/longread_qc/host_index/mm \\
-    "$LR" \\
-    | samtools view -b -f 4 \\
-    | samtools fastq --threads {threads} -0 intermediates/longread_qc/hostremoved.fastq.gz -
-[ "$?" -eq 0 ] || { echo "host removal failed for longreads" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-host-lr-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+minimap2 $MAPX -t {threads} -a "$idx" "$LR" 2> map.log | samtools view -b -o host.bam -
+[ -s host.bam ] || { echo "host_removal_lr: missing/empty host alignment BAM" 1>&2; exit 1; }
+samtools quickcheck host.bam
+samtools stats host.bam > host_stats.txt
+[ -s host_stats.txt ] || { echo "host_removal_lr: missing/empty host_stats.txt" 1>&2; exit 1; }
+samtools view -b -f 4 host.bam | samtools fastq --threads {threads} -0 hostremoved.fastq.gz -
+[ -s hostremoved.fastq.gz ] || { echo "host_removal_lr: missing/empty hostremoved.fastq.gz" 1>&2; exit 1; }
+gzip -t hostremoved.fastq.gz
+mkdir -p "$wd/intermediates/longread_qc"
+mv hostremoved.fastq.gz host_stats.txt "$wd/intermediates/longread_qc/"
 """
 
 [rules.resources]
@@ -325,38 +374,34 @@ memory = "12G"
 conda = "envs/minimap2_samtools.yaml"
 
 # ---------------------------------------------------------------------------
-# NanoPlot on the post-QC long reads (upstream NANOPLOT_FILTERED; conf arg
-# "-p filtered_ --title <id>_filtered -c darkblue -f").
+# NanoPlot on the post-QC long reads (upstream NANOPLOT_FILTERED).
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "nanoplot_filtered_lr"
 when = "config.long_reads_qc"
 input = ["{config.long_reads}"]
-output = ["intermediates/longread_qc/NanoPlot/filtered_NanoPlot.html"]
+output = ["intermediates/longread_qc/NanoPlot/filtered_NanoPlot-report.html"]
 depends_on = ["filtlong_lr", "nanoq_lr", "chopper_lr", "nanolyse_lr", "porechop_lr", "porechop_abi_lr", "host_removal_lr"]
-description = "NANOPLOT_FILTERED: NanoPlot report on the filtered long reads (upstream NANOPLOT_FILTERED; declares the deterministic NanoPlot html)"
+description = "NANOPLOT_FILTERED: NanoPlot report on the filtered long reads (upstream NANOPLOT_FILTERED)"
 shell = """
-mkdir -p intermediates/longread_qc/NanoPlot
-if [ -f intermediates/longread_qc/hostremoved.fastq.gz ]; then
-    LR=intermediates/longread_qc/hostremoved.fastq.gz
-elif [ -f intermediates/longread_qc/filtered.fastq.gz ]; then
-    LR=intermediates/longread_qc/filtered.fastq.gz
-elif [ -f intermediates/longread_qc/nanolyse.fastq.gz ]; then
-    LR=intermediates/longread_qc/nanolyse.fastq.gz
-elif [ -f intermediates/longread_qc/trimmed.fastq.gz ]; then
-    LR=intermediates/longread_qc/trimmed.fastq.gz
-else
-    LR={config.long_reads}
-fi
-NanoPlot \\
-    -p filtered_ \\
-    --title filtered \\
-    -c darkblue \\
-    -f \\
-    -t {threads} \\
-    --fastq "$LR" \\
-    -o intermediates/longread_qc/NanoPlot/
-[ "$?" -eq 0 ] || { echo "NanoPlot (block 2) failed" 1>&2; exit 1; }
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/longread_qc/NanoPlot/filtered_NanoPlot-report.html"
+rm -f "$out"
+raw="{config.long_reads}"
+case "$raw" in /*) ;; *) raw="$wd/$raw" ;; esac
+LR="$raw"
+for cand in hostremoved filtered nanolyse trimmed; do
+    if [ -s "$wd/intermediates/longread_qc/${cand}.fastq.gz" ]; then LR="$wd/intermediates/longread_qc/${cand}.fastq.gz"; break; fi
+done
+[ -s "$LR" ] || { echo "nanoplot_filtered_lr: missing/empty long-read input $LR" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-nanoplot-filtered-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+NanoPlot -p filtered_ --title filtered -c darkblue -f -t {threads} --fastq "$LR" -o "$scratch"
+[ -s "filtered_NanoPlot-report.html" ] || { echo "nanoplot_filtered_lr: NanoPlot did not write filtered_NanoPlot-report.html" 1>&2; exit 1; }
+mkdir -p "$wd/intermediates/longread_qc/NanoPlot"
+mv "filtered_NanoPlot-report.html" "$out"
 """
 
 [rules.resources]

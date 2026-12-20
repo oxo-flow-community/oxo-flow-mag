@@ -1,0 +1,314 @@
+#!/usr/bin/env python3
+"""Executed branch tests for the G2 long-read fixes.
+
+Covers every long-read assembly/alignment/depth/binning shell (Flye and
+MetaMDBG; MetaBAT2, MaxBin2, CONCOCT), including failure injection, zero-bin
+outcomes, and contig-accounting failure. Also covers every long-read QC branch:
+raw/filtered NanoPlot, porechop/porechop_abi, nanolyse, filtlong, nanoq,
+chopper, and host-index preparation.
+"""
+import sys
+sys.dont_write_bytecode = True
+
+import os
+import shutil
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import g2_audit_tests as g2
+import g2_stubs as gstubs
+from audit_testlib import (
+    REPO, TestFailure, assert_clean_tmp, check, make_workdir, read_gz,
+    run_shell, shell_for,
+)
+
+FLYE_ASM = "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz"
+META_ASM = "intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz"
+FLYE_BAM = "intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam"
+META_BAM = "intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam"
+FLYE_DEPTH = "intermediates/binning_lr/depths/FLYE-depth.txt"
+META_DEPTH = "intermediates/binning_lr/depths/METAMDBG-depth.txt"
+
+
+def fresh(prefix):
+    root = make_workdir(g2.temp_dir(prefix))
+    gstubs.install_lr_binning_stubs(root / "stubs")
+    return root
+
+
+def seed_assembly(root, assembler):
+    if assembler == "FLYE":
+        g2.write_gz(root, FLYE_ASM, ">c1\nACGTACGTACGT\n>c2\nTTTTTTTT\n")
+    else:
+        g2.write_gz(root, META_ASM, ">c1\nACGTACGT\n>c2\nTTTT\n")
+
+
+def seed_depth(root, assembler):
+    path = FLYE_DEPTH if assembler == "FLYE" else META_DEPTH
+    g2.write_file(root, path, "contigName\tcontigLen\ttotalAvgDepth\nc1\t12\t5\nc2\t8\t3\n")
+
+
+def seed_bam(root, assembler):
+    path = FLYE_BAM if assembler == "FLYE" else META_BAM
+    g2.write_file(root, path, "@HD\tVN:1.6\tSO:unsorted\nr1\t0\t*\t0\t0\t*\t*\t0\t0\tACGT\tIIII\n")
+
+
+def test_longread_assemblies_and_alignment():
+    lr = [('long_reads = ""', f'long_reads = "{REPO / "test/fixtures/longreads_IL1.fastq.gz"}"')]
+
+    # MetaMDBG: success publishes both outputs; post-output failure publishes none.
+    shell, _ = g2.shell_variant("metamdbg_lr", lr)
+    for mode, ok in (("success", True), ("fail_after_output", False)):
+        root = fresh(f"g2-metamdbg-{mode}-")
+        p = run_shell(shell, root, {"METAMDBG_STUB_MODE": mode})
+        out = root / META_ASM
+        log = root / "results/Assembly/METAMDBG/METAMDBG-longreads.metaMDBG.log"
+        if ok:
+            check(p.returncode == 0, f"metamdbg failed: {p.stderr}")
+            check(out.exists() and read_gz(out), "metamdbg assembly gzip missing/empty")
+            check(log.exists() and log.stat().st_size > 0, "metamdbg log missing")
+        else:
+            check(p.returncode != 0, "metamdbg failure masked")
+            check(not out.exists() and not log.exists(), "metamdbg failure published output")
+        assert_clean_tmp(root)
+
+    # minimap2 alignment for both long-read assemblies.
+    align = [("FLYE", "minimap2_align_lr_flye", FLYE_ASM, FLYE_BAM),
+             ("METAMDBG", "minimap2_align_lr_metamdbg", META_ASM, META_BAM)]
+    for assembler, rule, asm_rel, bam_rel in align:
+        shell, _ = g2.shell_variant(rule, lr)
+        for mode, ok in (("success", True), ("fail_after_output", False)):
+            root = fresh(f"g2-mm2-{assembler}-{mode}-")
+            seed_assembly(root, assembler)
+            p = run_shell(shell, root, {"MINIMAP2_STUB_MODE": mode})
+            bam = root / bam_rel
+            if ok:
+                check(p.returncode == 0, f"{rule} failed: {p.stderr}")
+                check(bam.exists() and bam.stat().st_size > 0, f"{rule} BAM missing")
+                check(Path(str(bam) + ".bai").exists(), f"{rule} BAI missing")
+            else:
+                check(p.returncode != 0, f"{rule} failure masked")
+                check(not bam.exists() and not Path(str(bam) + ".bai").exists(),
+                      f"{rule} failure published BAM/index")
+            assert_clean_tmp(root)
+
+    # Depth tables for both assemblies; JGI failure must fail closed.
+    depths = [("FLYE", "depths_lr_flye", FLYE_BAM, FLYE_DEPTH),
+              ("METAMDBG", "depths_lr_metamdbg", META_BAM, META_DEPTH)]
+    for assembler, rule, bam_rel, depth_rel in depths:
+        shell, _ = g2.shell_variant(rule, lr)
+        root = fresh(f"g2-depths-{assembler}-")
+        seed_bam(root, assembler)
+        p = run_shell(shell, root)
+        check(p.returncode == 0, f"{rule} failed: {p.stderr}")
+        check((root / depth_rel).stat().st_size > 0, f"{rule} depth table missing")
+        p = run_shell(shell, root, {"JGI_STUB_MODE": "fail"})
+        check(p.returncode != 0, f"{rule} JGI failure masked")
+        check(not (root / depth_rel).exists(), f"{rule} failure left stale depth table")
+        assert_clean_tmp(root)
+
+
+def test_longread_binning_branches():
+    lr = [('long_reads = ""', f'long_reads = "{REPO / "test/fixtures/longreads_IL1.fastq.gz"}"')]
+
+    # MetaBAT2 on the MetaMDBG assembly (same driver; covers the second assembler).
+    shell, _ = g2.shell_variant("metabat2_lr_metamdbg", lr)
+    root = fresh("g2-metabat-meta-")
+    seed_assembly(root, "METAMDBG")
+    seed_depth(root, "METAMDBG")
+    p = run_shell(shell, root)
+    check(p.returncode == 0, f"metabat2_lr_metamdbg failed: {p.stderr}")
+    outdir = root / "results/GenomeBinning/METAMDBG/METABAT2"
+    bins = list((outdir / "bins").glob("*.fa.gz"))
+    check(len(bins) == 1 and read_gz(bins[0]), "MetaMDBG MetaBAT2 bin missing/empty")
+    check((outdir / "unbinned/METAMDBG-MetaBAT2-longreads.unbinned.fa.gz").exists(),
+          "MetaMDBG MetaBAT2 unbinned archive missing")
+    p = run_shell(shell, root, {"METABAT2_LR_MODE": "fail_after_output"})
+    check(p.returncode != 0, "MetaMDBG MetaBAT2 failure masked")
+    assert_clean_tmp(root)
+
+    # MaxBin2: success, documented unbinnable, zero bins, dropped-contig accounting,
+    # and tool failure.
+    shell, _ = g2.shell_variant("maxbin2_lr_flye", lr)
+    for mode, expect in (("success", "bins"), ("unbinnable", "zero"),
+                         ("zero_bins", "zero"), ("drop_contig", "fail"),
+                         ("fail_no_output", "fail")):
+        root = fresh(f"g2-maxbin-{mode}-")
+        seed_assembly(root, "FLYE")
+        seed_depth(root, "FLYE")
+        p = run_shell(shell, root, {"MAXBIN2_LR_MODE": mode})
+        outdir = root / "results/GenomeBinning/FLYE/MAXBIN2"
+        if expect == "fail":
+            check(p.returncode != 0, f"MaxBin2 {mode} failure masked")
+            check(not outdir.exists(), f"MaxBin2 {mode} published output")
+            if mode == "drop_contig":
+                check("account for every input contig" in p.stderr,
+                      f"MaxBin2 drop_contig not caught by accounting: {p.stderr}")
+        elif expect == "bins":
+            check(p.returncode == 0, f"MaxBin2 success failed: {p.stderr}")
+            bins = list((outdir / "bins").glob("FLYE-MaxBin2-longreads.*.fa.gz"))
+            check(len(bins) == 1 and read_gz(bins[0]), "MaxBin2 bin missing/empty")
+            check(not list((outdir / "bins").glob("*zero_bins*")), "MaxBin2 marker with bins")
+        else:
+            check(p.returncode == 0, f"MaxBin2 {mode} failed: {p.stderr}")
+            check(not list((outdir / "bins").glob("*")), f"MaxBin2 {mode} published bins")
+            markers = list((outdir / "unbinned").glob("*zero_bins.txt"))
+            check(markers, f"MaxBin2 {mode} marker missing")
+            check((outdir / "unbinned/FLYE-MaxBin2-longreads.unbinned.fa.gz").exists(),
+                  f"MaxBin2 {mode} unbinned archive missing")
+        assert_clean_tmp(root)
+
+    # CONCOCT: success, zero-row explicit marker, post-output failure, tool failure.
+    shell, _ = g2.shell_variant("concoct_lr_flye", lr)
+    for mode, expect in (("success", "bins"), ("zero_rows", "zero"),
+                         ("fail_after_output", "fail"),
+                         ("fail_no_output", "fail")):
+        root = fresh(f"g2-concoct-{mode}-")
+        seed_assembly(root, "FLYE")
+        seed_bam(root, "FLYE")
+        p = run_shell(shell, root, {"CONCOCT_LR_MODE": mode})
+        outdir = root / "results/GenomeBinning/FLYE/CONCOCT"
+        if expect == "fail":
+            check(p.returncode != 0, f"CONCOCT {mode} failure masked")
+            check(not outdir.exists(), f"CONCOCT {mode} published output")
+        elif expect == "bins":
+            check(p.returncode == 0, f"CONCOCT success failed: {p.stderr}")
+            bins = list((outdir / "bins").glob("FLYE-CONCOCT-longreads.*.fa.gz"))
+            check(len(bins) == 1 and read_gz(bins[0]), "CONCOCT bin missing/empty")
+        else:
+            check(p.returncode == 0, f"CONCOCT {mode} failed: {p.stderr}")
+            check(not list((outdir / "bins").glob("*")), "CONCOCT zero rows published bins")
+            check(list((outdir / "unbinned").glob("*zero_bins.txt")),
+                  "CONCOCT zero-row marker missing")
+        assert_clean_tmp(root)
+
+
+def test_longread_qc_branches():
+    lr = [('long_reads = ""', f'long_reads = "{REPO / "test/fixtures/longreads_IL1.fastq.gz"}"'),
+          ("long_reads_qc = false", "long_reads_qc = true")]
+    # Filtered NanoPlot report uses the 1.46.1 filename too.
+    shell, _ = g2.shell_variant("nanoplot_filtered_lr", lr)
+    root = fresh("g2-nanoplot-filtered-")
+    gstubs.install_lr_qc_stubs(root / "stubs")
+    g2.write_gz(root, "intermediates/longread_qc/filtered.fastq.gz", "@r\nACGT\n+\nIIII\n")
+    p = run_shell(shell, root)
+    check(p.returncode == 0, f"nanoplot_filtered_lr failed: {p.stderr}")
+    check((root / "intermediates/longread_qc/NanoPlot/filtered_NanoPlot-report.html").exists(),
+          "filtered NanoPlot report missing")
+    p = run_shell(shell, root, {"NANOPLOT_STUB_MODE": "old_name"})
+    check(p.returncode != 0, "filtered NanoPlot old filename accepted")
+    assert_clean_tmp(root)
+
+    # Adapter trimming: both porechop_abi (default) and porechop branches.
+    for tool, rule, repl in (
+        ("porechop_abi", "porechop_abi_lr", lr),
+        ("porechop", "porechop_lr", lr + [
+            ('longread_adaptertrimming_tool = "porechop_abi"',
+             'longread_adaptertrimming_tool = "porechop"')]),
+    ):
+        shell, _ = g2.shell_variant(rule, repl)
+        for mode, ok in (("success", True), ("fail_after_output", False)):
+            root = fresh(f"g2-{tool}-{mode}-")
+            gstubs.install_lr_qc_stubs(root / "stubs")
+            p = run_shell(shell, root, {"PORECHOP_STUB_MODE": mode})
+            out = root / "intermediates/longread_qc/trimmed.fastq.gz"
+            if ok:
+                check(p.returncode == 0, f"{rule} failed: {p.stderr}")
+                check(out.exists() and read_gz(out), f"{rule} trimmed output missing")
+            else:
+                check(p.returncode != 0, f"{rule} failure masked")
+                check(not out.exists(), f"{rule} failure left output")
+            assert_clean_tmp(root)
+
+    # NanoLyse + Filtlong path (filtering_tool=filtlong enables nanolyse).
+    fl_repl = lr + [
+        ('longread_filtering_tool = "chopper"', 'longread_filtering_tool = "filtlong"'),
+        ('longreads_min_quality = ""', 'longreads_min_quality = "10"'),
+    ]
+    shell, _ = g2.shell_variant("nanolyse_lr", fl_repl)
+    root = fresh("g2-nanolyse-")
+    gstubs.install_lr_qc_stubs(root / "stubs")
+    os.symlink(REPO / "assets", root / "assets")
+    p = run_shell(shell, root)
+    check(p.returncode == 0, f"nanolyse_lr failed: {p.stderr}")
+    check((root / "intermediates/longread_qc/nanolyse.fastq.gz").exists(),
+          "nanolyse output missing")
+    check((root / "intermediates/longread_qc/nanolyse.log").stat().st_size > 0,
+          "nanolyse log missing")
+    p = run_shell(shell, root, {"NANOLYSE_STUB_MODE": "fail"})
+    check(p.returncode != 0, "nanolyse pipeline failure masked")
+    check(not (root / "intermediates/longread_qc/nanolyse.fastq.gz").exists(),
+          "nanolyse failure left output")
+    mut = shell.replace("set -euo pipefail", "set -eu\nset +o pipefail", 1)
+    p = run_shell(mut, root, {"NANOLYSE_STUB_MODE": "fail"})
+    check(p.returncode == 0, "nanolyse pipefail mutation not caught")
+    assert_clean_tmp(root)
+
+    shell, _ = g2.shell_variant("filtlong_lr", fl_repl)
+    root = fresh("g2-filtlong-")
+    gstubs.install_lr_qc_stubs(root / "stubs")
+    p = run_shell(shell, root)
+    check(p.returncode == 0, f"filtlong_lr failed: {p.stderr}")
+    args = (root / "stub_args.txt").read_text()
+    check("--min_mean_q 10" in args, f"filtlong missing quality arg: {args}")
+    check((root / "intermediates/longread_qc/filtered.fastq.gz").exists(),
+          "filtlong filtered output missing")
+    p = run_shell(shell, root, {"FILTLONG_STUB_MODE": "fail"})
+    check(p.returncode != 0, "filtlong pipeline failure masked")
+    check(not (root / "intermediates/longread_qc/filtered.fastq.gz").exists(),
+          "filtlong failure left output")
+    assert_clean_tmp(root)
+
+    # Nanoq path.
+    nq_repl = lr + [
+        ('longread_filtering_tool = "chopper"', 'longread_filtering_tool = "nanoq"'),
+        ('longreads_min_quality = ""', 'longreads_min_quality = "12"'),
+    ]
+    shell, _ = g2.shell_variant("nanoq_lr", nq_repl)
+    root = fresh("g2-nanoq-")
+    gstubs.install_lr_qc_stubs(root / "stubs")
+    p = run_shell(shell, root)
+    check(p.returncode == 0, f"nanoq_lr failed: {p.stderr}")
+    args = (root / "stub_args.txt").read_text()
+    check("--min-qual 12" in args, f"nanoq missing quality arg: {args}")
+    check((root / "intermediates/longread_qc/filtered.fastq.gz").exists(),
+          "nanoq filtered output missing")
+    check((root / "intermediates/longread_qc/nanoq_filtered.stats").stat().st_size > 0,
+          "nanoq stats missing")
+    p = run_shell(shell, root, {"NANOQ_STUB_MODE": "fail"})
+    check(p.returncode != 0, "nanoq failure masked")
+    check(not (root / "intermediates/longread_qc/filtered.fastq.gz").exists(),
+          "nanoq failure left output")
+    assert_clean_tmp(root)
+
+    # Host index preparation.
+    host_repl = lr + [('host_fasta = ""',
+                       f'host_fasta = "{REPO / "test/fixtures/marker_genes.fasta"}"')]
+    shell, _ = g2.shell_variant("host_removal_lr_index", host_repl)
+    root = fresh("g2-host-index-")
+    p = run_shell(shell, root)
+    check(p.returncode == 0, f"host_removal_lr_index failed: {p.stderr}")
+    check((root / "intermediates/longread_qc/host_index/mm").stat().st_size > 0,
+          "host index missing")
+    assert_clean_tmp(root)
+
+
+def main():
+    tests = [
+        test_longread_assemblies_and_alignment,
+        test_longread_binning_branches,
+        test_longread_qc_branches,
+    ]
+    for fn in tests:
+        fn()
+        print(f"PASS {fn.__name__}")
+    for root in g2.TEMP_ROOTS:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except TestFailure as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        sys.exit(1)

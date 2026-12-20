@@ -21,7 +21,8 @@ description = "nf-core/mag 5.5.0 tiara fragment (--bin_domain_classification; of
 # {assembler}-{id}.tiara -> {assembler}-{sample}.tiara.txt)
 [[rules]]
 name = "tiara_tiara_spades"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz"]
 output = ["{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt"]
 depends_on = ["spades"]
@@ -53,7 +54,8 @@ conda = "envs/tiara.yaml"
 
 [[rules]]
 name = "tiara_tiara_megahit"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz"]
 output = ["{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt"]
 depends_on = ["megahit"]
@@ -88,7 +90,8 @@ conda = "envs/tiara.yaml"
 # Zero-bin groups emit an empty tsv; the classify rules skip empty tables.
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_metabat2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBAT2/bins"]
 output = ["intermediates/domain/contig2bin/SPAdes-MetaBAT2-bins-{sample}.tsv"]
 depends_on = ["metabat2_spades"]
@@ -97,7 +100,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_spades_metabat2_bins_{sample} && cd .tmp/f2c2b_tiara_spades_metabat2_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -121,7 +124,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_maxbin2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MaxBin2/bins"]
 output = ["intermediates/domain/contig2bin/SPAdes-MaxBin2-bins-{sample}.tsv"]
 depends_on = ["maxbin2_spades"]
@@ -130,7 +134,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_spades_maxbin2_bins_{sample} && cd .tmp/f2c2b_tiara_spades_maxbin2_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -154,7 +158,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_concoct_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/CONCOCT/bins"]
 output = ["intermediates/domain/contig2bin/SPAdes-CONCOCT-bins-{sample}.tsv"]
 depends_on = ["concoct_extract_spades"]
@@ -163,7 +168,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_spades_concoct_bins_{sample} && cd .tmp/f2c2b_tiara_spades_concoct_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -187,7 +192,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_comebin_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/COMEBin/bins"]
 output = ["intermediates/domain/contig2bin/SPAdes-COMEBin-bins-{sample}.tsv"]
 depends_on = ["comebin_spades"]
@@ -196,7 +202,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_spades_comebin_bins_{sample} && cd .tmp/f2c2b_tiara_spades_comebin_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -220,7 +226,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_metabinner_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBinner/bins"]
 output = ["intermediates/domain/contig2bin/SPAdes-MetaBinner-bins-{sample}.tsv"]
 depends_on = ["metabinner_bins_spades"]
@@ -229,7 +236,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_spades_metabinner_bins_{sample} && cd .tmp/f2c2b_tiara_spades_metabinner_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -253,7 +260,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_semibin2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/SemiBin2/bins"]
 output = ["intermediates/domain/contig2bin/SPAdes-SemiBin2-bins-{sample}.tsv"]
 depends_on = ["semibin_spades"]
@@ -262,7 +270,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_spades_semibin2_bins_{sample} && cd .tmp/f2c2b_tiara_spades_semibin2_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -286,7 +294,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_metabat2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBAT2/bins"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-bins-{sample}.tsv"]
 depends_on = ["metabat2_megahit"]
@@ -295,7 +304,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_megahit_metabat2_bins_{sample} && cd .tmp/f2c2b_tiara_megahit_metabat2_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -319,7 +328,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_maxbin2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MaxBin2/bins"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-MaxBin2-bins-{sample}.tsv"]
 depends_on = ["maxbin2_megahit"]
@@ -328,7 +338,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_megahit_maxbin2_bins_{sample} && cd .tmp/f2c2b_tiara_megahit_maxbin2_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -352,7 +362,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_concoct_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/CONCOCT/bins"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-CONCOCT-bins-{sample}.tsv"]
 depends_on = ["concoct_extract_megahit"]
@@ -361,7 +372,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_megahit_concoct_bins_{sample} && cd .tmp/f2c2b_tiara_megahit_concoct_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -385,7 +396,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_comebin_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/COMEBin/bins"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-COMEBin-bins-{sample}.tsv"]
 depends_on = ["comebin_megahit"]
@@ -394,7 +406,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_megahit_comebin_bins_{sample} && cd .tmp/f2c2b_tiara_megahit_comebin_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -418,7 +430,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_metabinner_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBinner/bins"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-MetaBinner-bins-{sample}.tsv"]
 depends_on = ["metabinner_bins_megahit"]
@@ -427,7 +440,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_megahit_metabinner_bins_{sample} && cd .tmp/f2c2b_tiara_megahit_metabinner_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -451,7 +464,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_semibin2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/SemiBin2/bins"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-SemiBin2-bins-{sample}.tsv"]
 depends_on = ["semibin_megahit"]
@@ -460,7 +474,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_megahit_semibin2_bins_{sample} && cd .tmp/f2c2b_tiara_megahit_semibin2_bins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -488,7 +502,8 @@ conda = "envs/dastool.yaml"
 # them is empty too)
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_metabat2_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBAT2/unbinned"]
 output = ["intermediates/domain/contig2bin/SPAdes-MetaBAT2-unbins-{sample}.tsv"]
 depends_on = ["split_fasta_metabat2_spades"]
@@ -497,7 +512,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_spades_metabat2_unbins_{sample} && cd .tmp/f2c2b_tiara_spades_metabat2_unbins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -521,7 +536,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_maxbin2_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MaxBin2/unbinned"]
 output = ["intermediates/domain/contig2bin/SPAdes-MaxBin2-unbins-{sample}.tsv"]
 depends_on = ["split_fasta_maxbin2_spades"]
@@ -530,7 +546,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_spades_maxbin2_unbins_{sample} && cd .tmp/f2c2b_tiara_spades_maxbin2_unbins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -554,7 +570,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_spades_metabinner_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBinner/unbinned"]
 output = ["intermediates/domain/contig2bin/SPAdes-MetaBinner-unbins-{sample}.tsv"]
 depends_on = ["split_fasta_metabinner_spades"]
@@ -563,7 +580,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_spades_metabinner_unbins_{sample} && cd .tmp/f2c2b_tiara_spades_metabinner_unbins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -587,7 +604,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_metabat2_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBAT2/unbinned"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-unbins-{sample}.tsv"]
 depends_on = ["split_fasta_metabat2_megahit"]
@@ -596,7 +614,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_megahit_metabat2_unbins_{sample} && cd .tmp/f2c2b_tiara_megahit_metabat2_unbins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -620,7 +638,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_maxbin2_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MaxBin2/unbinned"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-MaxBin2-unbins-{sample}.tsv"]
 depends_on = ["split_fasta_maxbin2_megahit"]
@@ -629,7 +648,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_megahit_maxbin2_unbins_{sample} && cd .tmp/f2c2b_tiara_megahit_maxbin2_unbins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -653,7 +672,8 @@ conda = "envs/dastool.yaml"
 
 [[rules]]
 name = "fastatocontig2bin_tiara_megahit_metabinner_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["{config.out_dir}/GenomeBinning/MetaBinner/unbinned"]
 output = ["intermediates/domain/contig2bin/MEGAHIT-MetaBinner-unbins-{sample}.tsv"]
 depends_on = ["split_fasta_metabinner_megahit"]
@@ -662,7 +682,7 @@ shell = """
 wd=$(pwd)
 mkdir -p intermediates/domain/contig2bin
 mkdir -p .tmp/f2c2b_tiara_megahit_metabinner_unbins_{sample} && cd .tmp/f2c2b_tiara_megahit_metabinner_unbins_{sample}
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -691,7 +711,8 @@ conda = "envs/dastool.yaml"
 # bash; the port uses IFS=$'\t' so the bin->domain copy actually works.
 [[rules]]
 name = "tiara_classify_spades_metabat2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-MetaBAT2-bins-{sample}.tsv",
@@ -705,7 +726,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_spades_metabat2_bins_{sample} && cd .tmp/tiara_classify_spades_metabat2_bins_{sample}
 # bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -744,7 +765,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_spades_maxbin2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-MaxBin2-bins-{sample}.tsv",
@@ -758,7 +780,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_spades_maxbin2_bins_{sample} && cd .tmp/tiara_classify_spades_maxbin2_bins_{sample}
 # bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -797,7 +819,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_spades_concoct_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-CONCOCT-bins-{sample}.tsv",
@@ -811,7 +834,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_spades_concoct_bins_{sample} && cd .tmp/tiara_classify_spades_concoct_bins_{sample}
 # bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -850,7 +873,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_spades_comebin_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-COMEBin-bins-{sample}.tsv",
@@ -864,7 +888,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_spades_comebin_bins_{sample} && cd .tmp/tiara_classify_spades_comebin_bins_{sample}
 # bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -903,7 +927,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_spades_metabinner_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-MetaBinner-bins-{sample}.tsv",
@@ -917,7 +942,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_spades_metabinner_bins_{sample} && cd .tmp/tiara_classify_spades_metabinner_bins_{sample}
 # bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -956,7 +981,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_spades_semibin2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-SemiBin2-bins-{sample}.tsv",
@@ -970,7 +996,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_spades_semibin2_bins_{sample} && cd .tmp/tiara_classify_spades_semibin2_bins_{sample}
 # bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -1009,7 +1035,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_metabat2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-bins-{sample}.tsv",
@@ -1023,7 +1050,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_megahit_metabat2_bins_{sample} && cd .tmp/tiara_classify_megahit_metabat2_bins_{sample}
 # bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -1062,7 +1089,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_maxbin2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-MaxBin2-bins-{sample}.tsv",
@@ -1076,7 +1104,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_megahit_maxbin2_bins_{sample} && cd .tmp/tiara_classify_megahit_maxbin2_bins_{sample}
 # bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -1115,7 +1143,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_concoct_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-CONCOCT-bins-{sample}.tsv",
@@ -1129,7 +1158,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_megahit_concoct_bins_{sample} && cd .tmp/tiara_classify_megahit_concoct_bins_{sample}
 # bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -1168,7 +1197,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_comebin_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-COMEBin-bins-{sample}.tsv",
@@ -1182,7 +1212,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_megahit_comebin_bins_{sample} && cd .tmp/tiara_classify_megahit_comebin_bins_{sample}
 # bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -1221,7 +1251,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_metabinner_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-MetaBinner-bins-{sample}.tsv",
@@ -1235,7 +1266,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_megahit_metabinner_bins_{sample} && cd .tmp/tiara_classify_megahit_metabinner_bins_{sample}
 # bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -1274,7 +1305,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_semibin2_bins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-SemiBin2-bins-{sample}.tsv",
@@ -1288,7 +1320,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_megahit_semibin2_bins_{sample} && cd .tmp/tiara_classify_megahit_semibin2_bins_{sample}
 # bins for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -1327,7 +1359,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_spades_metabat2_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-MetaBAT2-unbins-{sample}.tsv",
@@ -1341,7 +1374,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_spades_metabat2_unbins_{sample} && cd .tmp/tiara_classify_spades_metabat2_unbins_{sample}
 # chunks for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -1380,7 +1413,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_spades_maxbin2_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-MaxBin2-unbins-{sample}.tsv",
@@ -1394,7 +1428,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_spades_maxbin2_unbins_{sample} && cd .tmp/tiara_classify_spades_maxbin2_unbins_{sample}
 # chunks for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/SPAdes-MaxBin2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -1433,7 +1467,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_spades_metabinner_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/SPAdes-MetaBinner-unbins-{sample}.tsv",
@@ -1447,7 +1482,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_spades_metabinner_unbins_{sample} && cd .tmp/tiara_classify_spades_metabinner_unbins_{sample}
 # chunks for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -1486,7 +1521,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_metabat2_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-MetaBAT2-unbins-{sample}.tsv",
@@ -1500,7 +1536,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_megahit_metabat2_unbins_{sample} && cd .tmp/tiara_classify_megahit_metabat2_unbins_{sample}
 # chunks for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/unbinned/MEGAHIT-MetaBAT2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -1539,7 +1575,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_maxbin2_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-MaxBin2-unbins-{sample}.tsv",
@@ -1553,7 +1590,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_megahit_maxbin2_unbins_{sample} && cd .tmp/tiara_classify_megahit_maxbin2_unbins_{sample}
 # chunks for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done
@@ -1592,7 +1629,8 @@ conda = "envs/tiara_classify.yaml"
 
 [[rules]]
 name = "tiara_classify_megahit_metabinner_unbins"
-when = "config.bin_domain_classification"
+when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt",
     "intermediates/domain/contig2bin/MEGAHIT-MetaBinner-unbins-{sample}.tsv",
@@ -1606,7 +1644,7 @@ wd=$(pwd)
 mkdir -p {config.out_dir}/GenomeBinning/Tiara
 mkdir -p .tmp/tiara_classify_megahit_metabinner_unbins_{sample} && cd .tmp/tiara_classify_megahit_metabinner_unbins_{sample}
 # chunks for the copy loop (the classification names match the published .fa.gz basenames)
-for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}"*.fa.gz; do
+for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/unbinned/MEGAHIT-MetaBinner-{sample}"[._]*.fa.gz; do
     [ -e "$f" ] || continue
     ln -sf "$f" .
 done

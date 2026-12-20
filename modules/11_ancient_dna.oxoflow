@@ -14,7 +14,8 @@ description = "nf-core/mag 5.5.0 ancient_dna fragment (upstream params.ancient_d
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "pydamage_analyze_spades"
-when = "config.ancient_dna"
+when = "(config.ancient_dna) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam",
     "intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam.bai",
@@ -48,7 +49,8 @@ conda = "envs/pydamage.yaml"
 
 [[rules]]
 name = "pydamage_analyze_megahit"
-when = "config.ancient_dna"
+when = "(config.ancient_dna) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam",
     "intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam.bai",
@@ -82,7 +84,8 @@ conda = "envs/pydamage.yaml"
 
 [[rules]]
 name = "pydamage_filter_spades"
-when = "config.ancient_dna"
+when = "(config.ancient_dna) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = ["intermediates/ancient_dna/SPAdes/SPAdes-{sample}_pydamage_results.csv"]
 output = [
     "intermediates/ancient_dna/SPAdes/SPAdes-{sample}_pydamage_filtered_results.csv",
@@ -111,7 +114,8 @@ conda = "envs/pydamage.yaml"
 
 [[rules]]
 name = "pydamage_filter_megahit"
-when = "config.ancient_dna"
+when = "(config.ancient_dna) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = ["intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_pydamage_results.csv"]
 output = [
     "intermediates/ancient_dna/MEGAHIT/MEGAHIT-{sample}_pydamage_filtered_results.csv",
@@ -140,7 +144,8 @@ conda = "envs/pydamage.yaml"
 
 [[rules]]
 name = "ancient_consensus_spades"
-when = "config.ancient_dna"
+when = "(config.ancient_dna) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+
 input = [
     "intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa",
     "intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam",
@@ -183,7 +188,8 @@ conda = "envs/freebayes.yaml"
 
 [[rules]]
 name = "ancient_consensus_megahit"
-when = "config.ancient_dna"
+when = "(config.ancient_dna) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
+
 input = [
     "intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa",
     "intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam",
@@ -223,32 +229,76 @@ conda = "envs/freebayes.yaml"
 [[rules]]
 name = "pydamage_bins_summary"
 when = "config.ancient_dna"
-input = [
-    "{config.out_dir}/GenomeBinning/MetaBAT2/bins",
-]
+input = ["scripts/summarise_pydamagebins.py"]
 output = [
     "{config.out_dir}/GenomeBinning/QC/pydamage_bins_summary.tsv",
 ]
-depends_on = ["pydamage_analyze_spades", "pydamage_analyze_megahit", "metabat2_spades"]
-description = "Per-bin median pydamage statistics (upstream BINNING_PYDAMAGE via summarise_pydamagebins.py)"
+depends_on = [
+    "pydamage_analyze_spades",
+    "pydamage_analyze_megahit",
+    "metabat2_spades",
+    "metabat2_megahit",
+    "maxbin2_spades",
+    "maxbin2_megahit",
+    "concoct_extract_spades",
+    "concoct_extract_megahit",
+    "comebin_spades",
+    "comebin_megahit",
+    "metabinner_bins_spades",
+    "metabinner_bins_megahit",
+    "semibin_spades",
+    "semibin_megahit",
+]
+description = "Per-bin median pydamage statistics over all published bins (upstream BINNING_PYDAMAGE)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p {config.out_dir}/GenomeBinning/QC
-# contig2bin: rebuild in-rule from the published bins (the same
-# Fasta_to_Contig2Bin contract DAS Tool uses, scoped to MetaBAT2 SPAdes
-# bins — the bin set bin_summary rows are keyed on)
-MAP=$(mktemp)
-for f in "$wd"/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}*.fa.gz; do
-    [ -e "$f" ] || continue
-    bin=$(basename "$f" .fa.gz)
-    gunzip -c "$f" | awk -v b="$bin" '/^>/{print b "\\t" substr($1,2)}' >> "$MAP"
+out="$wd/{config.out_dir}/GenomeBinning/QC/pydamage_bins_summary.tsv"
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-pydamage-summary-XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+map="$scratch/contig_to_bin_map.tsv"
+printf 'assembly_id\tcontig_id\tbinner\tbin_id\n' > "$map"
+report_list=""
+for report in "$wd"/intermediates/ancient_dna/SPAdes/*_pydamage_results.csv \
+              "$wd"/intermediates/ancient_dna/MEGAHIT/*_pydamage_results.csv; do
+    [ -e "$report" ] || continue
+    [ -s "$report" ] || { echo "pydamage_bins_summary: empty report $report" 1>&2; exit 1; }
+    report_list="$report_list $report"
+    base=$(basename "$report" _pydamage_results.csv)
+    case "$base" in
+        SPAdes-*)  sample=${base#SPAdes-} ;;
+        MEGAHIT-*) sample=${base#MEGAHIT-} ;;
+        *) echo "pydamage_bins_summary: unrecognized assembly id $base" 1>&2; exit 1 ;;
+    esac
+    assembler=${base%%-*}
+    for binner_dir in "$wd/{config.out_dir}/GenomeBinning"/*; do
+        [ -d "$binner_dir" ] || continue
+        binner=$(basename "$binner_dir")
+        for sub in bins unbinned; do
+            [ -d "$binner_dir/$sub" ] || continue
+            for f in "$binner_dir/$sub/${assembler}-"*"-${sample}"[._]*.fa.gz; do
+                [ -e "$f" ] || continue
+                bin_id=$(basename "$f" .gz)
+                gzip -cdf "$f" | awk -v a="$base" -v b="$binner" -v id="$bin_id" \
+                    '/^>/{c=substr($1,2); print a "\t" c "\t" b "\t" id}' >> "$map"
+            done
+        done
+    done
 done
-python3 "$wd/scripts/summarise_pydamagebins.py" \
-    --contig-to-bin-map "$MAP" \
-    --output "$wd/{config.out_dir}/GenomeBinning/QC/pydamage_bins_summary.tsv" \
+python "$wd/scripts/summarise_pydamagebins.py" \
+    --contig-to-bin-map "$map" \
+    --output "$scratch/pydamage_bins_summary.tsv" \
+    --per-bin-dir "$scratch/per_bin" \
     --verbose \
-    "$wd"/intermediates/ancient_dna/*/*_pydamage_results.csv
-rm -f "$MAP"
+    $report_list
+[ -s "$scratch/pydamage_bins_summary.tsv" ] || {
+    echo "pydamage_bins_summary: summary script produced no output" 1>&2
+    exit 1
+}
+mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC"
+mv "$scratch/pydamage_bins_summary.tsv" "$out"
 """
 
 [rules.resources]

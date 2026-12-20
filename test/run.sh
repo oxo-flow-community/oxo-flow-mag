@@ -193,4 +193,13 @@ python3 -B test/boundary_tests.py
 echo "==> executed knob / sheet-branch / mutation tests and rendered-shell syntax"
 python3 -B test/boundary_knobs.py
 
-echo "PASS (static acceptance + gated flips + fixture integrity + executed boundary/knob/mutation tests + env-pin audit)"
+echo "==> G2 scientific-audit regressions (prefix globs, lanes, long-reads, pyDamage, MetaEuk/geNomad/CAT, DAS Tool, strict shells)"
+python3 -B test/g2_audit_tests.py
+
+echo "==> G2 long-read branch tests (assemblers, minimap2, depths, three binners, QC tools)"
+python3 -B test/g2_longread_branch_tests.py
+
+echo "==> G2 auxiliary branch tests (MMseqs/geNomad DB, CAT aux, DAS all binners, fastp sheet, bin_summary)"
+python3 -B test/g2_other_branch_tests.py
+
+echo "PASS (static acceptance + gated flips + fixture integrity + executed boundary/knob/G2/mutation tests + env-pin audit)"
