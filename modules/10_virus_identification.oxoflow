@@ -18,23 +18,35 @@ description = "Unpack or copy the local geNomad database (upstream GENOMAD_UNTAR
 shell = """
 set -euo pipefail
 wd=$(pwd)
-out="$wd/intermediates/genomad_db/db"
-rm -rf "$out"
+if [ -z "{config.genomad_db}" ]; then
+    echo "genomad_db is empty: set config.genomad_db to a local unpacked geNomad database directory or .tar.gz archive, or run with run_virus_identification=false" 1>&2
+    exit 1
+fi
 src="{config.genomad_db}"
 case "$src" in /*) ;; *) src="$wd/$src" ;; esac
 [ -e "$src" ] || { echo "genomad_db does not exist: $src" 1>&2; exit 1; }
+out="$wd/intermediates/genomad_db/db"
+rm -rf "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-genomad-db-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 mkdir -p "$scratch/db"
 if [ -d "$src" ]; then
     cp -a "$src"/. "$scratch/db/"
 else
     tar -xzf "$src" -C "$scratch/db"
 fi
-[ -n "$(find "$scratch/db" -maxdepth 3 -type d -name markers -print -quit)" ] || {
-    echo "genomad_db: unpacked database lacks a markers/ directory: $src" 1>&2
-    exit 1
-}
+for sub in markers trained_models; do
+    found=$(find "$scratch/db" -maxdepth 3 -type d -name "$sub" -print -quit)
+    if [ -z "$found" ]; then
+        echo "genomad_db: unpacked database lacks a $sub/ directory: $src" 1>&2
+        exit 1
+    fi
+    if [ -z "$(find "$found" -mindepth 1 -print -quit)" ]; then
+        echo "genomad_db: unpacked database $sub/ directory is empty: $src" 1>&2
+        exit 1
+    fi
+done
 mkdir -p "$wd/intermediates/genomad_db"
 mv "$scratch/db" "$out"
 """
@@ -76,7 +88,8 @@ rm -rf "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}"
 db_path=$(find -L "$wd/intermediates/genomad_db" -maxdepth 4 -type d -name markers -exec dirname {} \\; | LC_ALL=C sort | head -1)
 [ -n "$db_path" ] || { echo "genomad: no database markers/ found under intermediates/genomad_db" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-genomad-spades-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$wd/{input[0]}" SPAdes-{sample}.scaffolds.fa
 genomad end-to-end SPAdes-{sample}.scaffolds.fa ./ "$db_path" --threads {threads} --cleanup --min-score 0.7 --splits 1
@@ -144,7 +157,8 @@ rm -rf "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}"
 db_path=$(find -L "$wd/intermediates/genomad_db" -maxdepth 4 -type d -name markers -exec dirname {} \\; | LC_ALL=C sort | head -1)
 [ -n "$db_path" ] || { echo "genomad: no database markers/ found under intermediates/genomad_db" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-genomad-megahit-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$wd/{input[0]}" MEGAHIT-{sample}.contigs.fa
 genomad end-to-end MEGAHIT-{sample}.contigs.fa ./ "$db_path" --threads {threads} --cleanup --min-score 0.7 --splits 1

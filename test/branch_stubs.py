@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Deterministic stubs for the G2 residual-gated branch tests."""
+from audit_testlib import write_stub, write_sh_stub
+
+
+def install_bowtie2_build_stub(bindir):
+    write_stub(bindir, "bowtie2-build", r"""
+import os, sys
+args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("bowtie2-build " + " ".join(args) + "\n")
+mode = os.environ.get("BOWTIE2_BUILD_STUB_MODE", "success")
+if mode == "fail_no_output":
+    sys.exit(1)
+ref = args[-2]
+prefix = args[-1]
+open(prefix + ".1.bt2", "wb").write(b"BT2")
+open(prefix + ".rev.1.bt2", "wb").write(b"BT2")
+if mode == "fail_after_output":
+    sys.exit(1)
+""")
+
+
+def install_preprocessing_branch_stubs(bindir):
+    write_sh_stub(bindir, "bbnorm.sh", r"""
+set -euo pipefail
+out1=""
+out2=""
+for a in "$@"; do
+  case "$a" in
+    out1=*) out1="${a#out1=}" ;;
+    out2=*) out2="${a#out2=}" ;;
+  esac
+done
+echo "bbnorm.sh $*" >> "${STUB_ARGS:-/dev/null}"
+if [ "${BBNORM_STUB_MODE:-success}" = fail_no_output ]; then exit 1; fi
+printf '@r\nACGT\n+\nIIII\n' | gzip -n > "$out1"
+printf '@r\nTGCA\n+\nIIII\n' | gzip -n > "$out2"
+echo "bbnorm log"
+if [ "${BBNORM_STUB_MODE:-success}" = fail_after_output ]; then exit 1; fi
+""")
+    write_stub(bindir, "AdapterRemoval", r"""
+import gzip, os, sys
+args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("AdapterRemoval " + " ".join(args) + "\n")
+mode = os.environ.get("ADAPTER_STUB_MODE", "success")
+if mode == "fail_no_output":
+    sys.exit(1)
+base = args[args.index("--basename") + 1]
+for i in ("1", "2"):
+    open(f"{base}.pair{i}.truncated.gz", "wb").write(
+        gzip.compress(b"@r\nACGT\n+\nIIII\n", mtime=0))
+open(base + ".settings", "w").write("settings\n")
+if mode == "fail_after_output":
+    sys.exit(1)
+""")
+    write_stub(bindir, "trimmomatic", r"""
+import gzip, os, sys
+args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("trimmomatic " + " ".join(args) + "\n")
+mode = os.environ.get("TRIM_STUB_MODE", "success")
+if mode == "fail_no_output":
+    sys.exit(1)
+trimlog = args[args.index("-trimlog") + 1]
+for name in ("paired_1.fastq.gz", "paired_2.fastq.gz",
+             "unpaired_1.fastq.gz", "unpaired_2.fastq.gz"):
+    open(name, "wb").write(gzip.compress(b"@r\nACGT\n+\nIIII\n", mtime=0))
+open(trimlog, "w").write("trim log\n")
+if mode == "fail_after_output":
+    sys.exit(1)
+""")
+
+
+def install_ancient_stubs(bindir):
+    write_stub(bindir, "pydamage", r"""
+import os, sys
+args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("pydamage " + " ".join(args) + "\n")
+mode = os.environ.get("PYDAMAGE_STUB_MODE", "success")
+if mode == "fail_no_output":
+    sys.exit(1)
+os.makedirs("pydamage_results", exist_ok=True)
+if args and args[0] == "analyze":
+    open("pydamage_results/pydamage_results.csv", "w").write(
+        "reference,mean,std\nc1,1.0,0.2\nc2,3.0,0.4\n")
+elif args and args[0] == "filter":
+    open("pydamage_results/pydamage_filtered_results.csv", "w").write(
+        "reference,mean,std\nc1,1.0,0.2\n")
+else:
+    sys.exit(2)
+if mode == "fail_after_output":
+    sys.exit(1)
+""")
+    write_stub(bindir, "freebayes", r"""
+import os, sys
+args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("freebayes " + " ".join(args) + "\n")
+mode = os.environ.get("FREEBAYES_STUB_MODE", "success")
+if mode == "fail_no_output":
+    sys.exit(1)
+if mode != "empty_output":
+    sys.stdout.write("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n")
+if mode in ("fail_after_output", "empty_output") and mode == "fail_after_output":
+    sys.exit(1)
+""")
+    write_stub(bindir, "bgzip", r"""
+import gzip, os, sys
+args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("bgzip " + " ".join(args) + "\n")
+mode = os.environ.get("BGZIP_STUB_MODE", "success")
+if mode == "fail_no_output":
+    sys.exit(1)
+data = open(args[-1], "rb").read()
+sys.stdout.buffer.write(gzip.compress(data, mtime=0))
+if mode == "fail_after_output":
+    sys.exit(1)
+""")
+    write_stub(bindir, "tabix", r"""
+import os, sys
+args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("tabix " + " ".join(args) + "\n")
+mode = os.environ.get("TABIX_STUB_MODE", "success")
+if mode == "fail_no_output":
+    sys.exit(1)
+open(args[-1] + ".tbi", "wb").write(b"TBI")
+if mode == "fail_after_output":
+    sys.exit(1)
+""")
+    write_stub(bindir, "bcftools", r"""
+import gzip, os, sys
+args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("bcftools " + " ".join(args) + "\n")
+mode = os.environ.get("BCFTOOLS_STUB_MODE", "success")
+if mode == "fail_no_output":
+    sys.exit(1)
+ref = sys.stdin.buffer.read()
+try:
+    open(args[-1], "rb").read()
+except Exception:
+    pass
+sys.stdout.buffer.write(ref)
+if mode == "fail_after_output":
+    sys.exit(1)
+""")
+
+
+def install_tiara_stubs(bindir):
+    write_stub(bindir, "tiara", r"""
+import os, sys
+args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("tiara " + " ".join(args) + "\n")
+mode = os.environ.get("TIARA_STUB_MODE", "success")
+if mode == "fail_no_output":
+    sys.exit(1)
+out = args[args.index("-o") + 1]
+open(out, "w").write("sequence_id\tarc\tbac\teuk\torg\tunk1\nc1\t0.1\t0.8\t0.05\t0.01\t0.04\n")
+if mode == "fail_after_output":
+    sys.exit(1)
+""")
+    write_stub(bindir, "domain_classification.R", r"""
+import os, sys
+args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("domain_classification.R " + " ".join(args) + "\n")
+mode = os.environ.get("DOMAIN_CLASSIFY_STUB_MODE", "success")
+if mode == "fail_no_output":
+    sys.exit(1)
+prefix = args[args.index("--output_prefix") + 1]
+c2b = args[args.index("--contig_to_bin") + 1]
+data = open(c2b).read().strip()
+if not data:
+    sys.exit(3)
+bin_id = data.splitlines()[0].split("\t")[-1]
+open(prefix + ".binclassification.tsv", "w").write(
+    "BinID\tclassification\n" + bin_id + "\tprokarya\n")
+open("bin2classification.tsv", "w").write(bin_id + "\tprokarya\n")
+if mode == "fail_after_output":
+    sys.exit(1)
+""")
+
+
+def install_hybrid_stubs(bindir):
+    write_stub(bindir, "spades.py", r"""
+import os, sys
+args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("spades.py " + " ".join(args) + "\n")
+mode = os.environ.get("SPADES_HYBRID_STUB_MODE", "success")
+if mode == "fail_no_output":
+    sys.exit(1)
+out = args[args.index("-o") + 1]
+os.makedirs(out, exist_ok=True)
+if mode == "empty_assembly":
+    open(os.path.join(out, "scaffolds.fasta"), "w").close()
+else:
+    open(os.path.join(out, "scaffolds.fasta"), "w").write(">c1\nACGTACGT\n")
+open(os.path.join(out, "spades.log"), "w").write("spades log\n")
+if mode == "fail_after_output":
+    sys.exit(1)
+""")
+    write_stub(bindir, "pypolca", r"""
+import os, sys
+args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("pypolca " + " ".join(args) + "\n")
+mode = os.environ.get("PYPOLCA_STUB_MODE", "success")
+if mode == "fail_no_output":
+    sys.exit(1)
+out = args[args.index("-o") + 1]
+prefix = args[args.index("--prefix") + 1]
+os.makedirs(out, exist_ok=True)
+if mode != "missing_corrected":
+    open(os.path.join(out, prefix + "_corrected.fasta"), "w").write(">c1\nACGTACGT\n")
+if mode == "fail_after_output":
+    sys.exit(1)
+""")
+
+
+def install_bigmag_python_stub(bindir):
+    write_stub(bindir, "python", r"""
+import os, sys
+args = sys.argv[1:]
+with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
+    fh.write("python " + " ".join(args) + "\n")
+mode = os.environ.get("BIGMAG_PY_STUB_MODE", "success")
+if mode == "fail_no_output":
+    sys.exit(1)
+if "--out" not in args:
+    sys.exit(2)
+out = args[args.index("--out") + 1]
+open(out, "w").write("genome\tcompleteness\nbin1\t95\n" if mode != "empty_output" else "")
+if mode == "fail_after_output":
+    sys.exit(1)
+""")

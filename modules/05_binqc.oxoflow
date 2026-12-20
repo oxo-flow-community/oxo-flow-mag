@@ -40,7 +40,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -147,7 +148,8 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/SPAdes-MetaBAT2-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
 for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-{sample}"[._]*.fa.gz \\
@@ -200,7 +202,8 @@ for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-MetaBAT2-{sample}"[
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -276,7 +279,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MaxBin2-unclassified-
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -383,7 +387,8 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/SPAdes-MaxBin2-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
 for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/SPAdes-MaxBin2-{sample}"[._]*.fa.gz \\
@@ -436,7 +441,8 @@ for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-MaxBin2-{sample}"[.
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -512,7 +518,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-CONCOCT-unclassified-
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -619,7 +626,8 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/SPAdes-CONCOCT-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
 for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/SPAdes-CONCOCT-{sample}"[._]*.fa.gz \\
@@ -672,7 +680,8 @@ for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-CONCOCT-{sample}"[.
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -748,7 +757,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-COMEBin-unclassified-
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -855,7 +865,8 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/SPAdes-COMEBin-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
 for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/SPAdes-COMEBin-{sample}"[._]*.fa.gz \\
@@ -908,7 +919,8 @@ for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-COMEBin-{sample}"[.
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -984,7 +996,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBinner-unclassifi
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -1091,7 +1104,8 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/SPAdes-MetaBinner-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
 for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/SPAdes-MetaBinner-{sample}"[._]*.fa.gz \\
@@ -1144,7 +1158,8 @@ for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-MetaBinner-{sample}
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -1220,7 +1235,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-SemiBin2-unclassified
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -1327,7 +1343,8 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/SPAdes-SemiBin2-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
 for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/SPAdes-SemiBin2-{sample}"[._]*.fa.gz \\
@@ -1380,7 +1397,8 @@ for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/SPAdes-SemiBin2-{sample}"[
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -1455,7 +1473,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBAT2-unclassifie
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -1561,7 +1580,8 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/MEGAHIT-MetaBAT2-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
 for f in "$wd/{config.out_dir}/GenomeBinning/MetaBAT2/bins/MEGAHIT-MetaBAT2-{sample}"[._]*.fa.gz \\
@@ -1613,7 +1633,8 @@ for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-MetaBAT2-{sample}"
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -1688,7 +1709,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MaxBin2-unclassified
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -1794,7 +1816,8 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/MEGAHIT-MaxBin2-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
 for f in "$wd/{config.out_dir}/GenomeBinning/MaxBin2/bins/MEGAHIT-MaxBin2-{sample}"[._]*.fa.gz \\
@@ -1846,7 +1869,8 @@ for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-MaxBin2-{sample}"[
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -1921,7 +1945,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-CONCOCT-unclassified
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -2027,7 +2052,8 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/MEGAHIT-CONCOCT-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
 for f in "$wd/{config.out_dir}/GenomeBinning/CONCOCT/bins/MEGAHIT-CONCOCT-{sample}"[._]*.fa.gz \\
@@ -2079,7 +2105,8 @@ for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-CONCOCT-{sample}"[
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -2154,7 +2181,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-COMEBin-unclassified
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -2260,7 +2288,8 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/MEGAHIT-COMEBin-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
 for f in "$wd/{config.out_dir}/GenomeBinning/COMEBin/bins/MEGAHIT-COMEBin-{sample}"[._]*.fa.gz \\
@@ -2312,7 +2341,8 @@ for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-COMEBin-{sample}"[
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -2387,7 +2417,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBinner-unclassif
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -2493,7 +2524,8 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/MEGAHIT-MetaBinner-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
 for f in "$wd/{config.out_dir}/GenomeBinning/MetaBinner/bins/MEGAHIT-MetaBinner-{sample}"[._]*.fa.gz \\
@@ -2545,7 +2577,8 @@ for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-MetaBinner-{sample
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -2620,7 +2653,8 @@ rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-SemiBin2-unclassifie
        "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}"
 mkdir -p "$wd/{config.out_dir}/GenomeBinning/QC/BUSCO"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-busco-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export BUSCO_BBTOOLS_MEMORY=4g
 ENV_AUGUSTUS=/opt/conda/etc/conda/activate.d/augustus.sh
@@ -2726,7 +2760,8 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/intermediates/binning/depths/bins/MEGAHIT-SemiBin2-{sample}-binDepths.tsv"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bins_list=""
 for f in "$wd/{config.out_dir}/GenomeBinning/SemiBin2/bins/MEGAHIT-SemiBin2-{sample}"[._]*.fa.gz \\
@@ -2778,7 +2813,8 @@ for f in "$wd/{config.out_dir}/GenomeBinning/QC/QUAST/MEGAHIT-SemiBin2-{sample}"
     if [ -e "$f" ]; then rm -rf "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-bins-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p QUAST_public
 run_quast() {
@@ -2861,7 +2897,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/GenomeBinning/QC/busco_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concat_busco-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export QSV_SKIP_FORMAT_CHECK=1
 files=""
@@ -2921,7 +2958,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/GenomeBinning/depths/bins/bin_depths_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mag-depths-summary-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 files=""
 for f in "$wd/intermediates/binning/depths/bins/"*-binDepths.tsv; do
@@ -2974,7 +3012,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/GenomeBinning/QC/quast_bin_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concat_quast-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export QSV_SKIP_FORMAT_CHECK=1
 files=""
@@ -3019,7 +3058,8 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}/ALE/{sample}-SPAdes_ALEoutput.txt"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-ale-spades-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 own_bam=$(LC_ALL=C ls "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam")
 [ -n "$own_bam" ] && [ -s "$own_bam" ] || { echo "ale: missing own-readset bam for SPAdes-{sample}" 1>&2; exit 1; }
@@ -3051,7 +3091,8 @@ set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}/ALE/{sample}-MEGAHIT_ALEoutput.txt"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-ale-megahit-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 own_bam=$(LC_ALL=C ls "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam")
 [ -n "$own_bam" ] && [ -s "$own_bam" ] || { echo "ale: missing own-readset bam for MEGAHIT-{sample}" 1>&2; exit 1; }
@@ -3102,7 +3143,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -3177,7 +3219,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -3244,7 +3287,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -3319,7 +3363,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -3386,7 +3431,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -3461,7 +3507,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -3528,7 +3575,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -3603,7 +3651,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -3670,7 +3719,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -3745,7 +3795,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -3812,7 +3863,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -3887,7 +3939,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -3954,7 +4007,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -4029,7 +4083,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -4096,7 +4151,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -4171,7 +4227,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -4238,7 +4295,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -4313,7 +4371,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -4380,7 +4439,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -4455,7 +4515,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -4522,7 +4583,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -4597,7 +4659,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -4664,7 +4727,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-lineagewf-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -4739,7 +4803,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm-qa-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 checkm_db="{config.checkm_db}"
 if [ -n "$checkm_db" ]; then
@@ -4811,7 +4876,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/GenomeBinning/QC/checkm_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concat_checkm_tsv-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export QSV_SKIP_FORMAT_CHECK=1
 files=""
@@ -4868,7 +4934,8 @@ if [ -z "{config.checkm2_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBAT2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -4939,7 +5006,8 @@ if [ -z "{config.checkm2_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MaxBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5010,7 +5078,8 @@ if [ -z "{config.checkm2_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-CONCOCT-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5081,7 +5150,8 @@ if [ -z "{config.checkm2_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-COMEBin-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5152,7 +5222,8 @@ if [ -z "{config.checkm2_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBinner-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5223,7 +5294,8 @@ if [ -z "{config.checkm2_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-SemiBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5294,7 +5366,8 @@ if [ -z "{config.checkm2_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5365,7 +5438,8 @@ if [ -z "{config.checkm2_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5436,7 +5510,8 @@ if [ -z "{config.checkm2_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5507,7 +5582,8 @@ if [ -z "{config.checkm2_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-COMEBin-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5578,7 +5654,8 @@ if [ -z "{config.checkm2_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5649,7 +5726,8 @@ if [ -z "{config.checkm2_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-checkm2-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -f "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" \\
       "$wd/{config.out_dir}/GenomeBinning/QC/CheckM2/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}_checkm2_report.tsv"
@@ -5719,7 +5797,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/GenomeBinning/QC/checkm2_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concat_checkm2_tsv-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export QSV_SKIP_FORMAT_CHECK=1
 files=""
@@ -5776,7 +5855,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MetaBAT2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
@@ -5886,7 +5966,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MaxBin2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}"
@@ -5996,7 +6077,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-CONCOCT-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}"
@@ -6106,7 +6188,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-COMEBin-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}"
@@ -6216,7 +6299,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MetaBinner-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}"
@@ -6326,7 +6410,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-SemiBin2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}"
@@ -6436,7 +6521,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
@@ -6546,7 +6632,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}"
@@ -6656,7 +6743,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}"
@@ -6766,7 +6854,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-COMEBin-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}"
@@ -6876,7 +6965,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}"
@@ -6986,7 +7076,8 @@ if [ -z "{config.gunc_db}" ]; then
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/raw/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}"
@@ -7097,7 +7188,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/GenomeBinning/QC/gunc_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concat_gunc_tsv-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export QSV_SKIP_FORMAT_CHECK=1
 files=""
@@ -7144,7 +7236,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-MetaBAT2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
@@ -7214,7 +7307,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-MaxBin2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-MaxBin2-unclassified-unrefined_unbinned-{sample}"
@@ -7284,7 +7378,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-CONCOCT-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-CONCOCT-unclassified-unrefined_unbinned-{sample}"
@@ -7354,7 +7449,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-COMEBin-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-COMEBin-unclassified-unrefined_unbinned-{sample}"
@@ -7424,7 +7520,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-MetaBinner-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-MetaBinner-unclassified-unrefined_unbinned-{sample}"
@@ -7494,7 +7591,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-SemiBin2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-SemiBin2-unclassified-unrefined_unbinned-{sample}"
@@ -7564,7 +7662,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-MetaBAT2-unclassified-unrefined_unbinned-{sample}"
@@ -7634,7 +7733,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-MaxBin2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-MaxBin2-unclassified-unrefined_unbinned-{sample}"
@@ -7704,7 +7804,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-CONCOCT-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-CONCOCT-unclassified-unrefined_unbinned-{sample}"
@@ -7774,7 +7875,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-COMEBin-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-COMEBin-unclassified-unrefined_unbinned-{sample}"
@@ -7844,7 +7946,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-MetaBinner-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-MetaBinner-unclassified-unrefined_unbinned-{sample}"
@@ -7914,7 +8017,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunc-mergecheckm-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 rm -rf "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-SemiBin2-unclassified-unrefined-{sample}" \\
        "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-SemiBin2-unclassified-unrefined_unbinned-{sample}"
@@ -7989,7 +8093,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/GenomeBinning/QC/gunc_checkm_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concat_gunc_checkm_tsv-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 export QSV_SKIP_FORMAT_CHECK=1
 files=""

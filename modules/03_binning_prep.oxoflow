@@ -104,7 +104,8 @@ for f in "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}"/SPAdes-{sample}[-.]*
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-align-spades-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$wd/intermediates/binning/assembly_index/SPAdes" index
 # Scope the index lookup to this instance's assembly; the shared index
@@ -194,7 +195,8 @@ for f in "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}"/MEGAHIT-{sample}[-.
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-align-megahit-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$wd/intermediates/binning/assembly_index/MEGAHIT" index
 # Scope the index lookup to this instance's assembly; the shared index
@@ -280,7 +282,8 @@ for f in "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}"/SPAdes-{sample}[-.]*
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-align-spades-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$wd/intermediates/binning/assembly_index/SPAdes" index
 # Scope the index lookup to this instance's assembly; the shared index
@@ -378,7 +381,8 @@ for f in "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}"/MEGAHIT-{sample}[-.
     if [ -e "$f" ]; then rm -f "$f"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-align-megahit-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$wd/intermediates/binning/assembly_index/MEGAHIT" index
 # Scope the index lookup to this instance's assembly; the shared index

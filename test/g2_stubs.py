@@ -96,6 +96,9 @@ elif sub == "fastq":
         open(out, "wb").write(data)
     else:
         sys.stdout.buffer.write(data)
+elif sub == "faidx":
+    target = args[-1]
+    open(target + ".fai", "w").write("c1\t8\t4\t8\t9\n")
 else:
     sys.exit(2)
 """)
@@ -158,6 +161,17 @@ if mode == "unbinnable":
     open(prefix + ".log", "w").write(msg)
     sys.exit(127)
 inf = args[args.index("-contig") + 1]
+abund = args[args.index("-abund") + 1]
+alines = open(abund).read().splitlines()
+if not alines or any(len(ln.split("\t")) != 2 for ln in alines):
+    sys.stderr.write("maxbin2 stub: -abund must be headerless two-column TSV\n")
+    sys.exit(97)
+if alines[0].split("\t")[0] == "contigName":
+    sys.stderr.write("maxbin2 stub: -abund received raw jgi depth table header\n")
+    sys.exit(97)
+cap = os.environ.get("MAXBIN2_ABUND_CAPTURE")
+if cap:
+    open(cap, "w").write(open(abund).read())
 ids = [ln[1:].split()[0] for ln in open(inf) if ln.startswith(">")]
 open(prefix + ".001.fasta", "w").write(">" + ids[0] + "\nACGT\n")
 noclass_ids = ids if mode == "zero_bins" else ids[1:]

@@ -25,7 +25,8 @@ src="{input[0]}"
 case "$src" in /*) ;; *) src="$wd/$src" ;; esac
 [ -e "$src" ] || { echo "metaeuk_mmseqs_db does not exist: $src" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-metaeuk-db-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 mkdir -p "$scratch/db"
 if [ -d "$src" ]; then
     cp -a "$src"/. "$scratch/db/"
@@ -93,7 +94,8 @@ else
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-metaeuk-spades-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p stage
 n_bins=0
@@ -175,7 +177,8 @@ else
     exit 1
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-metaeuk-megahit-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p stage
 n_bins=0

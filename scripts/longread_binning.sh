@@ -2,12 +2,14 @@
 # Long-read binning driver for oxo-flow-mag (upstream binning_longread).
 # Usage:
 #   longread_binning.sh BINNER ASSEMBLER ASSEMBLY_FNA[.gz] COVERAGE \
-#       OUT_BINS OUT_UNBINNED THREADS MIN_CONTIG SEED
+#       OUT_BINS OUT_UNBINNED THREADS MIN_CONTIG SEED \
+#       [CONCOCT_CHUNKSIZE CONCOCT_OVERLAP CONCOCT_DONOTCONCATLAST]
 # COVERAGE is a jgi depth table for MetaBAT2/MaxBin2, or the sorted BAM for CONCOCT.
+# The optional last three arguments mirror config.bin_concoct_* for CONCOCT.
 set -euo pipefail
 
-if [ "$#" -ne 9 ]; then
-    echo "longread_binning: expected 9 arguments, got $#" 1>&2
+if [ "$#" -ne 9 ] && [ "$#" -ne 12 ]; then
+    echo "longread_binning: expected 9 or 12 arguments, got $#" 1>&2
     exit 2
 fi
 
@@ -20,6 +22,9 @@ OUT_UNBINNED=$6
 THREADS=$7
 MIN_CONTIG=$8
 SEED=$9
+CONCOCT_CHUNKSIZE=${10:-10000}
+CONCOCT_OVERLAP=${11:-0}
+CONCOCT_DONOTCONCATLAST=${12:-false}
 
 case "$BINNER" in
     metabat2) LABEL=MetaBAT2 ;;
@@ -33,11 +38,20 @@ case "$ASSEMBLER" in
 esac
 PREFIX="${ASSEMBLER}-${LABEL}-longreads"
 
+[ -n "$OUT_BINS" ] && [ -n "$OUT_UNBINNED" ] || {
+    echo "longread_binning: empty output directory argument" 1>&2
+    exit 2
+}
 [ -s "$ASSEMBLY" ] || { echo "$BINNER: missing/empty assembly $ASSEMBLY" 1>&2; exit 1; }
 [ -s "$COVERAGE" ] || { echo "$BINNER: missing/empty coverage input $COVERAGE" 1>&2; exit 1; }
 
+# Clear stale published outputs before doing any work so a failed rerun can
+# never leave bins/unbinned artifacts from an earlier successful run.
+rm -rf -- "$OUT_BINS" "$OUT_UNBINNED"
+
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-longread-binning-${BINNER}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 
 case "$ASSEMBLY" in
@@ -113,11 +127,24 @@ case "$BINNER" in
             echo "maxbin2: depth table has no contig rows" 1>&2
             exit 1
         }
+        # Upstream CONVERT_DEPTHS turns the jgi depth table into a headerless
+        # two-column abundance file (contig id, per-read-set depth) for MaxBin2.
+        depth_col=$(awk 'NR == 1 { for (i = 1; i <= NF; i++) if ($i ~ /\.bam$/) { print i; exit } }' "$COVERAGE")
+        [ -n "$depth_col" ] || {
+            echo "maxbin2: depth table has no .bam depth column" 1>&2
+            exit 1
+        }
+        awk -v col="$depth_col" 'NR > 1 && NF > 0 { print $1 "\t" $col }' "$COVERAGE" > abundance.tsv
+        [ -s abundance.tsv ] || { echo "maxbin2: empty converted abundance table" 1>&2; exit 1; }
+        awk 'NF != 2 { bad=1 } END { exit(bad ? 1 : 0) }' abundance.tsv || {
+            echo "maxbin2: converted abundance table is not two-column" 1>&2
+            exit 1
+        }
         mkdir -p tool
         set +e
         run_MaxBin.pl \
             -contig contigs.fa \
-            -abund "$COVERAGE" \
+            -abund abundance.tsv \
             -out tool/bin \
             -thread "$THREADS" \
             > tool/stdout.log 2>&1
@@ -176,7 +203,11 @@ case "$BINNER" in
         ;;
     concoct)
         mkdir -p tool/extracted
-        cut_up_fasta.py contigs.fa -c 10000 -o 0 -b cutup.bed > cutup.fa
+        merge_last_args=""
+        if [ "$CONCOCT_DONOTCONCATLAST" != "true" ]; then
+            merge_last_args="--merge_last"
+        fi
+        cut_up_fasta.py contigs.fa -c "$CONCOCT_CHUNKSIZE" -o "$CONCOCT_OVERLAP" $merge_last_args -b cutup.bed > cutup.fa
         [ -s cutup.fa ] || { echo "concoct: empty cut-up FASTA" 1>&2; exit 1; }
         concoct_coverage_table.py cutup.bed "$COVERAGE" > coverage.tsv
         [ -s coverage.tsv ] || { echo "concoct: empty coverage table" 1>&2; exit 1; }
@@ -229,7 +260,7 @@ gzip -t "$stage_unbinned/${PREFIX}.unbinned.fa.gz"
 }
 
 # All-or-nothing publication of the declared output directories.
-rm -rf "$OUT_BINS" "$OUT_UNBINNED"
+rm -rf -- "$OUT_BINS" "$OUT_UNBINNED"
 mkdir -p "$OUT_BINS" "$OUT_UNBINNED"
 if compgen -G "$stage_bins/*.fa.gz" >/dev/null; then
     mv "$stage_bins"/*.fa.gz "$OUT_BINS/"

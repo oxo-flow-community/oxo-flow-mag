@@ -202,4 +202,13 @@ python3 -B test/g2_longread_branch_tests.py
 echo "==> G2 auxiliary branch tests (MMseqs/geNomad DB, CAT aux, DAS all binners, fastp sheet, bin_summary)"
 python3 -B test/g2_other_branch_tests.py
 
+echo "==> G2 residual preprocessing/assembly branch tests (bbnorm, adapters, host removal, bigmag, hybrid, pypolca)"
+python3 -B test/g2_preprocessing_branch_tests.py
+
+echo "==> G2 Tiara/ancient-DNA/wiring tests (Tiara, ancient DNA, SPAdesHybrid/pypolca DAG)"
+python3 -B test/g2_tiara_ancient_tests.py
+
+echo "==> pinned-engine shell validation (all rendered rule shells)"
+python3 -B test/engine_shell_validation.py
+
 echo "PASS (static acceptance + gated flips + fixture integrity + executed boundary/knob/G2/mutation tests + env-pin audit)"

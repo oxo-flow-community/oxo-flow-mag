@@ -30,7 +30,8 @@ src="{input[0]}"
 case "$src" in /*) ;; *) src="$wd/$src" ;; esac
 [ -e "$src" ] || { echo "cat_db does not exist: $src" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-cat-db-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 mkdir -p "$scratch/db"
 if [ -d "$src" ]; then
     cp -a "$src"/. "$scratch/db/"
@@ -79,7 +80,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-metabat2-bins-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -146,7 +148,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins/SPAdes-Meta
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="SPAdes-MetaBAT2-{sample}-bins"
 if [ -s "$in" ]; then
@@ -190,7 +193,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/bins/SPAdes-Meta
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="SPAdes-MetaBAT2-{sample}-bins"
 if [ -s "$in" ]; then
@@ -238,7 +242,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-maxbin2-bins-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -305,7 +310,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins/SPAdes-MaxBi
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="SPAdes-MaxBin2-{sample}-bins"
 if [ -s "$in" ]; then
@@ -349,7 +355,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/bins/SPAdes-MaxBi
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="SPAdes-MaxBin2-{sample}-bins"
 if [ -s "$in" ]; then
@@ -397,7 +404,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-concoct-bins-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -464,7 +472,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins/SPAdes-CONCO
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="SPAdes-CONCOCT-{sample}-bins"
 if [ -s "$in" ]; then
@@ -508,7 +517,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/bins/SPAdes-CONCO
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="SPAdes-CONCOCT-{sample}-bins"
 if [ -s "$in" ]; then
@@ -556,7 +566,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-comebin-bins-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -623,7 +634,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins/SPAdes-COMEB
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="SPAdes-COMEBin-{sample}-bins"
 if [ -s "$in" ]; then
@@ -667,7 +679,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/bins/SPAdes-COMEB
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="SPAdes-COMEBin-{sample}-bins"
 if [ -s "$in" ]; then
@@ -715,7 +728,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-metabinner-bins-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -782,7 +796,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins/SPAdes-Me
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="SPAdes-MetaBinner-{sample}-bins"
 if [ -s "$in" ]; then
@@ -826,7 +841,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/bins/SPAdes-Me
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="SPAdes-MetaBinner-{sample}-bins"
 if [ -s "$in" ]; then
@@ -874,7 +890,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-semibin2-bins-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -941,7 +958,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins/SPAdes-Semi
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="SPAdes-SemiBin2-{sample}-bins"
 if [ -s "$in" ]; then
@@ -985,7 +1003,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/bins/SPAdes-Semi
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="SPAdes-SemiBin2-{sample}-bins"
 if [ -s "$in" ]; then
@@ -1033,7 +1052,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-metabat2-bins-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -1100,7 +1120,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins/MEGAHIT-Me
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="MEGAHIT-MetaBAT2-{sample}-bins"
 if [ -s "$in" ]; then
@@ -1144,7 +1165,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/bins/MEGAHIT-Me
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="MEGAHIT-MetaBAT2-{sample}-bins"
 if [ -s "$in" ]; then
@@ -1192,7 +1214,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-maxbin2-bins-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -1259,7 +1282,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins/MEGAHIT-Max
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="MEGAHIT-MaxBin2-{sample}-bins"
 if [ -s "$in" ]; then
@@ -1303,7 +1327,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/bins/MEGAHIT-Max
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="MEGAHIT-MaxBin2-{sample}-bins"
 if [ -s "$in" ]; then
@@ -1351,7 +1376,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-concoct-bins-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -1418,7 +1444,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins/MEGAHIT-CON
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="MEGAHIT-CONCOCT-{sample}-bins"
 if [ -s "$in" ]; then
@@ -1462,7 +1489,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/bins/MEGAHIT-CON
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="MEGAHIT-CONCOCT-{sample}-bins"
 if [ -s "$in" ]; then
@@ -1510,7 +1538,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-comebin-bins-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -1577,7 +1606,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins/MEGAHIT-COM
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="MEGAHIT-COMEBin-{sample}-bins"
 if [ -s "$in" ]; then
@@ -1621,7 +1651,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/bins/MEGAHIT-COM
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="MEGAHIT-COMEBin-{sample}-bins"
 if [ -s "$in" ]; then
@@ -1669,7 +1700,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-metabinner-bins-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -1736,7 +1768,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins/MEGAHIT-
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="MEGAHIT-MetaBinner-{sample}-bins"
 if [ -s "$in" ]; then
@@ -1780,7 +1813,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/bins/MEGAHIT-
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="MEGAHIT-MetaBinner-{sample}-bins"
 if [ -s "$in" ]; then
@@ -1828,7 +1862,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-semibin2-bins-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -1895,7 +1930,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins/MEGAHIT-Se
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-addnames-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="MEGAHIT-SemiBin2-{sample}-bins"
 if [ -s "$in" ]; then
@@ -1939,7 +1975,8 @@ out="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/bins/MEGAHIT-Se
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-summarise-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 prefix="MEGAHIT-SemiBin2-{sample}-bins"
 if [ -s "$in" ]; then
@@ -1987,7 +2024,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBAT2/{sample}/unbinned"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-metabat2-unbinned-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -2058,7 +2096,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBAT2/{sample}/unbinned"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-metabat2-unbinned-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -2129,7 +2168,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MaxBin2/{sample}/unbinned"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-maxbin2-unbinned-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -2200,7 +2240,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MaxBin2/{sample}/unbinned"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-maxbin2-unbinned-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -2271,7 +2312,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/CONCOCT/{sample}/unbinned"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-concoct-unbinned-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -2342,7 +2384,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/CONCOCT/{sample}/unbinned"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-concoct-unbinned-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -2413,7 +2456,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/COMEBin/{sample}/unbinned"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-comebin-unbinned-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -2484,7 +2528,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/MetaBinner/{sample}/unbinned"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-metabinner-unbinned-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -2555,7 +2600,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/MetaBinner/{sample}/unbinned"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-metabinner-unbinned-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -2626,7 +2672,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/SPAdes/SemiBin2/{sample}/unbinned"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-spades-semibin2-unbinned-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -2697,7 +2744,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/SemiBin2/{sample}/unbinned"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-semibin2-unbinned-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -2768,7 +2816,8 @@ outdir="$wd/{config.out_dir}/Taxonomy/CAT/MEGAHIT/COMEBin/{sample}/unbinned"
 rm -rf "$outdir"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-megahit-comebin-unbinned-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 mkdir -p input_seqs
 n=0
@@ -2836,7 +2885,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/Taxonomy/CAT/bat_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-catpack-bat-summary-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 found=0
 header=""

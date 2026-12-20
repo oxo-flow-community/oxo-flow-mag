@@ -83,6 +83,8 @@ def test_mmseqs_and_genomad_db_preparation():
     gdb = g2.temp_dir("g2-genomad-src-")
     (gdb / "markers").mkdir()
     (gdb / "trained_models").mkdir()
+    (gdb / "markers" / "marker.txt").write_text("marker\n")
+    (gdb / "trained_models" / "model.txt").write_text("model\n")
     virus_repl = [("run_virus_identification = false", "run_virus_identification = true"),
                   ('genomad_db = ""', f'genomad_db = "{gdb}"')]
     prep, _ = g2.shell_variant("genomad_db_preparation", virus_repl)
@@ -91,6 +93,28 @@ def test_mmseqs_and_genomad_db_preparation():
     check(p.returncode == 0, f"genomad db prep failed: {p.stderr}")
     check((root / "intermediates/genomad_db/db/markers").is_dir(),
           "genomad db prep output missing")
+    # Empty config must fail fast before copying the workspace (even when a
+    # markers/ directory exists under the workdir).
+    empty_prep, _ = g2.shell_variant(
+        "genomad_db_preparation",
+        [("run_virus_identification = false", "run_virus_identification = true")])
+    eroot = make_workdir(g2.temp_dir("g2-genomad-empty-"))
+    (eroot / "markers").mkdir()
+    (eroot / "markers" / "fake.txt").write_text("x\n")
+    p = run_shell(empty_prep, eroot)
+    check(p.returncode != 0, "genomad db prep accepted empty genomad_db")
+    check("genomad_db is empty" in p.stderr, f"empty-config error unclear: {p.stderr}")
+    check(not (eroot / "intermediates/genomad_db/db").exists(),
+          "empty-config geNomad prep published workspace as DB")
+    assert_clean_tmp(eroot)
+    # Missing trained_models/ must fail closed.
+    shutil.rmtree(gdb / "trained_models")
+    p = run_shell(prep, root)
+    check(p.returncode != 0, "genomad db prep accepted trained_models-less database")
+    check(not (root / "intermediates/genomad_db/db").exists(),
+          "genomad db prep left stale output after missing trained_models")
+    (gdb / "trained_models").mkdir()
+    (gdb / "trained_models" / "model.txt").write_text("model\n")
     shutil.rmtree(gdb / "markers")
     p = run_shell(prep, root)
     check(p.returncode != 0, "genomad db prep accepted markers-less database")
@@ -100,6 +124,7 @@ def test_mmseqs_and_genomad_db_preparation():
     # geNomad failure after success clears stale published output; corrupt gzip
     # with a non-empty summary is rejected.
     (gdb / "markers").mkdir()
+    (gdb / "markers" / "marker.txt").write_text("marker\n")
     shell, _ = g2.shell_variant("genomad_spades", virus_repl)
     root = fresh("g2-genomad-stale-", gstubs.install_annotation_stubs)
     g2.write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n")

@@ -38,7 +38,8 @@ raw="{config.long_reads}"
 case "$raw" in /*) ;; *) raw="$wd/$raw" ;; esac
 [ -s "$raw" ] || { echo "nanoplot_raw_lr: missing/empty long-read input $raw" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-nanoplot-raw-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 NanoPlot -p raw_ --title raw -c darkblue -f -t {threads} --fastq "$raw" -o "$scratch"
 [ -s "raw_NanoPlot-report.html" ] || { echo "nanoplot_raw_lr: NanoPlot did not write raw_NanoPlot-report.html" 1>&2; exit 1; }
@@ -72,7 +73,8 @@ raw="{config.long_reads}"
 case "$raw" in /*) ;; *) raw="$wd/$raw" ;; esac
 [ -s "$raw" ] || { echo "porechop: missing/empty long-read input $raw" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-porechop-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 porechop -i "$raw" -t {threads} -o trimmed.fastq.gz
 [ -s trimmed.fastq.gz ] || { echo "porechop: missing/empty trimmed.fastq.gz" 1>&2; exit 1; }
@@ -103,7 +105,8 @@ raw="{config.long_reads}"
 case "$raw" in /*) ;; *) raw="$wd/$raw" ;; esac
 [ -s "$raw" ] || { echo "porechop_abi: missing/empty long-read input $raw" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-porechop-abi-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 porechop_abi -i "$raw" -t {threads} -o trimmed.fastq.gz
 [ -s trimmed.fastq.gz ] || { echo "porechop_abi: missing/empty trimmed.fastq.gz" 1>&2; exit 1; }
@@ -143,7 +146,8 @@ if [ -s "$wd/intermediates/longread_qc/trimmed.fastq.gz" ]; then LR="$wd/interme
 lambda="$wd/assets/data/GCA_000840245.1_ViralProj14204_genomic.fna.gz"
 [ -s "$lambda" ] || { echo "nanolyse: missing bundled lambda reference $lambda" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-nanolyse-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 gzip -cdf "$lambda" > lambda.fna
 case "$LR" in
@@ -188,7 +192,8 @@ if [ -s "$wd/intermediates/longread_qc/nanolyse.fastq.gz" ]; then LR="$wd/interm
 if [ -s "$wd/intermediates/longread_qc/trimmed.fastq.gz" ] && [ ! -s "$wd/intermediates/longread_qc/nanolyse.fastq.gz" ]; then LR="$wd/intermediates/longread_qc/trimmed.fastq.gz"; fi
 [ -s "$LR" ] || { echo "filtlong: missing/empty long-read input $LR" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-filtlong-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 filtlong_args=""
 if [ -n "{config.longreads_min_quality}" ]; then filtlong_args="--min_mean_q {config.longreads_min_quality}"; fi
@@ -227,7 +232,8 @@ if [ -s "$wd/intermediates/longread_qc/nanolyse.fastq.gz" ]; then LR="$wd/interm
 if [ -s "$wd/intermediates/longread_qc/trimmed.fastq.gz" ] && [ ! -s "$wd/intermediates/longread_qc/nanolyse.fastq.gz" ]; then LR="$wd/intermediates/longread_qc/trimmed.fastq.gz"; fi
 [ -s "$LR" ] || { echo "nanoq: missing/empty long-read input $LR" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-nanoq-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 nanoq_args="--min-len {config.longreads_min_length}"
 if [ -n "{config.longreads_min_quality}" ]; then nanoq_args="$nanoq_args --min-qual {config.longreads_min_quality}"; fi
@@ -266,7 +272,8 @@ if [ -s "$wd/intermediates/longread_qc/trimmed.fastq.gz" ]; then LR="$wd/interme
 lambda="$wd/assets/data/GCA_000840245.1_ViralProj14204_genomic.fna.gz"
 [ -s "$lambda" ] || { echo "chopper: missing bundled lambda reference $lambda" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-chopper-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 gzip -cdf "$lambda" > lambda.fna
 case "$LR" in
@@ -307,7 +314,8 @@ host="{config.host_fasta}"
 case "$host" in /*) ;; *) host="$wd/$host" ;; esac
 [ -s "$host" ] || { echo "host_removal_lr_index: missing/empty host reference $host" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-host-index-lr-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 minimap2 -t {threads} -d mm "$host"
 [ -s mm ] || { echo "host_removal_lr_index: minimap2 produced no index" 1>&2; exit 1; }
@@ -352,7 +360,8 @@ case "{config.long_reads_platform}" in
     *) MAPX="map-ont" ;;
 esac
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-host-lr-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 minimap2 $MAPX -t {threads} -a "$idx" "$LR" 2> map.log | samtools view -b -o host.bam -
 [ -s host.bam ] || { echo "host_removal_lr: missing/empty host alignment BAM" 1>&2; exit 1; }
@@ -396,7 +405,8 @@ for cand in hostremoved filtered nanolyse trimmed; do
 done
 [ -s "$LR" ] || { echo "nanoplot_filtered_lr: missing/empty long-read input $LR" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-nanoplot-filtered-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 NanoPlot -p filtered_ --title filtered -c darkblue -f -t {threads} --fastq "$LR" -o "$scratch"
 [ -s "filtered_NanoPlot-report.html" ] || { echo "nanoplot_filtered_lr: NanoPlot did not write filtered_NanoPlot-report.html" 1>&2; exit 1; }

@@ -182,7 +182,8 @@ case "$src2" in /*) ;; *) src2="$wd/$src2" ;; esac
 [ -s "$src1" ] || { echo "fastp: missing/empty R1 input $src1" 1>&2; exit 1; }
 [ -s "$src2" ] || { echo "fastp: missing/empty R2 input $src2" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-fastp-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$src1" r1.fastq.gz
 ln -sf "$src2" r2.fastq.gz
@@ -257,7 +258,8 @@ src="{meta.reads_1}"
 case "$src" in /*) ;; *) src="$wd/$src" ;; esac
 [ -s "$src" ] || { echo "fastp: missing/empty input $src" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-fastp-single-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$src" r1.fastq.gz
 if [ "{config.fastp_trim_polyg}" = "true" ]; then
@@ -350,7 +352,8 @@ case "$src2" in /*) ;; *) src2="$wd/$src2" ;; esac
 [ -s "$src1" ] || { echo "fastp: missing/empty R1 input $src1" 1>&2; exit 1; }
 [ -s "$src2" ] || { echo "fastp: missing/empty R2 input $src2" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-fastp-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$src1" r1.fastq.gz
 ln -sf "$src2" r2.fastq.gz
@@ -400,7 +403,7 @@ conda = "envs/fastp.yaml"
 # conf/modules.config ADAPTERREMOVAL_PE ext.args)
 [[rules]]
 name = "adapterremoval_pe"
-when = "config.clip_tool == 'adapterremoval'"
+when = "config.clip_tool == 'adapterremoval' && config.reads_sheet == ''"
 input = [
     "{config.input_dir}/{sample}_R1.fastq.gz",
     "{config.input_dir}/{sample}_R2.fastq.gz",
@@ -412,37 +415,48 @@ output = [
 ]
 description = "Adapter and quality trimming with AdapterRemoval (upstream ADAPTERREMOVAL_PE)"
 shell = """
-mkdir -p intermediates/QC_shortreads/adapterremoval {config.out_dir}/QC_shortreads/adapterremoval/{sample}
-ln -sf {input[0]} {sample}_run1_ar2_1.fastq.gz
-ln -sf {input[1]} {sample}_run1_ar2_2.fastq.gz
-# upstream ext.args (conf/modules.config ADAPTERREMOVAL_PE):
-# --minlength / --adapter1 / --adapter2 / --minquality / --trimns /
-# --trimwindows 4 (or --trim_qualities when adapterremoval_trim_quality_stretch)
+set -euo pipefail
+wd=$(pwd)
+out1="$wd/intermediates/QC_shortreads/adapterremoval/{sample}_run1_ar2.pair1.truncated.fastq.gz"
+out2="$wd/intermediates/QC_shortreads/adapterremoval/{sample}_run1_ar2.pair2.truncated.fastq.gz"
+outset="$wd/{config.out_dir}/QC_shortreads/adapterremoval/{sample}/{sample}_run1_ar2.settings"
+[ -s "$wd/{input[0]}" ] || { echo "adapterremoval: missing/empty R1 input for {sample}" 1>&2; exit 1; }
+[ -s "$wd/{input[1]}" ] || { echo "adapterremoval: missing/empty R2 input for {sample}" 1>&2; exit 1; }
+rm -f "$out1" "$out2" "$outset"
+mkdir -p "$wd/intermediates/QC_shortreads/adapterremoval" "$wd/{config.out_dir}/QC_shortreads/adapterremoval/{sample}"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-adapterremoval-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+ln -sf "$wd/{input[0]}" r1.fastq.gz
+ln -sf "$wd/{input[1]}" r2.fastq.gz
 if [ "{config.adapterremoval_trim_quality_stretch}" = "true" ]; then
     trim_arg="--trim_qualities"
 else
     trim_arg="--trimwindows 4"
 fi
-AdapterRemoval \\
-    --file1 {sample}_run1_ar2_1.fastq.gz \\
-    --file2 {sample}_run1_ar2_2.fastq.gz \\
-    --minlength {config.reads_minlength} \\
-    --adapter1 {config.adapterremoval_adapter1} \\
-    --adapter2 {config.adapterremoval_adapter2} \\
-    --minquality {config.adapterremoval_minquality} \\
-    --trimns \\
-    $trim_arg \\
-    --basename {sample}_run1_ar2 \\
-    --threads {threads} \\
-    --seed 42 \\
+AdapterRemoval \
+    --file1 r1.fastq.gz \
+    --file2 r2.fastq.gz \
+    --minlength {config.reads_minlength} \
+    --adapter1 {config.adapterremoval_adapter1} \
+    --adapter2 {config.adapterremoval_adapter2} \
+    --minquality {config.adapterremoval_minquality} \
+    --trimns \
+    $trim_arg \
+    --basename "{sample}_run1_ar2" \
+    --threads {threads} \
+    --seed 42 \
     --gzip
-# upstream ensure_fastq(): AdapterRemoval names outputs .gz, not .fastq.gz
-for f in {sample}_run1_ar2.pair1.truncated.gz {sample}_run1_ar2.pair2.truncated.gz; do
-    [ -f "$f" ] && mv "$f" "${f::-3}.fastq.gz"
+for f in "{sample}_run1_ar2.pair1.truncated.gz" "{sample}_run1_ar2.pair2.truncated.gz"; do
+    [ -s "$f" ] || { echo "adapterremoval: missing/empty output $f for {sample}" 1>&2; exit 1; }
+    gzip -t "$f"
+    mv "$f" "${f%.gz}.fastq.gz"
 done
-mv {sample}_run1_ar2.pair1.truncated.fastq.gz intermediates/QC_shortreads/adapterremoval/
-mv {sample}_run1_ar2.pair2.truncated.fastq.gz intermediates/QC_shortreads/adapterremoval/
-mv {sample}_run1_ar2.settings {config.out_dir}/QC_shortreads/adapterremoval/{sample}/
+[ -s "{sample}_run1_ar2.settings" ] || { echo "adapterremoval: missing settings for {sample}" 1>&2; exit 1; }
+mv "{sample}_run1_ar2.pair1.truncated.fastq.gz" "$out1"
+mv "{sample}_run1_ar2.pair2.truncated.fastq.gz" "$out2"
+mv "{sample}_run1_ar2.settings" "$outset"
 """
 
 [rules.resources]
@@ -457,7 +471,7 @@ conda = "envs/adapterremoval.yaml"
 # conf/modules.config TRIMMOMATIC ext.args)
 [[rules]]
 name = "trimmomatic"
-when = "config.clip_tool == 'trimmomatic'"
+when = "config.clip_tool == 'trimmomatic' && config.reads_sheet == ''"
 input = [
     "{config.input_dir}/{sample}_R1.fastq.gz",
     "{config.input_dir}/{sample}_R2.fastq.gz",
@@ -471,31 +485,43 @@ output = [
 ]
 description = "Adapter and quality trimming with Trimmomatic (upstream TRIMMOMATIC)"
 shell = """
-mkdir -p intermediates/QC_shortreads/trimmomatic {config.out_dir}/QC_shortreads/trimmomatic/{sample}
-# upstream renames reads to <prefix>_1/2.fastq.gz; the module names its own
-# outputs, so the ln -sf names are free
-ln -sf {input[0]} {sample}_run1_trimmomatic_1.fastq.gz
-ln -sf {input[1]} {sample}_run1_trimmomatic_2.fastq.gz
-# upstream: 2>| >(tee ...) process substitution is not available in the
-# oxo-flow sh -c executor; the log is captured with a plain redirect instead
-trimmomatic \\
-    PE \\
-    -threads {threads} \\
-    -trimlog {sample}_run1_trimmomatic_trim.log \\
-    -summary {sample}_run1_trimmomatic.summary \\
-    {sample}_run1_trimmomatic_1.fastq.gz \\
-    {sample}_run1_trimmomatic_2.fastq.gz \\
-    {sample}_run1_trimmomatic.paired.trim_1.fastq.gz \\
-    {sample}_run1_trimmomatic.unpaired.trim_1.fastq.gz \\
-    {sample}_run1_trimmomatic.paired.trim_2.fastq.gz \\
-    {sample}_run1_trimmomatic.unpaired.trim_2.fastq.gz \\
-    LEADING:30 TRAILING:30 SLIDINGWINDOW:4:20 MINLEN:35 \\
-    2> {sample}_run1_trimmomatic_out.log
-mv {sample}_run1_trimmomatic.paired.trim_1.fastq.gz intermediates/QC_shortreads/trimmomatic/
-mv {sample}_run1_trimmomatic.paired.trim_2.fastq.gz intermediates/QC_shortreads/trimmomatic/
-mv {sample}_run1_trimmomatic.unpaired.trim_1.fastq.gz intermediates/QC_shortreads/trimmomatic/
-mv {sample}_run1_trimmomatic.unpaired.trim_2.fastq.gz intermediates/QC_shortreads/trimmomatic/
-mv {sample}_run1_trimmomatic_trim.log {config.out_dir}/QC_shortreads/trimmomatic/{sample}/
+set -euo pipefail
+wd=$(pwd)
+out_p1="$wd/intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.paired.trim_1.fastq.gz"
+out_p2="$wd/intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.paired.trim_2.fastq.gz"
+out_u1="$wd/intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.unpaired.trim_1.fastq.gz"
+out_u2="$wd/intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.unpaired.trim_2.fastq.gz"
+outlog="$wd/{config.out_dir}/QC_shortreads/trimmomatic/{sample}/{sample}_run1_trimmomatic_trim.log"
+[ -s "$wd/{input[0]}" ] || { echo "trimmomatic: missing/empty R1 input for {sample}" 1>&2; exit 1; }
+[ -s "$wd/{input[1]}" ] || { echo "trimmomatic: missing/empty R2 input for {sample}" 1>&2; exit 1; }
+rm -f "$out_p1" "$out_p2" "$out_u1" "$out_u2" "$outlog"
+mkdir -p "$wd/intermediates/QC_shortreads/trimmomatic" "$wd/{config.out_dir}/QC_shortreads/trimmomatic/{sample}"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-trimmomatic-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+ln -sf "$wd/{input[0]}" r1.fastq.gz
+ln -sf "$wd/{input[1]}" r2.fastq.gz
+trimmomatic \
+    PE \
+    -threads {threads} \
+    -trimlog trim.log \
+    -summary summary.txt \
+    r1.fastq.gz \
+    r2.fastq.gz \
+    paired_1.fastq.gz unpaired_1.fastq.gz paired_2.fastq.gz unpaired_2.fastq.gz \
+    LEADING:30 TRAILING:30 SLIDINGWINDOW:4:20 MINLEN:35 \
+    2> trimmomatic_out.log
+for f in paired_1.fastq.gz paired_2.fastq.gz unpaired_1.fastq.gz unpaired_2.fastq.gz; do
+    [ -s "$f" ] || { echo "trimmomatic: missing/empty output $f for {sample}" 1>&2; exit 1; }
+    gzip -t "$f"
+done
+[ -s trim.log ] || { echo "trimmomatic: missing trim log for {sample}" 1>&2; exit 1; }
+mv paired_1.fastq.gz "$out_p1"
+mv paired_2.fastq.gz "$out_p2"
+mv unpaired_1.fastq.gz "$out_u1"
+mv unpaired_2.fastq.gz "$out_u2"
+mv trim.log "$outlog"
 """
 
 [rules.resources]
@@ -517,18 +543,23 @@ output = [
 ]
 description = "Build the bowtie2 index for phiX read removal (upstream BOWTIE2_PHIX_REMOVAL_BUILD)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/phix_index
-cd intermediates/binning/phix_index
-# upstream: bowtie2-build <fasta> <fasta.simpleName>; the phiX reference is
-# kept gzipped (bowtie2-build detects it), index base = file name minus .gz
+outdir="$wd/intermediates/binning/phix_index"
 phix_reference="{config.phix_reference}"
 case "$phix_reference" in /*) ;; *) phix_reference="$wd/$phix_reference" ;; esac
-bowtie2-build \\
-    --threads {threads} \\
-    "$phix_reference" \\
-    GCA_002596845.1_ASM259684v1_genomic.fna
-cd "$wd"
+[ -s "$phix_reference" ] || { echo "phix_build: missing/empty phiX reference $phix_reference" 1>&2; exit 1; }
+rm -rf "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-phix-build-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+base=GCA_002596845.1_ASM259684v1_genomic.fna
+bowtie2-build --threads {threads} "$phix_reference" "$base"
+[ -s "${base}.rev.1.bt2" ] || [ -s "${base}.rev.1.bt2l" ] || { echo "phix_build: missing bowtie2 reverse index" 1>&2; exit 1; }
+[ -s "${base}.1.bt2" ] || [ -s "${base}.1.bt2l" ] || { echo "phix_build: missing bowtie2 forward index" 1>&2; exit 1; }
+mkdir -p "$outdir"
+mv "${base}".*bt2* "$outdir/"
 """
 
 [rules.resources]
@@ -547,20 +578,24 @@ input = ["{config.host_fasta}"]
 output = ["intermediates/binning/host_index"]
 description = "Build the bowtie2 index for host read removal (upstream BOWTIE2_REMOVAL_BUILD)"
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/binning/host_index
-cd intermediates/binning/host_index
-# upstream: bowtie2-build <fasta> <fasta.simpleName>; the reference may be
-# gzipped (bowtie2-build detects it), index base = file name minus .gz
+outdir="$wd/intermediates/binning/host_index"
 host_fasta="{config.host_fasta}"
 case "$host_fasta" in /*) ;; *) host_fasta="$wd/$host_fasta" ;; esac
+[ -s "$host_fasta" ] || { echo "host_removal_build: missing/empty host reference $host_fasta" 1>&2; exit 1; }
+rm -rf "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-host-build-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 base=$(basename "$host_fasta")
 base=${base%.gz}
-bowtie2-build \\
-    --threads {threads} \\
-    "$host_fasta" \\
-    "$base"
-cd "$wd"
+bowtie2-build --threads {threads} "$host_fasta" "$base"
+[ -s "${base}.rev.1.bt2" ] || [ -s "${base}.rev.1.bt2l" ] || { echo "host_removal_build: missing bowtie2 reverse index" 1>&2; exit 1; }
+[ -s "${base}.1.bt2" ] || [ -s "${base}.1.bt2l" ] || { echo "host_removal_build: missing bowtie2 forward index" 1>&2; exit 1; }
+mkdir -p "$outdir"
+mv "${base}".*bt2* "$outdir/"
 """
 
 [rules.resources]
@@ -601,48 +636,76 @@ output = [
 ]
 description = "Remove host reads by bowtie2 mapping (upstream BOWTIE2_REMOVAL_ALIGN)"
 # Explicit edges for the globbed clip-tool inputs (see phix_align).
-depends_on = ["host_removal_build", "fastp", "adapterremoval_pe", "trimmomatic"]
+depends_on = ["host_removal_build", "fastp", "fastp_sheet", "fastp_single_sheet", "adapterremoval_pe", "trimmomatic"]
 shell = """
-mkdir -p intermediates/QC_shortreads/remove_host {config.out_dir}/QC_shortreads/remove_host
-# the index comes from the build rule or from the user-supplied prebuilt index
+set -euo pipefail
+wd=$(pwd)
+out1="$wd/intermediates/QC_shortreads/remove_host/{sample}_run1_host_removed.unmapped_1.fastq.gz"
+out2="$wd/intermediates/QC_shortreads/remove_host/{sample}_run1_host_removed.unmapped_2.fastq.gz"
+outlog="$wd/{config.out_dir}/QC_shortreads/remove_host/{sample}_run1_host_removed.bowtie2.log"
+rm -f "$out1" "$out2" "$outlog"
+mkdir -p "$wd/intermediates/QC_shortreads/remove_host" "$wd/{config.out_dir}/QC_shortreads/remove_host"
 if [ -n "{config.host_fasta_bowtie2index}" ]; then
-    INDEX=`find -L {config.host_fasta_bowtie2index} -name "*.rev.1.bt2" | sed "s/\\.rev.1.bt2$//"`
-    [ -z "$INDEX" ] && INDEX=`find -L {config.host_fasta_bowtie2index} -name "*.rev.1.bt2l" | sed "s/\\.rev.1.bt2l$//"`
+    index_root="{config.host_fasta_bowtie2index}"
+    case "$index_root" in /*) ;; *) index_root="$wd/$index_root" ;; esac
+    idx=$(find -L "$index_root" -type f \\( -name '*.rev.1.bt2' -o -name '*.rev.1.bt2l' \\) -print -quit)
 else
-    INDEX=`find -L intermediates/binning/host_index -name "*.rev.1.bt2" | sed "s/\\.rev.1.bt2$//"`
-    [ -z "$INDEX" ] && INDEX=`find -L intermediates/binning/host_index -name "*.rev.1.bt2l" | sed "s/\\.rev.1.bt2l$//"`
+    idx=$(find -L "$wd/intermediates/binning/host_index" -type f \\( -name '*.rev.1.bt2' -o -name '*.rev.1.bt2l' \\) -print -quit)
 fi
-[ -z "$INDEX" ] && echo "Bowtie2 index files not found" 1>&2 && exit 1
-# precedence over the clip-tool outputs (upstream: host removal runs on the
-# clipped reads; exactly one clip variant exists per clip_tool value)
-if [ -f "intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz" ]; then
-    r1=intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz
-    r2=intermediates/QC_shortreads/fastp/{sample}_run1_fastp_2.fastp.fastq.gz
-elif [ -f "intermediates/QC_shortreads/adapterremoval/{sample}_run1_ar2.pair1.truncated.fastq.gz" ]; then
-    r1=intermediates/QC_shortreads/adapterremoval/{sample}_run1_ar2.pair1.truncated.fastq.gz
-    r2=intermediates/QC_shortreads/adapterremoval/{sample}_run1_ar2.pair2.truncated.fastq.gz
+[ -n "$idx" ] || { echo "host_removal_align: bowtie2 host index not found for {sample}" 1>&2; exit 1; }
+INDEX=${idx%.rev.1.bt2}
+INDEX=${INDEX%.rev.1.bt2l}
+single=0
+if [ "{config.reads_sheet}" != "" ] && [ -z "{meta.reads_2}" ]; then single=1; fi
+r1=""
+r2=""
+if [ -s "$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz" ]; then
+    r1="$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz"
+    if [ "$single" -eq 0 ]; then r2="$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_2.fastp.fastq.gz"; fi
+elif [ -s "$wd/intermediates/QC_shortreads/adapterremoval/{sample}_run1_ar2.pair1.truncated.fastq.gz" ]; then
+    r1="$wd/intermediates/QC_shortreads/adapterremoval/{sample}_run1_ar2.pair1.truncated.fastq.gz"
+    r2="$wd/intermediates/QC_shortreads/adapterremoval/{sample}_run1_ar2.pair2.truncated.fastq.gz"
+elif [ -s "$wd/intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.paired.trim_1.fastq.gz" ]; then
+    r1="$wd/intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.paired.trim_1.fastq.gz"
+    r2="$wd/intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.paired.trim_2.fastq.gz"
 else
-    r1=intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.paired.trim_1.fastq.gz
-    r2=intermediates/QC_shortreads/trimmomatic/{sample}_run1_trimmomatic.paired.trim_2.fastq.gz
+    echo "host_removal_align: no clipped reads found for {sample}" 1>&2
+    exit 1
+fi
+[ -s "$r1" ] || { echo "host_removal_align: missing/empty R1 reads $r1" 1>&2; exit 1; }
+if [ "$single" -eq 0 ]; then
+    [ -s "$r2" ] || { echo "host_removal_align: missing/empty R2 reads $r2" 1>&2; exit 1; }
 fi
 if [ "{config.host_removal_verysensitive}" = "true" ]; then
     sens="--very-sensitive"
 else
     sens="--sensitive"
 fi
-bowtie2 -p {threads} \\
-        -x "$INDEX" \\
-        -1 "$r1" -2 "$r2" \\
-        $sens \\
-        --un-conc-gz {sample}_run1_host_removed.unmapped_%.fastq.gz \\
-        --al-conc-gz {sample}_run1_host_removed.mapped_%.fastq.gz \\
-        1> /dev/null \\
-        2> {sample}_run1_host_removed.bowtie2.log
-rm -f {sample}_run1_host_removed.mapped_*.fastq.gz
-
-mv {sample}_run1_host_removed.unmapped_1.fastq.gz intermediates/QC_shortreads/remove_host/
-mv {sample}_run1_host_removed.unmapped_2.fastq.gz intermediates/QC_shortreads/remove_host/
-mv {sample}_run1_host_removed.bowtie2.log {config.out_dir}/QC_shortreads/remove_host/
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-host-align-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+if [ "$single" -eq 1 ]; then
+    bowtie2 -p {threads} -x "$INDEX" -U "$r1" $sens \
+        --un-gz host_unmapped.fastq.gz --al-gz host_mapped.fastq.gz \
+        1> /dev/null 2> host.bowtie2.log
+    [ -s host_unmapped.fastq.gz ] || { echo "host_removal_align: missing/empty unmapped reads for {sample}" 1>&2; exit 1; }
+    gzip -t host_unmapped.fastq.gz
+    cp host_unmapped.fastq.gz "$out1"
+    : | gzip -n > "$out2"
+else
+    bowtie2 -p {threads} -x "$INDEX" -1 "$r1" -2 "$r2" $sens \
+        --un-conc-gz "host_unmapped_%.fastq.gz" --al-conc-gz "host_mapped_%.fastq.gz" \
+        1> /dev/null 2> host.bowtie2.log
+    for f in host_unmapped_1.fastq.gz host_unmapped_2.fastq.gz; do
+        [ -s "$f" ] || { echo "host_removal_align: missing/empty $f for {sample}" 1>&2; exit 1; }
+        gzip -t "$f"
+    done
+    cp host_unmapped_1.fastq.gz "$out1"
+    cp host_unmapped_2.fastq.gz "$out2"
+fi
+[ -s host.bowtie2.log ] || { echo "host_removal_align: missing bowtie2 log for {sample}" 1>&2; exit 1; }
+cp host.bowtie2.log "$outlog"
 """
 
 [rules.resources]
@@ -717,7 +780,8 @@ else
 fi
 [ -s "$r1" ] && [ -s "$r2" ] || { echo "phix_align: missing paired clipped reads for {sample}" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-phix-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 bowtie2 -p {threads} \
     -x "$INDEX" \
@@ -759,6 +823,7 @@ name = "phix_align_sheet"
 when = "config.reads_sheet != '' && {meta.reads_1} != '' && {meta.reads_2} == ''"
 input = [
     "intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz",
+    "intermediates/QC_shortreads/remove_host/{sample}_run1_host_removed.unmapped_1.fastq.gz*",
     "intermediates/binning/phix_index",
 ]
 output = [
@@ -767,37 +832,37 @@ output = [
     "{config.out_dir}/QC_shortreads/remove_phix/{sample}_run1_phix_removed.bowtie2.log",
 ]
 description = "Remove phiX reads by bowtie2 mapping from the reads sheet (upstream BOWTIE2_PHIX_REMOVAL_ALIGN, single/interleaved branch)"
-depends_on = ["fastp_single_sheet", "phix_build"]
+depends_on = ["fastp_single_sheet", "host_removal_align", "phix_build"]
 shell = """
 set -euo pipefail
 wd=$(pwd)
-rm -f "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz" \
-      "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz" \
-      "$wd/{config.out_dir}/QC_shortreads/remove_phix/{sample}_run1_phix_removed.bowtie2.log"
+out1="$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz"
+out2="$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz"
+outlog="$wd/{config.out_dir}/QC_shortreads/remove_phix/{sample}_run1_phix_removed.bowtie2.log"
+rm -f "$out1" "$out2" "$outlog"
 mkdir -p "$wd/intermediates/QC_shortreads/remove_phix" "$wd/{config.out_dir}/QC_shortreads/remove_phix"
-INDEX=$(find -L "$wd/intermediates/binning/phix_index" -type f -name "*.rev.1.bt2" -print -quit)
-if [ -z "$INDEX" ]; then INDEX=$(find -L "$wd/intermediates/binning/phix_index" -type f -name "*.rev.1.bt2l" -print -quit); fi
-[ -n "$INDEX" ] || { echo "phix_align_sheet: bowtie2 phiX index not found" 1>&2; exit 1; }
-INDEX=${INDEX%.rev.1.bt2}
+idx=$(find -L "$wd/intermediates/binning/phix_index" -type f \\( -name '*.rev.1.bt2' -o -name '*.rev.1.bt2l' \\) -print -quit)
+[ -n "$idx" ] || { echo "phix_align_sheet: bowtie2 phiX index not found" 1>&2; exit 1; }
+INDEX=${idx%.rev.1.bt2}
 INDEX=${INDEX%.rev.1.bt2l}
 r1="$wd/intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz"
+if [ -s "$wd/intermediates/QC_shortreads/remove_host/{sample}_run1_host_removed.unmapped_1.fastq.gz" ]; then
+    r1="$wd/intermediates/QC_shortreads/remove_host/{sample}_run1_host_removed.unmapped_1.fastq.gz"
+fi
 [ -s "$r1" ] || { echo "phix_align_sheet: missing clipped reads $r1" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-phix-sheet-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
-bowtie2 -p {threads} \
-    -x "$INDEX" \
-    -U "$r1" \
-    --un-gz phix_removed.unmapped.fastq.gz \
-    --al-gz phix_removed.mapped.fastq.gz \
-    1> /dev/null \
-    2> phix.bowtie2.log
+bowtie2 -p {threads} -x "$INDEX" -U "$r1" \
+    --un-gz phix_removed.unmapped.fastq.gz --al-gz phix_removed.mapped.fastq.gz \
+    1> /dev/null 2> phix.bowtie2.log
 [ -s phix_removed.unmapped.fastq.gz ] || { echo "phix_align_sheet: missing/empty unmapped reads for {sample}" 1>&2; exit 1; }
 gzip -t phix_removed.unmapped.fastq.gz
 [ -s phix.bowtie2.log ] || { echo "phix_align_sheet: missing bowtie2 log for {sample}" 1>&2; exit 1; }
-cp phix_removed.unmapped.fastq.gz "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz"
-: | gzip -n > "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz"
-mv phix.bowtie2.log "$wd/{config.out_dir}/QC_shortreads/remove_phix/{sample}_run1_phix_removed.bowtie2.log"
+cp phix_removed.unmapped.fastq.gz "$out1"
+: | gzip -n > "$out2"
+cp phix.bowtie2.log "$outlog"
 """
 
 [rules.resources]
@@ -823,23 +888,39 @@ output = [
 ]
 description = "Read normalization with BBNorm (upstream BBMAP_BBNORM)"
 shell = """
-mkdir -p intermediates/QC_shortreads/bbnorm {config.out_dir}/bbmap/bbnorm/logs
-# upstream: -Xmx = 80% of task.memory, clamped to >= 1g
+set -euo pipefail
+wd=$(pwd)
+out1="$wd/intermediates/QC_shortreads/bbnorm/{sample}_1.nm.fastq.gz"
+out2="$wd/intermediates/QC_shortreads/bbnorm/{sample}_2.nm.fastq.gz"
+outlog="$wd/{config.out_dir}/bbmap/bbnorm/logs/{sample}_run1_bbnorm.log"
+rm -f "$out1" "$out2" "$outlog"
+mkdir -p "$wd/intermediates/QC_shortreads/bbnorm" "$wd/{config.out_dir}/bbmap/bbnorm/logs"
+[ -s "$wd/{input[0]}" ] || { echo "bbnorm: missing/empty input R1 {input[0]} for {sample}" 1>&2; exit 1; }
+[ -s "$wd/{input[1]}" ] || { echo "bbnorm: missing/empty input R2 {input[1]} for {sample}" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-bbnorm-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 mem_g=$(( {effective_memory_mb} * 8 / 10 / 1024 ))
 [ "$mem_g" -lt 1 ] && mem_g=1
-bbnorm.sh \\
-    in={input[0]} \\
-    in2={input[1]} \\
-    out1={sample}_1.nm.fastq.gz \\
-    out2={sample}_2.nm.fastq.gz \\
-    target={config.bbnorm_target} \\
-    min={config.bbnorm_min} \\
-    threads={threads} \\
-    -Xmx${mem_g}g \\
-    &> {sample}_run1_bbnorm.log
-mv {sample}_1.nm.fastq.gz intermediates/QC_shortreads/bbnorm/
-mv {sample}_2.nm.fastq.gz intermediates/QC_shortreads/bbnorm/
-mv {sample}_run1_bbnorm.log {config.out_dir}/bbmap/bbnorm/logs/
+bbnorm.sh \
+    in="$wd/{input[0]}" \
+    in2="$wd/{input[1]}" \
+    out1=bbnorm_1.nm.fastq.gz \
+    out2=bbnorm_2.nm.fastq.gz \
+    target={config.bbnorm_target} \
+    min={config.bbnorm_min} \
+    threads={threads} \
+    -Xmx${mem_g}g \
+    &> bbnorm.log
+for f in bbnorm_1.nm.fastq.gz bbnorm_2.nm.fastq.gz; do
+    [ -s "$f" ] || { echo "bbnorm: missing/empty output $f for {sample}" 1>&2; exit 1; }
+    gzip -t "$f"
+done
+[ -s bbnorm.log ] || { echo "bbnorm: missing/empty log for {sample}" 1>&2; exit 1; }
+mv bbnorm_1.nm.fastq.gz "$out1"
+mv bbnorm_2.nm.fastq.gz "$out2"
+mv bbnorm.log "$outlog"
 """
 
 [rules.resources]
@@ -953,9 +1034,13 @@ name = "lane_sheet_contract_guard"
 when = "config.reads_sheet != ''"
 input = ["{config.reads_sheet}"]
 output = ["intermediates/lane_sheet_guard.ok"]
-description = "Validate the optional lane_base column for multi-lane reads sheets"
+description = "Validate the reads-sheet lane contract and supported clip_tool (fastp)"
 shell = """
 set -euo pipefail
+if [ "{config.clip_tool}" != "fastp" ]; then
+    echo "lane sheet guard: reads_sheet mode supports clip_tool=fastp only (got {config.clip_tool})" > "/dev/stderr"
+    exit 1
+fi
 mkdir -p intermediates
 rm -f intermediates/lane_sheet_guard.ok
 awk -F'\t' '

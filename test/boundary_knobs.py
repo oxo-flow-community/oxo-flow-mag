@@ -1035,7 +1035,8 @@ def test_mutations():
 
     fixed_bus = shell_for(default_shells(), "busco_spades_metabat2")
     mut_bus, _ = _mutated("modules/05_binqc.oxoflow", "busco_spades_metabat2",
-                          'trap \'rm -rf "$scratch"\' EXIT', '# MUTATED no trap', "busco_spades_metabat2")
+                          'cleanup_scratch() { rm -rf -- "$scratch"; }\ntrap cleanup_scratch EXIT',
+                          '# MUTATED no trap', "busco_spades_metabat2")
     for label, shell, expect_clean in [("fixed", fixed_bus, True), ("mutant", mut_bus, False)]:
         tmp = tempfile.mkdtemp(prefix="oxo-mut-busco-")
         try:

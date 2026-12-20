@@ -45,7 +45,12 @@ def seed_assembly(root, assembler):
 
 def seed_depth(root, assembler):
     path = FLYE_DEPTH if assembler == "FLYE" else META_DEPTH
-    g2.write_file(root, path, "contigName\tcontigLen\ttotalAvgDepth\nc1\t12\t5\nc2\t8\t3\n")
+    bam = "FLYE-longreads.bam" if assembler == "FLYE" else "METAMDBG-longreads.bam"
+    g2.write_file(
+        root, path,
+        f"contigName\tcontigLen\ttotalAvgDepth\t{bam}\t{bam}-var\n"
+        "c1\t12\t5\t5.0\t0.1\n"
+        "c2\t8\t3\t3.0\t0.1\n")
 
 
 def seed_bam(root, assembler):
@@ -125,6 +130,8 @@ def test_longread_binning_branches():
           "MetaMDBG MetaBAT2 unbinned archive missing")
     p = run_shell(shell, root, {"METABAT2_LR_MODE": "fail_after_output"})
     check(p.returncode != 0, "MetaMDBG MetaBAT2 failure masked")
+    check(not (outdir / "bins").exists() and not (outdir / "unbinned").exists(),
+          "MetaMDBG MetaBAT2 failed rerun left stale bins/unbinned outputs")
     assert_clean_tmp(root)
 
     # MaxBin2: success, documented unbinnable, zero bins, dropped-contig accounting,
@@ -136,7 +143,11 @@ def test_longread_binning_branches():
         root = fresh(f"g2-maxbin-{mode}-")
         seed_assembly(root, "FLYE")
         seed_depth(root, "FLYE")
-        p = run_shell(shell, root, {"MAXBIN2_LR_MODE": mode})
+        cap = root / "captured_abund.tsv"
+        env = {"MAXBIN2_LR_MODE": mode}
+        if mode == "success":
+            env["MAXBIN2_ABUND_CAPTURE"] = str(cap)
+        p = run_shell(shell, root, env)
         outdir = root / "results/GenomeBinning/FLYE/MAXBIN2"
         if expect == "fail":
             check(p.returncode != 0, f"MaxBin2 {mode} failure masked")
@@ -149,6 +160,12 @@ def test_longread_binning_branches():
             bins = list((outdir / "bins").glob("FLYE-MaxBin2-longreads.*.fa.gz"))
             check(len(bins) == 1 and read_gz(bins[0]), "MaxBin2 bin missing/empty")
             check(not list((outdir / "bins").glob("*zero_bins*")), "MaxBin2 marker with bins")
+            check(cap.exists() and cap.read_text() == "c1\t5.0\nc2\t3.0\n",
+                  f"MaxBin2 abundance file not headerless two-column: {cap.read_text() if cap.exists() else 'missing'}")
+            p = run_shell(shell, root, {"MAXBIN2_LR_MODE": "fail_after_output"})
+            check(p.returncode != 0, "MaxBin2 rerun failure masked")
+            check(not (outdir / "bins").exists() and not (outdir / "unbinned").exists(),
+                  "MaxBin2 failed rerun left stale bins/unbinned")
         else:
             check(p.returncode == 0, f"MaxBin2 {mode} failed: {p.stderr}")
             check(not list((outdir / "bins").glob("*")), f"MaxBin2 {mode} published bins")
@@ -175,12 +192,47 @@ def test_longread_binning_branches():
             check(p.returncode == 0, f"CONCOCT success failed: {p.stderr}")
             bins = list((outdir / "bins").glob("FLYE-CONCOCT-longreads.*.fa.gz"))
             check(len(bins) == 1 and read_gz(bins[0]), "CONCOCT bin missing/empty")
+            args = [ln for ln in (root / "stub_args.txt").read_text().splitlines()
+                    if ln.startswith("cut_up_fasta.py")]
+            check(len(args) == 1, "CONCOCT cut_up_fasta stub not called")
+            tokens = args[0].split()
+            check("--merge_last" in tokens, f"CONCOCT default missing --merge_last: {tokens}")
+            check(tokens[tokens.index("-c") + 1] == "10000" and
+                  tokens[tokens.index("-o") + 1] == "0",
+                  f"CONCOCT default chunk/overlap wrong: {tokens}")
+            p = run_shell(shell, root, {"CONCOCT_LR_MODE": "fail_after_output"})
+            check(p.returncode != 0, "CONCOCT rerun failure masked")
+            check(not (outdir / "bins").exists() and not (outdir / "unbinned").exists(),
+                  "CONCOCT failed rerun left stale bins/unbinned")
         else:
             check(p.returncode == 0, f"CONCOCT {mode} failed: {p.stderr}")
             check(not list((outdir / "bins").glob("*")), "CONCOCT zero rows published bins")
             check(list((outdir / "unbinned").glob("*zero_bins.txt")),
                   "CONCOCT zero-row marker missing")
         assert_clean_tmp(root)
+
+
+def test_concoct_longread_config_knobs():
+    lr = [('long_reads = ""', f'long_reads = "{REPO / "test/fixtures/longreads_IL1.fastq.gz"}"'),
+          ('bin_concoct_donotconcatlast = false', 'bin_concoct_donotconcatlast = true'),
+          ('bin_concoct_chunksize = 10000', 'bin_concoct_chunksize = 5000'),
+          ('bin_concoct_overlap = 0', 'bin_concoct_overlap = 100')]
+    shell, _ = g2.shell_variant("concoct_lr_flye", lr)
+    root = fresh("g2-concoct-knobs-")
+    seed_assembly(root, "FLYE")
+    seed_bam(root, "FLYE")
+    p = run_shell(shell, root)
+    check(p.returncode == 0, f"CONCOCT knob variant failed: {p.stderr}")
+    args = [ln for ln in (root / "stub_args.txt").read_text().splitlines()
+            if ln.startswith("cut_up_fasta.py")]
+    tokens = args[0].split()
+    check("-c" in tokens and tokens[tokens.index("-c") + 1] == "5000",
+          f"CONCOCT chunksize knob not propagated: {tokens}")
+    check("-o" in tokens and tokens[tokens.index("-o") + 1] == "100",
+          f"CONCOCT overlap knob not propagated: {tokens}")
+    check("--merge_last" not in tokens,
+          f"CONCOCT donotconcatlast knob not propagated: {tokens}")
+    assert_clean_tmp(root)
 
 
 def test_longread_qc_branches():
@@ -297,6 +349,7 @@ def main():
     tests = [
         test_longread_assemblies_and_alignment,
         test_longread_binning_branches,
+        test_concoct_longread_config_knobs,
         test_longread_qc_branches,
     ]
     for fn in tests:

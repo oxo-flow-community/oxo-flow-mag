@@ -1,0 +1,433 @@
+[workflow]
+name = "15_pypolca"
+description = "nf-core/mag 5.5.0 pypolca-polished long-read downstream binning and QC"
+
+
+[[rules]]
+name = "pypolca_minimap2_flye"
+when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
+input = [
+    "intermediates/assembly/pypolca/pypolca-{sample}-flye.fasta",
+    "{config.long_reads}",
+]
+output = [
+    "intermediates/binning_lr/pypolca/alignments/FLYE/{sample}/{sample}.bam",
+    "intermediates/binning_lr/pypolca/alignments/FLYE/{sample}/{sample}.bam.bai",
+]
+depends_on = ["pypolca"]
+description = "minimap2 alignment of the pypolca-polished FLYE assembly to the long reads"
+shell = """
+set -euo pipefail
+wd=$(pwd)
+asm="$wd/{input[0]}"
+[ -s "$asm" ] || { echo "pypolca_minimap2: missing/empty polished assembly $asm for FLYE-{sample}" 1>&2; exit 1; }
+lr="{config.long_reads}"
+case "$lr" in /*) ;; *) lr="$wd/$lr" ;; esac
+[ -s "$lr" ] || { echo "pypolca_minimap2: missing/empty long-read input $lr" 1>&2; exit 1; }
+out_bam="$wd/{output[0]}"
+out_bai="$wd/{output[1]}"
+rm -f "$out_bam" "$out_bai"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-pypolca-mm2-flye-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+cp "$asm" asm.fa
+minimap2 -t {threads} -d asm.mmi asm.fa
+minimap2 -t {threads} -a asm.mmi "$lr" 2> map.log | samtools sort -@ {threads} -o aln.bam
+[ -s aln.bam ] || { echo "pypolca_minimap2: missing/empty alignment BAM for FLYE-{sample}" 1>&2; exit 1; }
+samtools quickcheck aln.bam
+samtools index aln.bam
+[ -s aln.bam.bai ] || { echo "pypolca_minimap2: missing BAM index for FLYE-{sample}" 1>&2; exit 1; }
+mkdir -p "$(dirname "$out_bam")"
+mv aln.bam "$out_bam"
+mv aln.bam.bai "$out_bai"
+"""
+
+[rules.resources]
+threads = 8
+memory = "20G"
+time_limit = "24h"
+
+[rules.environment]
+conda = "envs/minimap2_samtools.yaml"
+
+
+[[rules]]
+name = "pypolca_depths_flye"
+when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
+input = ["intermediates/binning_lr/pypolca/alignments/FLYE/{sample}/{sample}.bam"]
+output = ["intermediates/binning_lr/pypolca/depths/FLYE-{sample}-depth.txt"]
+depends_on = ["pypolca_minimap2_flye"]
+description = "Per-contig depths of the pypolca-polished FLYE long-read alignment"
+shell = """
+set -euo pipefail
+wd=$(pwd)
+bam="$wd/{input[0]}"
+[ -s "$bam" ] || { echo "pypolca_depths: missing/empty BAM $bam for FLYE-{sample}" 1>&2; exit 1; }
+out="$wd/{output[0]}"
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-pypolca-depths-flye-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+jgi_summarize_bam_contig_depths --outputDepth depth.txt "$bam"
+[ -s depth.txt ] || { echo "pypolca_depths: missing/empty depth table for FLYE-{sample}" 1>&2; exit 1; }
+awk 'NR > 1 && NF > 0 {found=1} END {exit(found ? 0 : 1)}' depth.txt || { echo "pypolca_depths: depth table has no contig rows for FLYE-{sample}" 1>&2; exit 1; }
+mkdir -p "$(dirname "$out")"
+mv depth.txt "$out"
+"""
+
+[rules.resources]
+threads = 2
+memory = "16G"
+time_limit = "12h"
+
+[rules.environment]
+conda = "envs/mag_depths.yaml"
+
+
+[[rules]]
+name = "pypolca_metabat2_flye"
+when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
+input = [
+    "intermediates/assembly/pypolca/pypolca-{sample}-flye.fasta",
+    "intermediates/binning_lr/pypolca/depths/FLYE-{sample}-depth.txt",
+]
+output = [
+    "{config.out_dir}/GenomeBinning/pypolca/FLYE/MetaBAT2/{sample}/bins",
+    "{config.out_dir}/GenomeBinning/pypolca/FLYE/MetaBAT2/{sample}/unbinned",
+]
+depends_on = ["pypolca_depths_flye"]
+description = "pypolca-polished FLYE long-read binning with MetaBAT2"
+shell = """
+set -euo pipefail
+wd=$(pwd)
+bash "$wd/scripts/longread_binning.sh" metabat2 FLYE \
+    "$wd/{input[0]}" "$wd/{input[1]}" \
+    "$wd/{output[0]}" "$wd/{output[1]}" \
+    {threads} {config.min_contig_size} 1 
+"""
+
+[rules.resources]
+threads = 8
+memory = "20G"
+time_limit = "24h"
+
+[rules.environment]
+conda = "envs/metabat2.yaml"
+
+
+[[rules]]
+name = "pypolca_maxbin2_flye"
+when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
+input = [
+    "intermediates/assembly/pypolca/pypolca-{sample}-flye.fasta",
+    "intermediates/binning_lr/pypolca/depths/FLYE-{sample}-depth.txt",
+]
+output = [
+    "{config.out_dir}/GenomeBinning/pypolca/FLYE/MaxBin2/{sample}/bins",
+    "{config.out_dir}/GenomeBinning/pypolca/FLYE/MaxBin2/{sample}/unbinned",
+]
+depends_on = ["pypolca_depths_flye"]
+description = "pypolca-polished FLYE long-read binning with MaxBin2"
+shell = """
+set -euo pipefail
+wd=$(pwd)
+bash "$wd/scripts/longread_binning.sh" maxbin2 FLYE \
+    "$wd/{input[0]}" "$wd/{input[1]}" \
+    "$wd/{output[0]}" "$wd/{output[1]}" \
+    {threads} {config.min_contig_size} 1 
+"""
+
+[rules.resources]
+threads = 8
+memory = "20G"
+time_limit = "24h"
+
+[rules.environment]
+conda = "envs/maxbin2.yaml"
+
+
+[[rules]]
+name = "pypolca_concoct_flye"
+when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
+input = [
+    "intermediates/assembly/pypolca/pypolca-{sample}-flye.fasta",
+    "intermediates/binning_lr/pypolca/alignments/FLYE/{sample}/{sample}.bam",
+]
+output = [
+    "{config.out_dir}/GenomeBinning/pypolca/FLYE/CONCOCT/{sample}/bins",
+    "{config.out_dir}/GenomeBinning/pypolca/FLYE/CONCOCT/{sample}/unbinned",
+]
+depends_on = ["pypolca_minimap2_flye"]
+description = "pypolca-polished FLYE long-read binning with CONCOCT"
+shell = """
+set -euo pipefail
+wd=$(pwd)
+bash "$wd/scripts/longread_binning.sh" concoct FLYE \
+    "$wd/{input[0]}" "$wd/{input[1]}" \
+    "$wd/{output[0]}" "$wd/{output[1]}" \
+    {threads} {config.min_contig_size} 1 {config.bin_concoct_chunksize} {config.bin_concoct_overlap} {config.bin_concoct_donotconcatlast}
+"""
+
+[rules.resources]
+threads = 12
+memory = "24G"
+time_limit = "24h"
+
+[rules.environment]
+conda = "envs/concoct.yaml"
+
+
+[[rules]]
+name = "pypolca_quast_flye"
+when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
+input = ["intermediates/assembly/pypolca/pypolca-{sample}-flye.fasta"]
+output = ["{config.out_dir}/GenomeBinning/pypolca/QC/FLYE/{sample}"]
+depends_on = ["pypolca"]
+description = "QUAST QC of the pypolca-polished FLYE assembly"
+shell = """
+set -euo pipefail
+wd=$(pwd)
+asm="$wd/{input[0]}"
+[ -s "$asm" ] || { echo "pypolca_quast: missing/empty polished assembly $asm for FLYE-{sample}" 1>&2; exit 1; }
+outdir="$wd/{output[0]}"
+rm -rf "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-pypolca-quast-flye-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+metaquast.py --threads {threads} --rna-finding --max-ref-number 0 -l "pypolca-FLYE-{sample}" "$asm" -o QUAST
+for f in QUAST/report.tsv QUAST/report.html QUAST/transposed_report.tsv; do
+    [ -s "$f" ] || { echo "pypolca_quast: missing/empty $f for FLYE-{sample}" 1>&2; exit 1; }
+done
+[ -d QUAST/basic_stats ] || { echo "pypolca_quast: missing basic_stats for FLYE-{sample}" 1>&2; exit 1; }
+mkdir -p "$outdir"
+cp -a QUAST/. "$outdir/"
+for f in "$outdir/report.tsv" "$outdir/report.html" "$outdir/transposed_report.tsv"; do
+    [ -s "$f" ] || { echo "pypolca_quast: published output missing $f for FLYE-{sample}" 1>&2; exit 1; }
+done
+"""
+
+[rules.resources]
+threads = 1
+memory = "7G"
+time_limit = "4h"
+
+[rules.environment]
+conda = "envs/quast.yaml"
+
+
+[[rules]]
+name = "pypolca_minimap2_metamdbg"
+when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
+input = [
+    "intermediates/assembly/pypolca/pypolca-{sample}-metamdbg.fasta",
+    "{config.long_reads}",
+]
+output = [
+    "intermediates/binning_lr/pypolca/alignments/METAMDBG/{sample}/{sample}.bam",
+    "intermediates/binning_lr/pypolca/alignments/METAMDBG/{sample}/{sample}.bam.bai",
+]
+depends_on = ["pypolca"]
+description = "minimap2 alignment of the pypolca-polished METAMDBG assembly to the long reads"
+shell = """
+set -euo pipefail
+wd=$(pwd)
+asm="$wd/{input[0]}"
+[ -s "$asm" ] || { echo "pypolca_minimap2: missing/empty polished assembly $asm for METAMDBG-{sample}" 1>&2; exit 1; }
+lr="{config.long_reads}"
+case "$lr" in /*) ;; *) lr="$wd/$lr" ;; esac
+[ -s "$lr" ] || { echo "pypolca_minimap2: missing/empty long-read input $lr" 1>&2; exit 1; }
+out_bam="$wd/{output[0]}"
+out_bai="$wd/{output[1]}"
+rm -f "$out_bam" "$out_bai"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-pypolca-mm2-metamdbg-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+cp "$asm" asm.fa
+minimap2 -t {threads} -d asm.mmi asm.fa
+minimap2 -t {threads} -a asm.mmi "$lr" 2> map.log | samtools sort -@ {threads} -o aln.bam
+[ -s aln.bam ] || { echo "pypolca_minimap2: missing/empty alignment BAM for METAMDBG-{sample}" 1>&2; exit 1; }
+samtools quickcheck aln.bam
+samtools index aln.bam
+[ -s aln.bam.bai ] || { echo "pypolca_minimap2: missing BAM index for METAMDBG-{sample}" 1>&2; exit 1; }
+mkdir -p "$(dirname "$out_bam")"
+mv aln.bam "$out_bam"
+mv aln.bam.bai "$out_bai"
+"""
+
+[rules.resources]
+threads = 8
+memory = "20G"
+time_limit = "24h"
+
+[rules.environment]
+conda = "envs/minimap2_samtools.yaml"
+
+
+[[rules]]
+name = "pypolca_depths_metamdbg"
+when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
+input = ["intermediates/binning_lr/pypolca/alignments/METAMDBG/{sample}/{sample}.bam"]
+output = ["intermediates/binning_lr/pypolca/depths/METAMDBG-{sample}-depth.txt"]
+depends_on = ["pypolca_minimap2_metamdbg"]
+description = "Per-contig depths of the pypolca-polished METAMDBG long-read alignment"
+shell = """
+set -euo pipefail
+wd=$(pwd)
+bam="$wd/{input[0]}"
+[ -s "$bam" ] || { echo "pypolca_depths: missing/empty BAM $bam for METAMDBG-{sample}" 1>&2; exit 1; }
+out="$wd/{output[0]}"
+rm -f "$out"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-pypolca-depths-metamdbg-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+jgi_summarize_bam_contig_depths --outputDepth depth.txt "$bam"
+[ -s depth.txt ] || { echo "pypolca_depths: missing/empty depth table for METAMDBG-{sample}" 1>&2; exit 1; }
+awk 'NR > 1 && NF > 0 {found=1} END {exit(found ? 0 : 1)}' depth.txt || { echo "pypolca_depths: depth table has no contig rows for METAMDBG-{sample}" 1>&2; exit 1; }
+mkdir -p "$(dirname "$out")"
+mv depth.txt "$out"
+"""
+
+[rules.resources]
+threads = 2
+memory = "16G"
+time_limit = "12h"
+
+[rules.environment]
+conda = "envs/mag_depths.yaml"
+
+
+[[rules]]
+name = "pypolca_metabat2_metamdbg"
+when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
+input = [
+    "intermediates/assembly/pypolca/pypolca-{sample}-metamdbg.fasta",
+    "intermediates/binning_lr/pypolca/depths/METAMDBG-{sample}-depth.txt",
+]
+output = [
+    "{config.out_dir}/GenomeBinning/pypolca/METAMDBG/MetaBAT2/{sample}/bins",
+    "{config.out_dir}/GenomeBinning/pypolca/METAMDBG/MetaBAT2/{sample}/unbinned",
+]
+depends_on = ["pypolca_depths_metamdbg"]
+description = "pypolca-polished METAMDBG long-read binning with MetaBAT2"
+shell = """
+set -euo pipefail
+wd=$(pwd)
+bash "$wd/scripts/longread_binning.sh" metabat2 METAMDBG \
+    "$wd/{input[0]}" "$wd/{input[1]}" \
+    "$wd/{output[0]}" "$wd/{output[1]}" \
+    {threads} {config.min_contig_size} 1 
+"""
+
+[rules.resources]
+threads = 8
+memory = "20G"
+time_limit = "24h"
+
+[rules.environment]
+conda = "envs/metabat2.yaml"
+
+
+[[rules]]
+name = "pypolca_maxbin2_metamdbg"
+when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
+input = [
+    "intermediates/assembly/pypolca/pypolca-{sample}-metamdbg.fasta",
+    "intermediates/binning_lr/pypolca/depths/METAMDBG-{sample}-depth.txt",
+]
+output = [
+    "{config.out_dir}/GenomeBinning/pypolca/METAMDBG/MaxBin2/{sample}/bins",
+    "{config.out_dir}/GenomeBinning/pypolca/METAMDBG/MaxBin2/{sample}/unbinned",
+]
+depends_on = ["pypolca_depths_metamdbg"]
+description = "pypolca-polished METAMDBG long-read binning with MaxBin2"
+shell = """
+set -euo pipefail
+wd=$(pwd)
+bash "$wd/scripts/longread_binning.sh" maxbin2 METAMDBG \
+    "$wd/{input[0]}" "$wd/{input[1]}" \
+    "$wd/{output[0]}" "$wd/{output[1]}" \
+    {threads} {config.min_contig_size} 1 
+"""
+
+[rules.resources]
+threads = 8
+memory = "20G"
+time_limit = "24h"
+
+[rules.environment]
+conda = "envs/maxbin2.yaml"
+
+
+[[rules]]
+name = "pypolca_concoct_metamdbg"
+when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
+input = [
+    "intermediates/assembly/pypolca/pypolca-{sample}-metamdbg.fasta",
+    "intermediates/binning_lr/pypolca/alignments/METAMDBG/{sample}/{sample}.bam",
+]
+output = [
+    "{config.out_dir}/GenomeBinning/pypolca/METAMDBG/CONCOCT/{sample}/bins",
+    "{config.out_dir}/GenomeBinning/pypolca/METAMDBG/CONCOCT/{sample}/unbinned",
+]
+depends_on = ["pypolca_minimap2_metamdbg"]
+description = "pypolca-polished METAMDBG long-read binning with CONCOCT"
+shell = """
+set -euo pipefail
+wd=$(pwd)
+bash "$wd/scripts/longread_binning.sh" concoct METAMDBG \
+    "$wd/{input[0]}" "$wd/{input[1]}" \
+    "$wd/{output[0]}" "$wd/{output[1]}" \
+    {threads} {config.min_contig_size} 1 {config.bin_concoct_chunksize} {config.bin_concoct_overlap} {config.bin_concoct_donotconcatlast}
+"""
+
+[rules.resources]
+threads = 12
+memory = "24G"
+time_limit = "24h"
+
+[rules.environment]
+conda = "envs/concoct.yaml"
+
+
+[[rules]]
+name = "pypolca_quast_metamdbg"
+when = "config.long_reads != '' && config.run_pypolca && {meta.lane_base} == ''"
+input = ["intermediates/assembly/pypolca/pypolca-{sample}-metamdbg.fasta"]
+output = ["{config.out_dir}/GenomeBinning/pypolca/QC/METAMDBG/{sample}"]
+depends_on = ["pypolca"]
+description = "QUAST QC of the pypolca-polished METAMDBG assembly"
+shell = """
+set -euo pipefail
+wd=$(pwd)
+asm="$wd/{input[0]}"
+[ -s "$asm" ] || { echo "pypolca_quast: missing/empty polished assembly $asm for METAMDBG-{sample}" 1>&2; exit 1; }
+outdir="$wd/{output[0]}"
+rm -rf "$outdir"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-pypolca-quast-metamdbg-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+metaquast.py --threads {threads} --rna-finding --max-ref-number 0 -l "pypolca-METAMDBG-{sample}" "$asm" -o QUAST
+for f in QUAST/report.tsv QUAST/report.html QUAST/transposed_report.tsv; do
+    [ -s "$f" ] || { echo "pypolca_quast: missing/empty $f for METAMDBG-{sample}" 1>&2; exit 1; }
+done
+[ -d QUAST/basic_stats ] || { echo "pypolca_quast: missing basic_stats for METAMDBG-{sample}" 1>&2; exit 1; }
+mkdir -p "$outdir"
+cp -a QUAST/. "$outdir/"
+for f in "$outdir/report.tsv" "$outdir/report.html" "$outdir/transposed_report.tsv"; do
+    [ -s "$f" ] || { echo "pypolca_quast: published output missing $f for METAMDBG-{sample}" 1>&2; exit 1; }
+done
+"""
+
+[rules.resources]
+threads = 1
+memory = "7G"
+time_limit = "4h"
+
+[rules.environment]
+conda = "envs/quast.yaml"

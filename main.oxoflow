@@ -314,3 +314,6 @@ path = "modules/13_longread_qc.oxoflow"
 
 [[include]]
 path = "modules/14_metaeuk.oxoflow"
+
+[[include]]
+path = "modules/15_pypolca.oxoflow"

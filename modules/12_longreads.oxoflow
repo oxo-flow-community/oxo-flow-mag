@@ -48,7 +48,8 @@ if [ -z "$LR" ]; then
 fi
 [ -s "$LR" ] || { echo "flye: missing/empty long-read input $LR" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-flye-lr-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$LR" reads.fastq
 flye $mode reads.fastq --out-dir . --threads {threads}
@@ -101,7 +102,8 @@ if [ -z "$LR" ]; then
 fi
 [ -s "$LR" ] || { echo "metamdbg: missing/empty long-read input $LR" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-metamdbg-lr-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$LR" reads.fastq
 metaMDBG asm --threads {threads} --out-dir . --in-$mmode reads.fastq
@@ -122,7 +124,7 @@ conda = "envs/metamdbg.yaml"
 
 [[rules]]
 name = "minimap2_align_lr_flye"
-when = "config.long_reads != ''"
+when = "config.long_reads != '' && !config.run_pypolca"
 input = [
     "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
     "{config.long_reads}",
@@ -151,7 +153,8 @@ if [ -z "$LR" ]; then
 fi
 [ -s "$LR" ] || { echo "minimap2: missing/empty long-read input $LR" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mm2-lr-flye-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 gzip -cdf "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz" > asm.fa
 [ -s asm.fa ] || { echo "minimap2: empty FLYE assembly" 1>&2; exit 1; }
@@ -175,7 +178,7 @@ conda = "envs/minimap2_samtools.yaml"
 
 [[rules]]
 name = "minimap2_align_lr_metamdbg"
-when = "config.long_reads != ''"
+when = "config.long_reads != '' && !config.run_pypolca"
 input = [
     "intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz",
     "{config.long_reads}",
@@ -204,7 +207,8 @@ if [ -z "$LR" ]; then
 fi
 [ -s "$LR" ] || { echo "minimap2: missing/empty long-read input $LR" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-mm2-lr-metamdbg-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 gzip -cdf "$wd/intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz" > asm.fa
 [ -s asm.fa ] || { echo "minimap2: empty METAMDBG assembly" 1>&2; exit 1; }
@@ -228,7 +232,7 @@ conda = "envs/minimap2_samtools.yaml"
 
 [[rules]]
 name = "depths_lr_flye"
-when = "config.long_reads != ''"
+when = "config.long_reads != '' && !config.run_pypolca"
 input = ["intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam"]
 output = ["intermediates/binning_lr/depths/FLYE-depth.txt"]
 depends_on = ["minimap2_align_lr_flye"]
@@ -239,7 +243,8 @@ wd=$(pwd)
 rm -f "$wd/intermediates/binning_lr/depths/FLYE-depth.txt"
 mkdir -p "$wd/intermediates/binning_lr/depths"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-depths-lr-flye-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 jgi_summarize_bam_contig_depths --outputDepth FLYE-depth.txt "$wd/intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam"
 [ -s FLYE-depth.txt ] || { echo "depths_lr: missing/empty FLYE depth table" 1>&2; exit 1; }
@@ -259,7 +264,7 @@ conda = "envs/mag_depths.yaml"
 
 [[rules]]
 name = "depths_lr_metamdbg"
-when = "config.long_reads != ''"
+when = "config.long_reads != '' && !config.run_pypolca"
 input = ["intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam"]
 output = ["intermediates/binning_lr/depths/METAMDBG-depth.txt"]
 depends_on = ["minimap2_align_lr_metamdbg"]
@@ -270,7 +275,8 @@ wd=$(pwd)
 rm -f "$wd/intermediates/binning_lr/depths/METAMDBG-depth.txt"
 mkdir -p "$wd/intermediates/binning_lr/depths"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-depths-lr-metamdbg-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 jgi_summarize_bam_contig_depths --outputDepth METAMDBG-depth.txt "$wd/intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam"
 [ -s METAMDBG-depth.txt ] || { echo "depths_lr: missing/empty METAMDBG depth table" 1>&2; exit 1; }
@@ -290,7 +296,7 @@ conda = "envs/mag_depths.yaml"
 
 [[rules]]
 name = "metabat2_lr_flye"
-when = "config.long_reads != ''"
+when = "config.long_reads != '' && !config.run_pypolca"
 input = [
     "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
     "intermediates/binning_lr/depths/FLYE-depth.txt",
@@ -321,7 +327,7 @@ conda = "envs/metabat2.yaml"
 
 [[rules]]
 name = "maxbin2_lr_flye"
-when = "config.long_reads != ''"
+when = "config.long_reads != '' && !config.run_pypolca"
 input = [
     "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
     "intermediates/binning_lr/depths/FLYE-depth.txt",
@@ -352,7 +358,7 @@ conda = "envs/maxbin2.yaml"
 
 [[rules]]
 name = "concoct_lr_flye"
-when = "config.long_reads != ''"
+when = "config.long_reads != '' && !config.run_pypolca"
 input = [
     "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
     "intermediates/binning_lr/alignments/FLYE/FLYE-longreads.bam",
@@ -370,7 +376,8 @@ wd=$(pwd)
 bash "$wd/scripts/longread_binning.sh" concoct FLYE \\
     "$wd/{input[0]}" "$wd/{input[1]}" \\
     "$wd/{output[0]}" "$wd/{output[1]}" \\
-    {threads} {config.min_contig_size} 1
+    {threads} {config.min_contig_size} 1 \\
+    {config.bin_concoct_chunksize} {config.bin_concoct_overlap} {config.bin_concoct_donotconcatlast}
 """
 
 [rules.resources]
@@ -383,7 +390,7 @@ conda = "envs/concoct.yaml"
 
 [[rules]]
 name = "metabat2_lr_metamdbg"
-when = "config.long_reads != ''"
+when = "config.long_reads != '' && !config.run_pypolca"
 input = [
     "intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz",
     "intermediates/binning_lr/depths/METAMDBG-depth.txt",
@@ -414,7 +421,7 @@ conda = "envs/metabat2.yaml"
 
 [[rules]]
 name = "maxbin2_lr_metamdbg"
-when = "config.long_reads != ''"
+when = "config.long_reads != '' && !config.run_pypolca"
 input = [
     "intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz",
     "intermediates/binning_lr/depths/METAMDBG-depth.txt",
@@ -445,7 +452,7 @@ conda = "envs/maxbin2.yaml"
 
 [[rules]]
 name = "concoct_lr_metamdbg"
-when = "config.long_reads != ''"
+when = "config.long_reads != '' && !config.run_pypolca"
 input = [
     "intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz",
     "intermediates/binning_lr/alignments/METAMDBG/METAMDBG-longreads.bam",
@@ -463,7 +470,8 @@ wd=$(pwd)
 bash "$wd/scripts/longread_binning.sh" concoct METAMDBG \\
     "$wd/{input[0]}" "$wd/{input[1]}" \\
     "$wd/{output[0]}" "$wd/{output[1]}" \\
-    {threads} {config.min_contig_size} 1
+    {threads} {config.min_contig_size} 1 \\
+    {config.bin_concoct_chunksize} {config.bin_concoct_overlap} {config.bin_concoct_donotconcatlast}
 """
 
 [rules.resources]

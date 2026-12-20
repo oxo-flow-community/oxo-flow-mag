@@ -31,7 +31,8 @@ wd=$(pwd)
 out="$wd/intermediates/gtdbtk_db/database"
 rm -rf "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-db-prep-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 if [ -z "{input[0]}" ]; then
     echo "gtdb_db is empty: set config.gtdb_db to the local GTDB-Tk release tarball (or unpacked directory), or run with run_gtdbtk=false" 1>&2
     exit 1
@@ -81,7 +82,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # Clear stale declared outputs for this rule/sample.
 rm -rf "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-MetaBAT2-{sample}"
@@ -213,7 +215,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # Clear stale declared outputs for this rule/sample.
 rm -rf "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-MaxBin2-{sample}"
@@ -345,7 +348,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # Clear stale declared outputs for this rule/sample.
 rm -rf "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-CONCOCT-{sample}"
@@ -477,7 +481,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # Clear stale declared outputs for this rule/sample.
 rm -rf "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-COMEBin-{sample}"
@@ -609,7 +614,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # Clear stale declared outputs for this rule/sample.
 rm -rf "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-MetaBinner-{sample}"
@@ -741,7 +747,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # Clear stale declared outputs for this rule/sample.
 rm -rf "$wd/intermediates/binning/gtdbtk/summaries/SPAdes-SemiBin2-{sample}"
@@ -873,7 +880,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # Clear stale declared outputs for this rule/sample.
 rm -rf "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-MetaBAT2-{sample}"
@@ -1005,7 +1013,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # Clear stale declared outputs for this rule/sample.
 rm -rf "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-MaxBin2-{sample}"
@@ -1137,7 +1146,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # Clear stale declared outputs for this rule/sample.
 rm -rf "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-CONCOCT-{sample}"
@@ -1269,7 +1279,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # Clear stale declared outputs for this rule/sample.
 rm -rf "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-COMEBin-{sample}"
@@ -1401,7 +1412,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # Clear stale declared outputs for this rule/sample.
 rm -rf "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-MetaBinner-{sample}"
@@ -1533,7 +1545,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # Clear stale declared outputs for this rule/sample.
 rm -rf "$wd/intermediates/binning/gtdbtk/summaries/MEGAHIT-SemiBin2-{sample}"
@@ -1673,7 +1686,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/Taxonomy/GTDB-Tk/gtdbtk_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gtdbtk-summary-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 args_d=""
 discarded_files=""
@@ -1755,7 +1769,8 @@ wd=$(pwd)
 out="$wd/{config.out_dir}/GenomeBinning/bin_summary.tsv"
 rm -f "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-bin-summary-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 args_quast=""
 [ -s "$wd/{input[1]}" ] && args_quast="--quast_summary $wd/{input[1]}"
@@ -1820,16 +1835,29 @@ output = ["{config.out_dir}/GenomeBinning/BIgMAG/bigmag_summary.tsv"]
 depends_on = ["bin_summary", "concat_gunc_tsv"]
 description = "Join the bin summary with the GUNC report into the BIgMAG TSV (upstream PREPARE_BIGMAG_SUMMARY)"
 shell = """
+set -euo pipefail
+wd=$(pwd)
 if [ "{config.run_checkm2}" != "true" ] || [ "{config.run_gunc}" != "true" ] || [ "{config.run_gtdbtk}" != "true" ]; then
     echo "[nf-core/mag] ERROR: To generate the BIgMAG file you need to include the parameters `--run_checkm2` and `--run_gunc`, and you cannot skip BINQC, GTDB-TK, QUAST nor BUSCO." 1>&2
     exit 1
 fi
+summary="$wd/{input[0]}"
+gunc="$wd/{input[1]}"
+[ -s "$summary" ] || { echo "bigmag_summary: missing/empty bin summary $summary" 1>&2; exit 1; }
+out="$wd/{output[0]}"
+rm -f "$out"
 args_s=""
-[ -s "{input[1]}" ] && args_s="--gunc_summary {input[1]}"
-python scripts/prepare_bigmag_summary.py \
-    --summary {input[0]} \
-    $args_s \
-    --out {output[0]}
+if [ -s "$gunc" ]; then
+    args_s="--gunc_summary $gunc"
+fi
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-bigmag-summary-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+python "$wd/{input[2]}" --summary "$summary" $args_s --out bigmag_summary.tsv
+[ -s bigmag_summary.tsv ] || { echo "bigmag_summary: prepare_bigmag_summary.py produced missing/empty output" 1>&2; exit 1; }
+mkdir -p "$(dirname "$out")"
+mv bigmag_summary.tsv "$out"
 """
 
 [rules.resources]
@@ -1859,7 +1887,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # upstream PROKKA ext.args optional flags
 prokka_args=""
@@ -1933,7 +1962,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # upstream PROKKA ext.args optional flags
 prokka_args=""
@@ -2007,7 +2037,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # upstream PROKKA ext.args optional flags
 prokka_args=""
@@ -2081,7 +2112,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # upstream PROKKA ext.args optional flags
 prokka_args=""
@@ -2155,7 +2187,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # upstream PROKKA ext.args optional flags
 prokka_args=""
@@ -2229,7 +2262,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # upstream PROKKA ext.args optional flags
 prokka_args=""
@@ -2302,7 +2336,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # upstream PROKKA ext.args optional flags
 prokka_args=""
@@ -2375,7 +2410,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # upstream PROKKA ext.args optional flags
 prokka_args=""
@@ -2448,7 +2484,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # upstream PROKKA ext.args optional flags
 prokka_args=""
@@ -2521,7 +2558,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # upstream PROKKA ext.args optional flags
 prokka_args=""
@@ -2594,7 +2632,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # upstream PROKKA ext.args optional flags
 prokka_args=""
@@ -2667,7 +2706,8 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-prokka-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 # upstream PROKKA ext.args optional flags
 prokka_args=""
@@ -2891,7 +2931,8 @@ outdir="$wd/{config.out_dir}/multiqc"
 rm -rf "$outdir/multiqc_report.html" "$outdir/multiqc_data" "$outdir/multiqc_plots"
 mkdir -p "$outdir"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-multiqc-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 dirs=""
 for d in "$wd/{input[0]}" "$wd/{input[1]}" "$wd/{input[2]}" "$wd/{input[3]}" "$wd/{input[4]}"; do

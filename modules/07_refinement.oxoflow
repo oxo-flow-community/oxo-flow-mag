@@ -468,7 +468,8 @@ out="$wd/intermediates/refinement/contig2bin/SPAdes-MetaBAT2-{sample}_contiglist
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-spades-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 n=0
 for f in "$in"/*.fa; do
@@ -512,7 +513,8 @@ out="$wd/intermediates/refinement/contig2bin/SPAdes-MaxBin2-{sample}_contiglist.
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-spades-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 n=0
 for f in "$in"/*.fa; do
@@ -556,7 +558,8 @@ out="$wd/intermediates/refinement/contig2bin/SPAdes-CONCOCT-{sample}_contiglist.
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-spades-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 n=0
 for f in "$in"/*.fa; do
@@ -600,7 +603,8 @@ out="$wd/intermediates/refinement/contig2bin/SPAdes-COMEBin-{sample}_contiglist.
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-spades-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 n=0
 for f in "$in"/*.fa; do
@@ -644,7 +648,8 @@ out="$wd/intermediates/refinement/contig2bin/SPAdes-MetaBinner-{sample}_contigli
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-spades-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 n=0
 for f in "$in"/*.fa; do
@@ -688,7 +693,8 @@ out="$wd/intermediates/refinement/contig2bin/SPAdes-SemiBin2-{sample}_contiglist
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-spades-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 n=0
 for f in "$in"/*.fa; do
@@ -732,7 +738,8 @@ out="$wd/intermediates/refinement/contig2bin/MEGAHIT-MetaBAT2-{sample}_contiglis
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-megahit-metabat2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 n=0
 for f in "$in"/*.fa; do
@@ -776,7 +783,8 @@ out="$wd/intermediates/refinement/contig2bin/MEGAHIT-MaxBin2-{sample}_contiglist
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-megahit-maxbin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 n=0
 for f in "$in"/*.fa; do
@@ -820,7 +828,8 @@ out="$wd/intermediates/refinement/contig2bin/MEGAHIT-CONCOCT-{sample}_contiglist
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-megahit-concoct-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 n=0
 for f in "$in"/*.fa; do
@@ -864,7 +873,8 @@ out="$wd/intermediates/refinement/contig2bin/MEGAHIT-COMEBin-{sample}_contiglist
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-megahit-comebin-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 n=0
 for f in "$in"/*.fa; do
@@ -908,7 +918,8 @@ out="$wd/intermediates/refinement/contig2bin/MEGAHIT-MetaBinner-{sample}_contigl
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-megahit-metabinner-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 n=0
 for f in "$in"/*.fa; do
@@ -952,7 +963,8 @@ out="$wd/intermediates/refinement/contig2bin/MEGAHIT-SemiBin2-{sample}_contiglis
 rm -f "$out"
 mkdir -p "$(dirname "$out")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-f2c2b-megahit-semibin2-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 n=0
 for f in "$in"/*.fa; do
@@ -1024,7 +1036,8 @@ for old in "$pub_root/${prefix}"[._]*; do
     if [ -e "$old" ]; then rm -rf "$old"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-spades-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 gzip -cdf "$wd/intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz" > contigs.fa
 [ -s contigs.fa ] || { echo "dastool: empty assembly contigs for SPAdes-{sample}" 1>&2; exit 1; }
@@ -1108,7 +1121,8 @@ for old in "$pub_root/${prefix}"[._]*; do
     if [ -e "$old" ]; then rm -rf "$old"; fi
 done
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-megahit-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 gzip -cdf "$wd/intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz" > contigs.fa
 [ -s contigs.fa ] || { echo "dastool: empty assembly contigs for MEGAHIT-{sample}" 1>&2; exit 1; }
@@ -1180,7 +1194,8 @@ rm -f "$out_bins"/SPAdes-*Refined-{sample}[._]*.fa.gz
 rm -f "$out_unb"/SPAdes-DASToolUnbinned-{sample}[._]*.fa.gz
 mkdir -p "$out_bins" "$out_unb"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-rename-post-spades-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 n_bins=0
 for f in "$in_bins"/*.fa; do
@@ -1252,7 +1267,8 @@ rm -f "$out_bins"/MEGAHIT-*Refined-{sample}[._]*.fa.gz
 rm -f "$out_unb"/MEGAHIT-DASToolUnbinned-{sample}[._]*.fa.gz
 mkdir -p "$out_bins" "$out_unb"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-dastool-rename-post-megahit-{sample}-XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
 cd "$scratch"
 n_bins=0
 for f in "$in_bins"/*.fa; do
