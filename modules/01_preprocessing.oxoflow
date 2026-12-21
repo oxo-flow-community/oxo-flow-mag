@@ -627,6 +627,14 @@ when = "config.host_fasta != '' && (config.reads_sheet == '' || {meta.reads_1} !
 # pruned.
 optional = "any"
 input = [
+    # The host reference is a real static input of this branch (the bowtie2
+    # index is built from it or supplied alongside it). It also anchors
+    # optional="any" at plan time: oxo-flow 0.38 (#1667) marks an
+    # optional-any rule [skip: optional inputs missing] when no candidate
+    # exists on disk yet, even when an inactive producer is in-plan; the
+    # reference exists whenever host_fasta is set, so the rule stays planned
+    # and execution-time re-evaluation picks the active clip-tool reads.
+    "{config.host_fasta}",
     # Optional globs for the clip-tool variants (see phix_align) — exactly
     # one materializes per clip_tool; host_index stays literal.
     "intermediates/QC_shortreads/fastp/{sample}_run1_fastp_1.fastp.fastq.gz*",
@@ -735,6 +743,14 @@ when = "config.reads_sheet == '' || {meta.reads_2} != ''"
 # it) because the inactive producers are pruned first.
 optional = "any"
 input = [
+    # The phiX reference is a real static input of this branch (the bowtie2
+    # index comes from phix_build). It also anchors optional="any" at plan
+    # time: oxo-flow 0.38 (#1667) reports an optional-any rule [skip:
+    # optional inputs missing] when no candidate exists on disk yet, even
+    # when a producer is in-plan; the reference ships with the workflow, so
+    # phix_align stays planned on a clean tree and execution-time
+    # re-evaluation picks the active clip-tool / host-removed reads.
+    "{config.phix_reference}",
     # All clipped-read candidates are optional globs: exactly one clip
     # variant materializes per clip_tool value, and the resume manifest must
     # tolerate the inactive branches matching nothing (literal paths from

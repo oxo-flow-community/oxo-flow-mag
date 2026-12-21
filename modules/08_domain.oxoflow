@@ -28,7 +28,7 @@ when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta
 
 input = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz"]
 output = ["{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt"]
-depends_on = ["spades"]
+depends_on = ["spades", "spades_bbnorm"]
 description = "Per-contig domain classification of the SPAdes assembly (upstream TIARA_TIARA)"
 shell = """
 set -euo pipefail
@@ -63,7 +63,7 @@ when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta
 
 input = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz"]
 output = ["{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt"]
-depends_on = ["megahit"]
+depends_on = ["megahit", "megahit_bbnorm"]
 description = "Per-contig domain classification of the MEGAHIT assembly (upstream TIARA_TIARA)"
 shell = """
 set -euo pipefail

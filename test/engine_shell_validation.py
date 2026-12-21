@@ -68,6 +68,9 @@ BASE_REPLACEMENTS = [
 
 VARIANTS = [
     ("default", []),
+    # bbnorm-only variant: spades_bbnorm is gated off in all-on by the
+    # hybrid-assembly precedence, so render it explicitly here.
+    ("bbnorm", [("\nbbnorm = false\n", "\nbbnorm = true\n")]),
     ("all-on", BASE_REPLACEMENTS),
     ("sheet", BASE_REPLACEMENTS + [
         ("\nreads_sheet = \"\"\n", '\nreads_sheet = "test/fixtures/reads_sheet.tsv"\n'),
@@ -155,12 +158,18 @@ exit 0
         attempted |= set(re.findall(r'"rule":"(probe_\d+)"', out))
     check(len(attempted) == len(order),
           f"only {len(attempted)}/{len(order)} probe rules reached engine validation")
-    # Mutation self-test: the pre-fix quoted trap pattern must be rejected.
+    # Mutation self-test: the engine's shell validation path must still
+    # reject a clearly dangerous recursive deletion. Use a fixed /tmp probe
+    # path rather than a variable/trap pattern: oxo-flow 0.38 now accepts
+    # quoted `trap 'rm -rf "$scratch"' EXIT` (safe mktemp temp cleanup), so
+    # the old self-test pattern is no longer a valid rejection probe. A
+    # fixed absolute path is rejected by both v0.36.1 and 0.38.0 (and is
+    # harmless even if a future engine ever stopped rejecting it).
     bad = wd / "bad.oxoflow"
     bad.write_text(
         '[workflow]\nname = "bad-trap"\n[defaults]\nthreads = 1\nmemory = "1G"\n'
         '[[rules]]\nname = "bad"\noutput = ["bad.out"]\n'
-        'shell = ' + json.dumps("scratch=$(mktemp -d); trap 'rm -rf \"$scratch\"' EXIT; echo hi > bad.out") + '\n'
+        'shell = ' + json.dumps("rm -rf /tmp/oxo-mag-fixed-probe; echo hi > bad.out") + '\n'
         '[rules.environment]\nconda = "env.yaml"\n')
     q = subprocess.run(
         [OXO, "run", str(bad), "--workdir", str(wd / "badwork"),
@@ -169,7 +178,7 @@ exit 0
         text=True, timeout=120,
     )
     check("Shell command blocked" in q.stdout,
-          "engine validation self-test failed to reject old trap pattern")
+          "engine validation self-test failed to reject unsafe recursive deletion")
     print(f"PASS engine shell validation: {len(order)} rendered rule shells accepted by {OXO}")
     for root in TEMP_ROOTS:
         shutil.rmtree(root, ignore_errors=True)

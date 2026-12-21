@@ -2785,6 +2785,13 @@ input = [
     "{config.out_dir}/GenomeBinning",
     "{config.out_dir}/Annotation",
     "{config.out_dir}/Taxonomy",
+    # The MultiQC config is a real input read by the shell (`--config
+    # $wd/assets/multiqc_config.yml`) and anchors optional="any" at plan
+    # time: oxo-flow 0.38 (#1667) marks an optional-any rule [skip: optional
+    # inputs missing] on a clean tree even when result-dir producers are
+    # in-plan; the shipped config file always exists, so multiqc stays
+    # planned and its shell scans whichever result dirs exist at execution.
+    "assets/multiqc_config.yml",
 ]
 output = [
     "{config.out_dir}/multiqc/multiqc_report.html",
