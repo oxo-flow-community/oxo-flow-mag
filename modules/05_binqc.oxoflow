@@ -3051,7 +3051,7 @@ input = [
     "intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz",
 ]
 output = ["{config.out_dir}/Assembly/SPAdes/QC/{sample}/ALE/{sample}-SPAdes_ALEoutput.txt"]
-depends_on = ["bowtie2_align_spades", "bowtie2_align_spades_sheet", "spades"]
+depends_on = ["bowtie2_align_spades", "bowtie2_align_spades_sheet", "spades", "spades_bbnorm"]
 description = "Assembly Likelihood Evaluation of the SPAdes assembly (upstream ALE on the own-readset alignment)"
 shell = """
 set -euo pipefail
@@ -3084,7 +3084,7 @@ input = [
     "intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz",
 ]
 output = ["{config.out_dir}/Assembly/MEGAHIT/QC/{sample}/ALE/{sample}-MEGAHIT_ALEoutput.txt"]
-depends_on = ["bowtie2_align_megahit", "bowtie2_align_megahit_sheet", "megahit"]
+depends_on = ["bowtie2_align_megahit", "bowtie2_align_megahit_sheet", "megahit", "megahit_bbnorm"]
 description = "Assembly Likelihood Evaluation of the MEGAHIT assembly (upstream ALE on the own-readset alignment)"
 shell = """
 set -euo pipefail

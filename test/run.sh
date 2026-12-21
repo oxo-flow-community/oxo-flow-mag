@@ -32,6 +32,13 @@ echo "==> dry-run with default config"
 # oxo-flow 0.20+ prints the Plan headline to stderr; capture both streams
 "$OXO" dry-run main.oxoflow --samples first:1 > /tmp/oxo-dryrun-$$.txt 2>&1
 grep -q "Plan: would run:" /tmp/oxo-dryrun-$$.txt
+if grep -q "optional inputs missing" /tmp/oxo-dryrun-$$.txt; then
+    echo "default plan: optional-any rules skipped (oxo-flow #1667 boundary regression)"; exit 1
+fi
+for required in spades_cohort_S1 megahit_cohort_S1 phix_align_cohort_S1 multiqc; do
+    grep -qE "^[[:space:]]*[0-9]+\. ${required}[[:space:]]+\[(run|RUN)(:[^]]*)?\]" /tmp/oxo-dryrun-$$.txt \
+        || { echo "default plan: ${required} not scheduled"; exit 1; }
+done
 
 echo "==> debug: expanded commands contain no literal {wildcards}"
 "$OXO" debug main.oxoflow 2>&1 | grep -q '{sample}' && { echo "unexpanded wildcards in debug output"; exit 1; } || true
@@ -44,17 +51,19 @@ echo "==> BigMAG branch: dry-run with generate_bigmag_file + run_gunc + run_chec
 # are not skipped. The port keeps BUSCO/QUAST/BINQC always on and GTDB-Tk
 # gated on run_gtdbtk (default true), so the flip enables the two gated
 # inputs; run_checkm is not required by upstream either.
+bigmag_db=$(mktemp -d)
+mkdir -p "$bigmag_db/cat_db"
 sed -e 's/^generate_bigmag_file = false$/generate_bigmag_file = true/' \
     -e 's/^run_gunc = false$/run_gunc = true/' \
     -e 's/^run_checkm = false$/run_checkm = true/' \
     -e 's/^run_checkm2 = false$/run_checkm2 = true/' \
-    -e 's/^cat_db = ""$/cat_db = "resources\/CAT"/' \
+    -e "s|^cat_db = \"\"\$|cat_db = \"$bigmag_db/cat_db\"|" \
     main.oxoflow > .bigmag-test-tmp.oxoflow
 grep -q '^generate_bigmag_file = true$' .bigmag-test-tmp.oxoflow
 grep -q '^run_gunc = true$' .bigmag-test-tmp.oxoflow
 grep -q '^run_checkm = true$' .bigmag-test-tmp.oxoflow
 grep -q '^run_checkm2 = true$' .bigmag-test-tmp.oxoflow
-grep -q '^cat_db = "resources/CAT"$' .bigmag-test-tmp.oxoflow
+grep -q "^cat_db = \"$bigmag_db/cat_db\"$" .bigmag-test-tmp.oxoflow
 trap 'rm -f .bigmag-test-tmp.oxoflow' EXIT
 "$OXO" dry-run .bigmag-test-tmp.oxoflow --samples first:1 > /tmp/oxo-dryrun-bigmag-$$.txt 2>&1
 # Plan lines are plain rule names (no module prefix in this port)
@@ -65,6 +74,7 @@ if grep -qE "^[[:space:]]*[0-9]+\. bigmag_summary[^ ]*[[:space:]]+\[(run|RUN)(:[
 fi
 rm -f .bigmag-test-tmp.oxoflow
 trap - EXIT
+rm -rf "$bigmag_db"
 echo "  bigmag_summary on when generate_bigmag_file is set; off by default"
 
 echo "==> Long-read QC branch: dry-run with long_reads + long_reads_qc"
@@ -163,6 +173,9 @@ grep -q '^reads_sheet = "test/fixtures/reads_sheet.tsv"$' .lane-merge-test-tmp.o
 grep -q '^samples = \["S1", "S2", "SE1", "IL1", "S1_lane1", "S1_lane2"\]$' .lane-merge-test-tmp.oxoflow
 trap 'rm -f .lane-merge-test-tmp.oxoflow' EXIT
 "$OXO" dry-run .lane-merge-test-tmp.oxoflow --samples S1,S2,SE1,IL1,S1_lane1,S1_lane2 > /tmp/oxo-dryrun-lanemerge-$$.txt 2>&1
+if grep -q "optional inputs missing" /tmp/oxo-dryrun-lanemerge-$$.txt; then
+    echo "Lane merge: optional-any rules skipped (oxo-flow #1667 boundary regression)"; exit 1
+fi
 grep -qE "^[[:space:]]*[0-9]+\. concat_lane_mate1_S1[[:space:]]+\[(run|RUN)(:[^]]*)?\]" /tmp/oxo-dryrun-lanemerge-$$.txt \
     || { echo "Lane merge: concat_lane_mate1_S1 not scheduled"; exit 1; }
 grep -qE "^[[:space:]]*[0-9]+\. concat_lane_mate2_S1[[:space:]]+\[(run|RUN)(:[^]]*)?\]" /tmp/oxo-dryrun-lanemerge-$$.txt \
@@ -208,6 +221,9 @@ python3 -B test/g2_preprocessing_branch_tests.py
 
 echo "==> G2 Tiara/ancient-DNA/wiring tests (Tiara, ancient DNA, SPAdesHybrid/pypolca DAG)"
 python3 -B test/g2_tiara_ancient_tests.py
+
+echo "==> 2026-12-21 audit fixes (optional-any plan boundary, bbnorm twins, anchor mutations)"
+python3 -B test/audit_2026_12_22_tests.py
 
 echo "==> pinned-engine shell validation (all rendered rule shells)"
 python3 -B test/engine_shell_validation.py
