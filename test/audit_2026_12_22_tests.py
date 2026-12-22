@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the 2026-12-21 audit fixes in oxo-flow-mag.
+"""Regression tests for the optional-any plan boundary and branch wiring in oxo-flow-mag.
 
 Covers the oxo-flow 0.38 `optional = "any"` clean-tree plan boundary (engine
 issue #1667: optional-any rules whose only inputs come from in-plan producers
@@ -242,13 +242,16 @@ def static_optional_contract_at(root):
 def test_default_plan_and_engine_boundary():
     plan = assert_plan_clean(REPO, samples="first:1")
     names = run_names(plan)
-    check(len(names) == 134, f"default plan run count changed: {len(names)}")
+    check(len(names) == 120, f"default plan run count changed: {len(names)}")
     for required in (
         "spades_cohort_S1", "megahit_cohort_S1", "phix_align_cohort_S1",
-        "fastqc_trimmed_cohort_S1", "multiqc",
+        "fastqc_trimmed_cohort_S1", "ale_spades_cohort_S1", "ale_megahit_cohort_S1",
+        "multiqc",
     ):
         check(required in names, f"default plan missing {required}")
-    for off in ("spades_bbnorm_cohort_S1", "megahit_bbnorm_cohort_S1"):
+    for off in ("spades_bbnorm_cohort_S1", "megahit_bbnorm_cohort_S1",
+                "gtdbtk_db_preparation", "gtdbtk_summary",
+                "gtdbtk_spades_metabat2_cohort_S1"):
         check(off not in names, f"{off} should be gated off by default")
     # The engine #1667 boundary: optional-any rules are NOT reported skipped
     # any more because each carries a real static anchor input (or sheet
@@ -258,6 +261,22 @@ def test_default_plan_and_engine_boundary():
         check(plan["optional_skipped"] == [],
               f"0.38 optional_skipped not empty: {plan['optional_skipped']}")
         check(plan.get("runnable") is True, "default plan not runnable")
+
+
+def test_gtdbtk_plan_default_off_and_enabled():
+    """Default run_gtdbtk=false keeps GTDB-Tk off; enabling it with gtdb_db
+    schedules db preparation, the 12 classify rules and the summary."""
+    root = make_variant(temp_dir("audit-plan-gtdbtk-"), [
+        ('\ngtdb_db = ""\n', '\ngtdb_db = "test/fixtures/raw"\n'),
+        ("\nrun_gtdbtk = false\n", "\nrun_gtdbtk = true\n"),
+    ])
+    plan = assert_plan_clean(root, samples="first:1")
+    names = run_names(plan)
+    gtdb = sorted(n for n in names if n.startswith("gtdbtk_"))
+    check(len(gtdb) == 14, f"gtdbtk-enabled plan should schedule 14 rules, got {len(gtdb)}: {gtdb}")
+    for required in ("gtdbtk_db_preparation", "gtdbtk_summary",
+                     "gtdbtk_spades_metabat2_cohort_S1", "gtdbtk_megahit_semibin2_cohort_S1"):
+        check(required in names, f"gtdbtk-enabled plan missing {required}")
 
 
 def test_branch_plans_no_optional_skips():
@@ -331,6 +350,65 @@ def test_branch_plans_no_optional_skips():
         check(required in names, f"sheet plan missing {required}")
 
 
+def test_custom_sheet_and_cohort_recipe():
+    """The documented four-line sheet-mode edits and --samples @cohort.tsv
+    allow a non-S1/S2 cohort without editing any rule."""
+    sheet_text = ("sample\treads_1\treads_2\treads_layout\tlane_base\n"
+                  "X1\ttest/fixtures/raw/S1_R1.fastq.gz\t"
+                  "test/fixtures/raw/S1_R2.fastq.gz\tpe\t\n")
+    root = clone_repo(temp_dir("audit-custom-sheet-") / "repo")
+    (root / "custom_sheet.tsv").write_text(sheet_text)
+    main = root / "main.oxoflow"
+    text = main.read_text()
+    for old, new in [
+        ('metadata_file = "test/fixtures/reads_sheet.tsv"', 'metadata_file = "custom_sheet.tsv"'),
+        ('\nreads_sheet = ""\n', '\nreads_sheet = "custom_sheet.tsv"\n'),
+        ('cohort_samples = "S1 S2"', 'cohort_samples = "X1"'),
+        ('samples = ["S1", "S2"]', 'samples = ["X1"]'),
+    ]:
+        check(old in text, f"custom-sheet recipe anchor missing: {old!r}")
+        text = text.replace(old, new, 1)
+    main.write_text(text)
+    p = subprocess.run([OXO, "dry-run", "main.oxoflow", "--json"], cwd=str(root),
+                       text=True, capture_output=True, timeout=180)
+    check(p.returncode == 0, f"custom sheet dry-run failed: {p.stderr[-1500:]}")
+    combined = p.stdout + p.stderr
+    check("META-010" not in combined and "META-011" not in combined,
+          f"custom sheet recipe still emits metadata warnings: {p.stderr[-800:]}")
+    run = run_names(json.loads(p.stdout))
+    for required in ("fastp_sheet_cohort_X1", "spades_cohort_X1",
+                     "bowtie2_align_spades_sheet_cohort_X1",
+                     "ale_spades_cohort_X1", "multiqc"):
+        check(required in run, f"custom sheet plan missing {required}")
+    for off in ("spades_cohort_S1", "spades_cohort_S2", "fastp_cohort_S1"):
+        check(off not in run, f"custom sheet unexpectedly scheduled {off}")
+
+    # Alternative documented recipe: --samples @cohort.tsv replaces the
+    # inline sample group at run time (metadata_file/reads_sheet edits stay).
+    root2 = clone_repo(temp_dir("audit-custom-cohort-") / "repo")
+    (root2 / "custom_sheet.tsv").write_text(sheet_text)
+    cohort = root2 / "cohort.tsv"
+    cohort.write_text("name\tsamples\ncohort\tX1\n")
+    main2 = root2 / "main.oxoflow"
+    text = main2.read_text()
+    for old, new in [
+        ('metadata_file = "test/fixtures/reads_sheet.tsv"', 'metadata_file = "custom_sheet.tsv"'),
+        ('\nreads_sheet = ""\n', '\nreads_sheet = "custom_sheet.tsv"\n'),
+        ('cohort_samples = "S1 S2"', 'cohort_samples = "X1"'),
+    ]:
+        check(old in text, f"cohort-sheet recipe anchor missing: {old!r}")
+        text = text.replace(old, new, 1)
+    main2.write_text(text)
+    p2 = subprocess.run([OXO, "dry-run", "main.oxoflow", "--json",
+                         "--samples", f"@{cohort}"], cwd=str(root2),
+                        text=True, capture_output=True, timeout=180)
+    check(p2.returncode == 0, f"--samples @cohort.tsv dry-run failed: {p2.stderr[-1500:]}")
+    run2 = run_names(json.loads(p2.stdout))
+    for required in ("fastp_sheet_cohort_X1", "spades_cohort_X1", "multiqc"):
+        check(required in run2, f"cohort sheet plan missing {required}")
+    check("spades_cohort_S1" not in run2, "cohort sheet plan still scheduled S1")
+
+
 def test_anchor_removal_mutation_engine_038():
     """On 0.38 (when optional_skipped is reported), removing an anchor
     reproduces the #1667 skip; the static guard catches it on every engine."""
@@ -338,6 +416,14 @@ def test_anchor_removal_mutation_engine_038():
         print("  (engine has no optional_skipped field; static mutation covers)")
         return
     root = clone_repo(temp_dir("audit-plan-mut-multiqc-") / "repo")
+    # Enable GTDB-Tk so every results/ directory multiqc reads has an in-plan
+    # producer (with a gated-off producer the engine treats that dir as an
+    # external input and does not report the optional-any skip).
+    main_path = root / "main.oxoflow"
+    main_text = main_path.read_text()
+    main_text = main_text.replace('\ngtdb_db = ""\n', '\ngtdb_db = "test/fixtures/raw"\n', 1)
+    main_text = main_text.replace("\nrun_gtdbtk = false\n", "\nrun_gtdbtk = true\n", 1)
+    main_path.write_text(main_text)
     mod = root / "modules/06_taxonomy.oxoflow"
     text = mod.read_text()
     old = '    "assets/multiqc_config.yml",\n'
@@ -505,6 +591,8 @@ def main():
     tests = [
         test_static_optional_contract_and_mutations,
         test_default_plan_and_engine_boundary,
+        test_gtdbtk_plan_default_off_and_enabled,
+        test_custom_sheet_and_cohort_recipe,
         test_branch_plans_no_optional_skips,
         test_anchor_removal_mutation_engine_038,
         test_spades_and_megahit_twin_shells,

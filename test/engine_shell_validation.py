@@ -64,6 +64,7 @@ BASE_REPLACEMENTS = [
     ("\nmetaeuk_db = \"\"\n", '\nmetaeuk_db = "resources/metaeuk"\n'),
     ("\nbin_domain_classification = false\n", "\nbin_domain_classification = true\n"),
     ("\ngtdb_db = \"\"\n", '\ngtdb_db = "resources/gtdb"\n'),
+    ("\nrun_gtdbtk = false\n", "\nrun_gtdbtk = true\n"),
 ]
 
 VARIANTS = [

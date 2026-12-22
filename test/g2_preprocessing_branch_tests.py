@@ -290,7 +290,8 @@ def test_sheet_guard_and_phix_sheet_host_integration():
 def test_bigmag_summary():
     repl = [("generate_bigmag_file = false", "generate_bigmag_file = true"),
             ("run_checkm2 = false", "run_checkm2 = true"),
-            ("run_gunc = false", "run_gunc = true")]
+            ("run_gunc = false", "run_gunc = true"),
+            ("run_gtdbtk = false", "run_gtdbtk = true")]
     shell, _ = g2.shell_variant("bigmag_summary", repl)
     root = fresh("g2-bigmag-", bstubs.install_bigmag_python_stub)
     g2.write_file(root, "results/GenomeBinning/bin_summary.tsv", "bin\tcomp\nbin1\t95\n")

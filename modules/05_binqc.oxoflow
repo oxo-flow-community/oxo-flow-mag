@@ -3057,6 +3057,11 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}/ALE/{sample}-SPAdes_ALEoutput.txt"
+if ! command -v ALE >/dev/null 2>&1; then
+    echo "ale: ALE binary is missing from the workflow's ale environment. Build it once with 'bash scripts/build_ale.sh' from the workflow root (see README, ALE build); it targets the content-addressed env derived from envs/ale.yaml." 1>&2
+    exit 1
+fi
+
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-ale-spades-{sample}-XXXXXX")
 cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
@@ -3090,6 +3095,11 @@ shell = """
 set -euo pipefail
 wd=$(pwd)
 rm -f "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}/ALE/{sample}-MEGAHIT_ALEoutput.txt"
+if ! command -v ALE >/dev/null 2>&1; then
+    echo "ale: ALE binary is missing from the workflow's ale environment. Build it once with 'bash scripts/build_ale.sh' from the workflow root (see README, ALE build); it targets the content-addressed env derived from envs/ale.yaml." 1>&2
+    exit 1
+fi
+
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-ale-megahit-{sample}-XXXXXX")
 cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT

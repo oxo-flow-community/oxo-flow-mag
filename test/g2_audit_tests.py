@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""G2 scientific-audit regression tests for oxo-flow-mag.
+"""G2 branch regression tests for oxo-flow-mag.
 
 Every fixed finding has an executed test on the real rendered rule shell
 (or the real helper script), deterministic stub/input fixtures, and a
@@ -163,6 +163,8 @@ def test_multilane():
         ('\nreads_sheet = ""\n', '\nreads_sheet = "test/fixtures/reads_sheet.tsv"\n'),
         ('samples = ["S1", "S2"]',
          'samples = ["S1", "S2", "SE1", "IL1", "S1_lane1", "S1_lane2"]'),
+        ('\ngtdb_db = ""\n', '\ngtdb_db = "test/fixtures/raw"\n'),
+        ('\nrun_gtdbtk = false\n', '\nrun_gtdbtk = true\n'),
     ]
     root = make_variant(str(temp_dir("g2-lane-")), repl)
     plan = dryrun_plan(root, samples="S1,S2,SE1,IL1,S1_lane1,S1_lane2")
@@ -231,6 +233,8 @@ def test_multilane():
                         '\nreads_sheet = "test/fixtures/reads_sheet.tsv"\n', 1)
     main = main.replace('samples = ["S1", "S2"]',
                         'samples = ["S1", "S2", "SE1", "IL1", "S1_lane1", "S1_lane2"]', 1)
+    main = main.replace('\ngtdb_db = ""\n', '\ngtdb_db = "test/fixtures/raw"\n', 1)
+    main = main.replace('\nrun_gtdbtk = false\n', '\nrun_gtdbtk = true\n', 1)
     (mroot / "main.oxoflow").write_text(main)
     mod = mroot / "modules/02_assembly.oxoflow"
     text = mod.read_text()

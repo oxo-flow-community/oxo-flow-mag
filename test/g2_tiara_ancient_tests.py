@@ -258,7 +258,9 @@ def test_hybrid_pypolca_wiring():
     longreads = str(REPO / "test/fixtures/longreads_IL1.fastq.gz")
     repl = [('long_reads = ""', f'long_reads = "{longreads}"'),
             ("skip_spadeshybrid = true", "skip_spadeshybrid = false"),
-            ("run_pypolca = false", "run_pypolca = true")]
+            ("run_pypolca = false", "run_pypolca = true"),
+            ('\ngtdb_db = ""\n', '\ngtdb_db = "test/fixtures/raw"\n'),
+            ("\nrun_gtdbtk = false\n", "\nrun_gtdbtk = true\n")]
     vroot = g2.make_variant(g2.temp_dir("g2-hyb-plan-"), repl)
     plan = g2.dryrun_plan(vroot, samples="S1,S2")
     status = {p["name"]: p["status"] for p in plan["plan"]}
