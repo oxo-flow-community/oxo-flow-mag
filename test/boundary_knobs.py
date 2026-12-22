@@ -23,6 +23,8 @@ TEMP_ROOTS = []
 _DEFAULT = None
 _ALL_ON = None
 _ALL_ON_ROOT = None
+_GTDBTK = None
+_GTDBTK_ROOT = None
 
 KNOB_REPLACEMENTS = [
     ("bin_concoct_donotconcatlast = false", "bin_concoct_donotconcatlast = true"),
@@ -32,6 +34,8 @@ KNOB_REPLACEMENTS = [
     ("prokka_with_compliance = false", "prokka_with_compliance = true"),
     ('prokka_compliance_centre = ""', 'prokka_compliance_centre = "TEST"'),
     ("prokka_fast_mode = false", "prokka_fast_mode = true"),
+    ('\ngtdb_db = ""\n', '\ngtdb_db = "test/fixtures/raw"\n'),
+    ("\nrun_gtdbtk = false\n", "\nrun_gtdbtk = true\n"),
 ]
 
 
@@ -50,6 +54,19 @@ def all_on_shells():
         _ALL_ON_ROOT = make_variant(tmp, KNOB_REPLACEMENTS)
         _ALL_ON = render_shells("main.oxoflow", cwd=_ALL_ON_ROOT)
     return _ALL_ON, _ALL_ON_ROOT
+
+
+def gtdbtk_shells():
+    global _GTDBTK, _GTDBTK_ROOT
+    if _GTDBTK is None:
+        tmp = tempfile.mkdtemp(prefix="oxo-mag-gtdbtk-")
+        TEMP_ROOTS.append(tmp)
+        _GTDBTK_ROOT = make_variant(tmp, [
+            ('\ngtdb_db = ""\n', '\ngtdb_db = "test/fixtures/raw"\n'),
+            ("\nrun_gtdbtk = false\n", "\nrun_gtdbtk = true\n"),
+        ])
+        _GTDBTK = render_shells("main.oxoflow", cwd=_GTDBTK_ROOT)
+    return _GTDBTK
 
 
 def write_file(root, rel, data):
@@ -71,7 +88,7 @@ def gz_nonempty(path):
 
 def test_render_syntax_and_contracts():
     all_shells = [("default", default_shells()), ("all-on", all_on_shells()[0]),
-                  ("gated", gated_shells())]
+                  ("gtdbtk", gtdbtk_shells()), ("gated", gated_shells())]
     for label, shells in all_shells:
         for name, shell in shells.items():
             p = subprocess.run(["bash", "-n"], input=shell, text=True, capture_output=True)
@@ -115,7 +132,7 @@ def test_render_syntax_and_contracts():
         ("concoct_cutup_spades", all_on, ["cut_up_fasta.py", "$merge_last_args"], '[ "true" != "true" ]'),
         ("depths_spades", default_shells(), ["jgi_summarize_bam_contig_depths", "$pi_args"], '[ -n "" ]'),
         ("depths_spades", all_on, ["jgi_summarize_bam_contig_depths", "$pi_args"], '[ -n "0.95" ]'),
-        ("gtdbtk_spades_metabat2", default_shells(), ["gtdbtk classify_wf", "$full_tree_flag", "$place_species_flag"], '[ "false" = "true" ]'),
+        ("gtdbtk_spades_metabat2", gtdbtk_shells(), ["gtdbtk classify_wf", "$full_tree_flag", "$place_species_flag"], '[ "false" = "true" ]'),
         ("gtdbtk_spades_metabat2", all_on, ["gtdbtk classify_wf", "$full_tree_flag", "$place_species_flag"], '[ "true" = "true" ]'),
         ("prokka_spades_metabat2", default_shells(), ["prokka --metagenome $prokka_args"], 'prokka_args=""'),
         ("prokka_spades_metabat2", all_on, ["prokka --metagenome $prokka_args"], 'prokka_args="--compliant"'),
@@ -235,7 +252,7 @@ def test_shortread_percentidentity():
 
 
 def test_gtdbtk_knobs():
-    off = shell_for(default_shells(), "gtdbtk_spades_metabat2")
+    off = shell_for(gtdbtk_shells(), "gtdbtk_spades_metabat2")
     on, _ = all_on_shells()
     on_shell = shell_for(on, "gtdbtk_spades_metabat2")
 
@@ -491,7 +508,7 @@ def test_prokka_failclosed():
 
 
 def test_gtdbtk_failclosed():
-    shell = shell_for(default_shells(), "gtdbtk_spades_metabat2")
+    shell = shell_for(gtdbtk_shells(), "gtdbtk_spades_metabat2")
     for mode, label in [("fail_after_output", "tool failure"), ("missing_summary", "missing summary"),
                         ("fail_no_output", "no output")]:
         tmp = tempfile.mkdtemp(prefix="oxo-gtdbtk-fail-")
@@ -544,7 +561,7 @@ def test_cohort_guard():
     default_guard_lines = [ln for ln in out_default.splitlines() if "cohort_samples_guard" in ln]
     check(default_guard_lines and all("[skip" in ln for ln in default_guard_lines),
           f"default plan did not skip cohort_samples_guard: {default_guard_lines}")
-    check("Plan: would run: 134" in out_default, "default plan rule count changed")
+    check("Plan: would run: 120" in out_default, "default plan rule count changed")
     bad_tmp = tempfile.mkdtemp(prefix="oxo-cohort-bad-")
     TEMP_ROOTS.append(bad_tmp)
     bad_root = make_variant(bad_tmp, [('cohort_samples = "S1 S2"', 'cohort_samples = "S3 S4"')])
@@ -1823,6 +1840,69 @@ def test_concat_ale_depths_summary():
                 shutil.rmtree(tmp, ignore_errors=True)
 
 
+    # Missing ALE binary fails closed with an actionable build instruction.
+    shell = shell_for(default, "ale_spades")
+    tmp = tempfile.mkdtemp(prefix="oxo-ale-missing-")
+    try:
+        root = make_workdir(tmp)
+        write_file(root, "intermediates/binning/alignments/SPAdes/SPAdes-S1-S1.bam", "bam")
+        write_file_gz(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa.gz", ">c1\nACGTACGT\n")
+        out_rel = "results/Assembly/SPAdes/QC/S1/ALE/S1-SPAdes_ALEoutput.txt"
+        write_file(root, out_rel, "stale\n")
+        p = run_shell(shell, root, {"PATH": f"{root/'stubs'}:/usr/bin:/bin:/usr/sbin:/sbin"})
+        check(p.returncode != 0, "ale_spades without ALE binary did not fail")
+        check("build_ale.sh" in p.stderr and "missing from the workflow's ale environment" in p.stderr,
+              f"missing-ALE error not actionable: {p.stderr}")
+        check(not (root / out_rel).exists(), "missing-ALE failure left stale output")
+        assert_clean_tmp(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_ale_per_base_knob():
+    tmp = tempfile.mkdtemp(prefix="oxo-mag-ale-pb-")
+    TEMP_ROOTS.append(tmp)
+    root = make_variant(tmp, [("ale_per_base_output = false", "ale_per_base_output = true")])
+    for asm, rule, assembly in [
+        ("SPAdes", "ale_spades", "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa.gz"),
+        ("MEGAHIT", "ale_megahit", "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa.gz"),
+    ]:
+        out_rel = f"results/Assembly/{asm}/QC/S1/ALE/S1-{asm}_ALEoutput.txt"
+        bam = f"intermediates/binning/alignments/{asm}/{asm}-S1-S1.bam"
+        variants = [
+            ("default(false)", shell_for(default_shells(), rule, "S1"), True),
+            ("true", shell_for(render_shells("main.oxoflow", cwd=root, rule=rule), rule, "S1"), False),
+        ]
+        for label, shell, expect_nout in variants:
+            check("{config.ale_per_base_output}" not in shell,
+                  f"{rule} ({label}) has unrendered ale_per_base_output placeholder")
+            tweak = tempfile.mkdtemp(prefix=f"oxo-ale-pb-{rule}-")
+            try:
+                wroot = make_workdir(tweak)
+                stubs.install_concat_ale_summary_stubs(wroot / "stubs")
+                write_file(wroot, bam, "bam")
+                write_file_gz(wroot, assembly, ">c1\nACGTACGT\n")
+                write_file(wroot, out_rel, "stale\n")
+                p = run_shell(shell, wroot)
+                check(p.returncode == 0, f"{rule} ({label}) failed: {p.stderr}")
+                argsline = next(ln for ln in (wroot / "stub_args.txt").read_text().splitlines()
+                                if ln.startswith("ALE "))
+                toks = argsline.split()
+                check("--metagenome" in toks, f"{rule} ({label}) missing --metagenome: {argsline}")
+                if expect_nout:
+                    check("--nout" in toks, f"{rule} ({label}) missing --nout: {argsline}")
+                else:
+                    check("--nout" not in toks,
+                          f"{rule} ({label}) still passes --nout with per-base output: {argsline}")
+                check("-123.45" in (wroot / out_rel).read_text(),
+                      f"{rule} ({label}) ALE numeric output missing")
+                check("stale" not in (wroot / out_rel).read_text(),
+                      f"{rule} ({label}) stale output not cleared")
+                assert_clean_tmp(wroot)
+            finally:
+                shutil.rmtree(tweak, ignore_errors=True)
+
+
 def test_bowtie2_sheet_megahit_and_missing_read():
     tmp = tempfile.mkdtemp(prefix="oxo-sheet-mg-")
     TEMP_ROOTS.append(tmp)
@@ -1894,6 +1974,7 @@ TESTS = [
     test_gtdbtk_summary_and_dbprep,
     test_gated_binqc_branches,
     test_concat_ale_depths_summary,
+    test_ale_per_base_knob,
     test_bowtie2_sheet_megahit_and_missing_read,
     test_cohort_guard,
     test_sheet_align_pe_single,

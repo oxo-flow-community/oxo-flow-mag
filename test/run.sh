@@ -9,7 +9,8 @@
 #      honest paths, wired config knobs, sheet branches, mutations) plus an
 #      env-pin/container-directive audit.
 # An `oxo-flow run` end-to-end execution is still not performed here: it needs
-# the ~100 GB GTDB-Tk database and per-tool conda environments (see README).
+# the per-tool conda environments and the one-time ALE source build (and the
+# GTDB-Tk database only when run_gtdbtk=true; see README).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OXO=${OXO:-oxo-flow}
@@ -19,8 +20,36 @@ export OXO
 # rule when its complete output set already exists on disk. results/ is
 # gitignored, so leftovers from a previous live run silently flip those
 # assertions on re-runs (CI-fresh clones are unaffected) — start every suite
-# from a clean slate.
+# from a clean slate, but preserve and restore any pre-existing user outputs
+# (results/.oxo-flow/logs) instead of deleting them.
+source test/lib_preserve.sh
+TMP_TEST_FILES=()
+cleanup_on_exit() {
+    local rc=$?
+    local f
+    local restore_rc=0
+    if [ "${#TMP_TEST_FILES[@]}" -gt 0 ]; then
+        for f in "${TMP_TEST_FILES[@]}"; do rm -f -- "$f"; done
+    fi
+    restore_outputs || restore_rc=$?
+    if [ "$restore_rc" -ne 0 ]; then
+        echo "ERROR: test/run.sh cleanup could not restore all pre-existing outputs; backup preserved at ${OXO_PRESERVE_BACKUP:-unknown}" >&2
+        if [ "$rc" -eq 0 ]; then
+            exit "$restore_rc"
+        fi
+    fi
+    exit "$rc"
+}
+# Arm restoration before preserve_outputs: if a later path fails to move,
+# the trap restores the paths already backed up. The array guard above is
+# required under bash 3.2, where expanding an empty array with set -u
+# aborts the trap before restore_outputs can run.
+trap cleanup_on_exit EXIT
+preserve_outputs results .oxo-flow logs
 rm -rf results .oxo-flow logs
+
+echo "==> test-script output preservation self-test"
+bash test/preserve_outputs_test.sh
 
 echo "==> validate"
 "$OXO" validate main.oxoflow
@@ -48,23 +77,28 @@ echo "==> BigMAG branch: dry-run with generate_bigmag_file + run_gunc + run_chec
 # params.generate_bigmag_file and consumes BIN_SUMMARY.out.summary +
 # BIN_QC.out.gunc_summary. Its setup validation (main.nf:418-420) errors
 # unless --run_checkm2 and --run_gunc are set and BINQC/GTDB-Tk/QUAST/BUSCO
-# are not skipped. The port keeps BUSCO/QUAST/BINQC always on and GTDB-Tk
-# gated on run_gtdbtk (default true), so the flip enables the two gated
-# inputs; run_checkm is not required by upstream either.
+# are not skipped. The port keeps BUSCO/QUAST/BINQC always on and gates
+# GTDB-Tk on run_gtdbtk (default false), so this branch flip enables
+# run_gtdbtk + gtdb_db alongside the two GUNC/CheckM2 inputs; run_checkm is
+# not required by upstream either.
 bigmag_db=$(mktemp -d)
-mkdir -p "$bigmag_db/cat_db"
+mkdir -p "$bigmag_db/cat_db" "$bigmag_db/gtdb_db"
 sed -e 's/^generate_bigmag_file = false$/generate_bigmag_file = true/' \
     -e 's/^run_gunc = false$/run_gunc = true/' \
     -e 's/^run_checkm = false$/run_checkm = true/' \
     -e 's/^run_checkm2 = false$/run_checkm2 = true/' \
+    -e 's/^run_gtdbtk = false$/run_gtdbtk = true/' \
+    -e "s|^gtdb_db = \"\"\$|gtdb_db = \"$bigmag_db/gtdb_db\"|" \
     -e "s|^cat_db = \"\"\$|cat_db = \"$bigmag_db/cat_db\"|" \
     main.oxoflow > .bigmag-test-tmp.oxoflow
 grep -q '^generate_bigmag_file = true$' .bigmag-test-tmp.oxoflow
 grep -q '^run_gunc = true$' .bigmag-test-tmp.oxoflow
 grep -q '^run_checkm = true$' .bigmag-test-tmp.oxoflow
 grep -q '^run_checkm2 = true$' .bigmag-test-tmp.oxoflow
+grep -q '^run_gtdbtk = true$' .bigmag-test-tmp.oxoflow
+grep -q "^gtdb_db = \"$bigmag_db/gtdb_db\"$" .bigmag-test-tmp.oxoflow
 grep -q "^cat_db = \"$bigmag_db/cat_db\"$" .bigmag-test-tmp.oxoflow
-trap 'rm -f .bigmag-test-tmp.oxoflow' EXIT
+TMP_TEST_FILES+=(".bigmag-test-tmp.oxoflow")
 "$OXO" dry-run .bigmag-test-tmp.oxoflow --samples first:1 > /tmp/oxo-dryrun-bigmag-$$.txt 2>&1
 # Plan lines are plain rule names (no module prefix in this port)
 grep -qE "^[[:space:]]*[0-9]+\. bigmag_summary[^ ]*[[:space:]]+\[(run|RUN)(:[^]]*)?\]" /tmp/oxo-dryrun-bigmag-$$.txt \
@@ -73,9 +107,8 @@ if grep -qE "^[[:space:]]*[0-9]+\. bigmag_summary[^ ]*[[:space:]]+\[(run|RUN)(:[
     echo "BigMAG branch: bigmag_summary scheduled with default config"; exit 1
 fi
 rm -f .bigmag-test-tmp.oxoflow
-trap - EXIT
 rm -rf "$bigmag_db"
-echo "  bigmag_summary on when generate_bigmag_file is set; off by default"
+echo "  bigmag_summary on when generate_bigmag_file + run_gtdbtk + run_gunc + run_checkm2 are set; off by default"
 
 echo "==> Long-read QC branch: dry-run with long_reads + long_reads_qc"
 # Upstream LONGREAD_PREPROCESSING (subworkflows/local/preprocessing_longread):
@@ -90,7 +123,7 @@ sed -e 's|^long_reads = ""$|long_reads = "test/fixtures/longreads_IL1.fastq.gz"|
     main.oxoflow > .lrqc-test-tmp.oxoflow
 grep -q '^long_reads = "test/fixtures/longreads_IL1.fastq.gz"' .lrqc-test-tmp.oxoflow
 grep -q '^long_reads_qc = true' .lrqc-test-tmp.oxoflow
-trap 'rm -f .lrqc-test-tmp.oxoflow' EXIT
+TMP_TEST_FILES+=(".lrqc-test-tmp.oxoflow")
 "$OXO" dry-run .lrqc-test-tmp.oxoflow --samples first:1 > /tmp/oxo-dryrun-lrqc-$$.txt 2>&1
 grep -qE "^[[:space:]]*[0-9]+\. nanoplot_raw_lr[^ ]*[[:space:]]+\[(run|RUN)(:[^]]*)?\]" /tmp/oxo-dryrun-lrqc-$$.txt \
     || { echo "Long-read QC: nanoplot_raw_lr not scheduled"; exit 1; }
@@ -107,7 +140,6 @@ if grep -qE "^[[:space:]]*[0-9]+\. porechop_lr[^ ]*[[:space:]]+\[(run|RUN)(:[^]]
     echo "Long-read QC: porechop_lr scheduled despite porechop_abi default"; exit 1
 fi
 rm -f .lrqc-test-tmp.oxoflow
-trap - EXIT
 echo "  LR QC chain on when long_reads + long_reads_qc are set; off by default"
 
 echo "==> Hybrid assembly + pypolca branches"
@@ -118,22 +150,20 @@ echo "==> Hybrid assembly + pypolca branches"
 sed -e 's|^long_reads = ""$|long_reads = "test/fixtures/longreads_IL1.fastq.gz"|' \
     -e 's|^skip_spadeshybrid = true$|skip_spadeshybrid = false|' \
     main.oxoflow > .hybrid-test-tmp.oxoflow
-trap 'rm -f .hybrid-test-tmp.oxoflow' EXIT
+TMP_TEST_FILES+=(".hybrid-test-tmp.oxoflow")
 "$OXO" dry-run .hybrid-test-tmp.oxoflow --samples first:1 > /tmp/oxo-dryrun-hybrid-$$.txt 2>&1
 grep -qE "^[[:space:]]*[0-9]+\. spades_hybrid[^ ]*[[:space:]]+\[(run|RUN)(:[^]]*)?\]" /tmp/oxo-dryrun-hybrid-$$.txt \
     || { echo "hybrid branch: spades_hybrid not scheduled"; exit 1; }
 rm -f .hybrid-test-tmp.oxoflow
-trap - EXIT
 
 sed -e 's|^long_reads = ""$|long_reads = "test/fixtures/longreads_IL1.fastq.gz"|' \
     -e 's|^run_pypolca = false$|run_pypolca = true|' \
     main.oxoflow > .pypolca-test-tmp.oxoflow
-trap 'rm -f .pypolca-test-tmp.oxoflow' EXIT
+TMP_TEST_FILES+=(".pypolca-test-tmp.oxoflow")
 "$OXO" dry-run .pypolca-test-tmp.oxoflow --samples first:1 > /tmp/oxo-dryrun-pypolca-$$.txt 2>&1
 grep -qE "^[[:space:]]*[0-9]+\. pypolca[^ ]*[[:space:]]+\[(run|RUN)(:[^]]*)?\]" /tmp/oxo-dryrun-pypolca-$$.txt \
     || { echo "pypolca branch: pypolca not scheduled"; exit 1; }
 rm -f .pypolca-test-tmp.oxoflow
-trap - EXIT
 if grep -qE "^[[:space:]]*[0-9]+\. (spades_hybrid|pypolca)[^ ]*[[:space:]]+\[(run|RUN)(:[^]]*)?\]" /tmp/oxo-dryrun-$$.txt; then
     echo "hybrid/pypolca branch: rule scheduled with default config"; exit 1
 fi
@@ -143,13 +173,12 @@ echo "  spades_hybrid (skip_spadeshybrid=false) + pypolca (run_pypolca=true) on 
 # database path is the gate). Assert both per-assembler metaeuk rules schedule
 # when the db is set, and nothing metaeuk-related schedules by default.
 sed 's|^metaeuk_mmseqs_db = ""$|metaeuk_mmseqs_db = "test/fixtures/fake-mmseqs-db.tar.gz"|'     main.oxoflow > .metaeuk-test-tmp.oxoflow
-trap 'rm -f .metaeuk-test-tmp.oxoflow' EXIT
+TMP_TEST_FILES+=(".metaeuk-test-tmp.oxoflow")
 grep -q '^metaeuk_mmseqs_db = "test/fixtures/fake-mmseqs-db.tar.gz"$' .metaeuk-test-tmp.oxoflow
 "$OXO" dry-run .metaeuk-test-tmp.oxoflow --samples first:1 > /tmp/oxo-dryrun-metaeuk-$$.txt 2>&1
 grep -qE "^[[:space:]]*[0-9]+\. metaeuk_spades[^ ]*[[:space:]]+\[(run|RUN)(:[^]]*)?\]" /tmp/oxo-dryrun-metaeuk-$$.txt     || { echo "MetaEuk branch: metaeuk_spades not scheduled"; exit 1; }
 grep -qE "^[[:space:]]*[0-9]+\. metaeuk_megahit[^ ]*[[:space:]]+\[(run|RUN)(:[^]]*)?\]" /tmp/oxo-dryrun-metaeuk-$$.txt     || { echo "MetaEuk branch: metaeuk_megahit not scheduled"; exit 1; }
 rm -f .metaeuk-test-tmp.oxoflow
-trap - EXIT
 if grep -qE "^[[:space:]]*[0-9]+\. metaeuk_[^ ]*[[:space:]]+\[(run|RUN)(:[^]]*)?\]" /tmp/oxo-dryrun-$$.txt; then
     echo "MetaEuk branch: metaeuk rule scheduled with default config"; exit 1
 fi
@@ -171,7 +200,7 @@ sed -e 's|^reads_sheet = ""$|reads_sheet = "test/fixtures/reads_sheet.tsv"|' \
     main.oxoflow > .lane-merge-test-tmp.oxoflow
 grep -q '^reads_sheet = "test/fixtures/reads_sheet.tsv"$' .lane-merge-test-tmp.oxoflow
 grep -q '^samples = \["S1", "S2", "SE1", "IL1", "S1_lane1", "S1_lane2"\]$' .lane-merge-test-tmp.oxoflow
-trap 'rm -f .lane-merge-test-tmp.oxoflow' EXIT
+TMP_TEST_FILES+=(".lane-merge-test-tmp.oxoflow")
 "$OXO" dry-run .lane-merge-test-tmp.oxoflow --samples S1,S2,SE1,IL1,S1_lane1,S1_lane2 > /tmp/oxo-dryrun-lanemerge-$$.txt 2>&1
 if grep -q "optional inputs missing" /tmp/oxo-dryrun-lanemerge-$$.txt; then
     echo "Lane merge: optional-any rules skipped (oxo-flow #1667 boundary regression)"; exit 1
@@ -192,7 +221,6 @@ if grep -qE "^[[:space:]]*[0-9]+\. concat_lane_mate[12]_[^ ]*[[:space:]]+\[(run|
     echo "Lane merge: concat_lane_mate scheduled with default config"; exit 1
 fi
 rm -f .lane-merge-test-tmp.oxoflow
-trap - EXIT
 echo "  concat_lane_mate{1,2} instantiate for lane-named sheet ids; off by default"
 
 echo "==> fixture integrity (FASTQ pairs/lanes/interleaving, markers, sheet, reproducibility)"
@@ -201,13 +229,19 @@ python3 -B test/fixture_integrity.py
 echo "==> env-pin and container-directive audit"
 python3 -B test/env_pin_audit.py
 
+echo "==> ALE build script tests (env-name derivation, fail-closed resolution, isolated offline build)"
+python3 -B test/build_ale_test.py
+
+echo "==> usability documentation/metadata consistency guards"
+python3 -B test/usability_docs_test.py
+
 echo "==> executed boundary-stub tests (binning, bowtie2, prodigal, BUSCO, QUAST)"
 python3 -B test/boundary_tests.py
 
 echo "==> executed knob / sheet-branch / mutation tests and rendered-shell syntax"
 python3 -B test/boundary_knobs.py
 
-echo "==> G2 scientific-audit regressions (prefix globs, lanes, long-reads, pyDamage, MetaEuk/geNomad/CAT, DAS Tool, strict shells)"
+echo "==> G2 branch regression tests (prefix globs, lanes, long-reads, pyDamage, MetaEuk/geNomad/CAT, DAS Tool, strict shells)"
 python3 -B test/g2_audit_tests.py
 
 echo "==> G2 long-read branch tests (assemblers, minimap2, depths, three binners, QC tools)"
@@ -222,10 +256,10 @@ python3 -B test/g2_preprocessing_branch_tests.py
 echo "==> G2 Tiara/ancient-DNA/wiring tests (Tiara, ancient DNA, SPAdesHybrid/pypolca DAG)"
 python3 -B test/g2_tiara_ancient_tests.py
 
-echo "==> 2026-12-21 audit fixes (optional-any plan boundary, bbnorm twins, anchor mutations)"
+echo "==> optional-any plan boundary, bbnorm twins, anchor mutation tests"
 python3 -B test/audit_2026_12_22_tests.py
 
 echo "==> pinned-engine shell validation (all rendered rule shells)"
 python3 -B test/engine_shell_validation.py
 
-echo "PASS (static acceptance + gated flips + fixture integrity + executed boundary/knob/G2/mutation tests + env-pin audit)"
+echo "PASS (static acceptance + gated flips + fixture integrity + executed boundary/knob/G2/mutation tests + env-pin audit + ALE build and preservation tests)"

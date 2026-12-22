@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""G2 scientific-audit regression tests for oxo-flow-mag.
+"""G2 branch regression tests for oxo-flow-mag.
 
 Every fixed finding has an executed test on the real rendered rule shell
 (or the real helper script), deterministic stub/input fixtures, and a
@@ -13,6 +13,7 @@ import gzip
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -163,6 +164,8 @@ def test_multilane():
         ('\nreads_sheet = ""\n', '\nreads_sheet = "test/fixtures/reads_sheet.tsv"\n'),
         ('samples = ["S1", "S2"]',
          'samples = ["S1", "S2", "SE1", "IL1", "S1_lane1", "S1_lane2"]'),
+        ('\ngtdb_db = ""\n', '\ngtdb_db = "test/fixtures/raw"\n'),
+        ('\nrun_gtdbtk = false\n', '\nrun_gtdbtk = true\n'),
     ]
     root = make_variant(str(temp_dir("g2-lane-")), repl)
     plan = dryrun_plan(root, samples="S1,S2,SE1,IL1,S1_lane1,S1_lane2")
@@ -231,6 +234,8 @@ def test_multilane():
                         '\nreads_sheet = "test/fixtures/reads_sheet.tsv"\n', 1)
     main = main.replace('samples = ["S1", "S2"]',
                         'samples = ["S1", "S2", "SE1", "IL1", "S1_lane1", "S1_lane2"]', 1)
+    main = main.replace('\ngtdb_db = ""\n', '\ngtdb_db = "test/fixtures/raw"\n', 1)
+    main = main.replace('\nrun_gtdbtk = false\n', '\nrun_gtdbtk = true\n', 1)
     (mroot / "main.oxoflow").write_text(main)
     mod = mroot / "modules/02_assembly.oxoflow"
     text = mod.read_text()
@@ -431,6 +436,12 @@ def test_pydamage():
         sample="S1")
     tmp = temp_dir("g2-pyd-rule-")
     root = make_workdir(tmp)
+    # The rendered shell invokes `python`; install a local shim so the test
+    # does not depend on an ambient `python` executable (systems that only
+    # ship `python3` fail otherwise).
+    py_shim = root / "stubs" / "python"
+    py_shim.write_text("#!/bin/sh\nexec " + shlex.quote(sys.executable) + ' "$@"\n')
+    py_shim.chmod(0o755)
     write_file(root, "intermediates/ancient_dna/SPAdes/SPAdes-S1_pydamage_results.csv",
                "reference,mean,std\nc1,1.0,0.2\nc2,3.0,0.4\n")
     write_file(root, "intermediates/ancient_dna/SPAdes/SPAdes-S10_pydamage_results.csv",

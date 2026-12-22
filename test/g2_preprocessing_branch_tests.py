@@ -240,7 +240,10 @@ def test_phix_host_removal_branches():
         check(o1.exists() and read_gz(o1), f"host_removal_align {sample} unmapped missing")
         check(o2.exists() and read_gz(o2) == b"", f"host_removal_align {sample} _2 not empty gzip")
         args = (root / "stub_args.txt").read_text()
-        check("-U" in args and "-1" not in args, f"host_removal_align sheet {sample} wrong branch: {args}")
+        bowtie2_lines = [ln for ln in args.splitlines() if ln.startswith("bowtie2 ")]
+        toks = bowtie2_lines[-1].split() if bowtie2_lines else []
+        check("-U" in toks and "-1" not in toks,
+              f"host_removal_align sheet {sample} wrong branch: {args}")
         mut = shell.replace("single=1", "single=0", 1)
         p = run_shell(mut, root)
         check(p.returncode != 0, "host_removal_align single-stream mutation not caught")
@@ -290,7 +293,8 @@ def test_sheet_guard_and_phix_sheet_host_integration():
 def test_bigmag_summary():
     repl = [("generate_bigmag_file = false", "generate_bigmag_file = true"),
             ("run_checkm2 = false", "run_checkm2 = true"),
-            ("run_gunc = false", "run_gunc = true")]
+            ("run_gunc = false", "run_gunc = true"),
+            ("run_gtdbtk = false", "run_gtdbtk = true")]
     shell, _ = g2.shell_variant("bigmag_summary", repl)
     root = fresh("g2-bigmag-", bstubs.install_bigmag_python_stub)
     g2.write_file(root, "results/GenomeBinning/bin_summary.tsv", "bin\tcomp\nbin1\t95\n")
