@@ -59,13 +59,14 @@ expected_env_name() {
 
 # Resolve the environment prefix, enforcing that it is the declared env.
 find_env_prefix() {
-    local expected="$1" cand="" source="" found="" active=""
+    local expected="$1" cand="" source="" found="" active="" raw="" resolved=""
     if [ -n "${ENV_PREFIX_ARG:-}" ]; then
         cand="$ENV_PREFIX_ARG"; source="--env-prefix"
     elif [ -n "${ALE_ENV_PREFIX:-}" ]; then
         cand="$ALE_ENV_PREFIX"; source="ALE_ENV_PREFIX"
     fi
     if [ -n "$cand" ]; then
+        raw="$cand"
         cand="${cand%/}"
         if [ "$(basename "$cand")" != "$expected" ]; then
             echo "ERROR: $source points to '$cand', but envs/ale.yaml declares the content-addressed environment '$expected'." >&2
@@ -74,7 +75,11 @@ find_env_prefix() {
         fi
         [ -d "$cand" ] || { echo "ERROR: environment prefix does not exist: $cand" >&2; return 1; }
         # Canonicalize: build_ale runs make/install inside a scratch cd.
-        (cd "$cand" && pwd -P)
+        if ! resolved=$(cd "$cand" && pwd -P); then
+            echo "ERROR: cannot access environment prefix '$raw'; canonicalizing it failed." >&2
+            return 2
+        fi
+        printf '%s\n' "$resolved"
         return 0
     fi
     # An activated matching env is authoritative; an unrelated active env
@@ -82,7 +87,11 @@ find_env_prefix() {
     if [ -n "${CONDA_PREFIX:-}" ]; then
         active="${CONDA_PREFIX%/}"
         if [ "$(basename "$active")" = "$expected" ] && [ -d "$active" ]; then
-            (cd "$active" && pwd -P)
+            if ! resolved=$(cd "$active" && pwd -P); then
+                echo "ERROR: cannot access CONDA_PREFIX environment '$active'; canonicalizing it failed." >&2
+                return 2
+            fi
+            printf '%s\n' "$resolved"
             return 0
         fi
     fi
@@ -96,7 +105,11 @@ find_env_prefix() {
                 'import json,os,sys; exp=sys.argv[1]; [print(p) for p in json.load(sys.stdin).get("envs", []) if os.path.basename(p.rstrip("/")) == exp]' \
                 "$expected" 2>/dev/null | head -n1 || true)
             if [ -n "$found" ] && [ -d "$found" ]; then
-                (cd "$found" && pwd -P)
+                if ! resolved=$(cd "$found" && pwd -P); then
+                    echo "ERROR: cannot access environment prefix '$found' reported by conda env list; canonicalizing it failed." >&2
+                    return 2
+                fi
+                printf '%s\n' "$resolved"
                 return 0
             fi
         fi
@@ -216,8 +229,12 @@ if [ "$MODE" = "print" ]; then
     printf '%s\n' "$expected"
     exit 0
 fi
-if ! prefix=$(find_env_prefix "$expected"); then
-    if [ -z "${ENV_PREFIX_ARG:-}" ] && [ -z "${ALE_ENV_PREFIX:-}" ]; then
+find_rc=0
+prefix=$(find_env_prefix "$expected") || find_rc=$?
+if [ "$find_rc" -ne 0 ]; then
+    # Only a genuinely absent environment gets the creation hint; access /
+    # canonicalization failures already printed a specific error.
+    if [ "$find_rc" -eq 1 ] && [ -z "${ENV_PREFIX_ARG:-}" ] && [ -z "${ALE_ENV_PREFIX:-}" ]; then
         not_found_hint "$expected"
     fi
     exit 1

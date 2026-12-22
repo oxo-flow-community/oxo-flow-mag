@@ -27,10 +27,17 @@ TMP_TEST_FILES=()
 cleanup_on_exit() {
     local rc=$?
     local f
+    local restore_rc=0
     if [ "${#TMP_TEST_FILES[@]}" -gt 0 ]; then
         for f in "${TMP_TEST_FILES[@]}"; do rm -f -- "$f"; done
     fi
-    restore_outputs || true
+    restore_outputs || restore_rc=$?
+    if [ "$restore_rc" -ne 0 ]; then
+        echo "ERROR: test/run.sh cleanup could not restore all pre-existing outputs; backup preserved at ${OXO_PRESERVE_BACKUP:-unknown}" >&2
+        if [ "$rc" -eq 0 ]; then
+            exit "$restore_rc"
+        fi
+    fi
     exit "$rc"
 }
 # Arm restoration before preserve_outputs: if a later path fails to move,

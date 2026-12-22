@@ -4,6 +4,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import os
+import shlex
 import shutil
 import subprocess
 import tomllib
@@ -194,6 +195,11 @@ def test_ancient_dna_scripts_and_summary():
     # Two-sample summary over raw bins only, with DASTool refined bins present.
     shell, _ = g2.shell_variant("pydamage_bins_summary", repl)
     root = fresh("g2-anc-summary-")
+    # The rendered shell invokes `python`; provide a deterministic local shim
+    # so the test does not depend on an ambient `python` executable.
+    py_shim = root / "stubs" / "python"
+    py_shim.write_text("#!/bin/sh\nexec " + shlex.quote(sys.executable) + ' "$@"\n')
+    py_shim.chmod(0o755)
     for sample, contigs in (("S1", ["c1", "c2", "c3"]), ("S2", ["c4"])):
         rows = "reference,mean,std\n" + "".join(f"{c},1.0,0.2\n" for c in contigs)
         g2.write_file(root, f"intermediates/ancient_dna/SPAdes/SPAdes-{sample}_pydamage_results.csv", rows)

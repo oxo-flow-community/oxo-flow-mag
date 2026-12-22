@@ -256,6 +256,66 @@ def test_relative_paths_canonicalized():
           "missing ALE_TARBALL installed ALE")
 
 
+def cd_succeeds(path):
+    return subprocess.run(
+        ["bash", "-c", 'cd "$1"', "sh", str(path)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ).returncode == 0
+
+
+def test_inaccessible_env_prefix_fails_closed():
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        print("  SKIP test_inaccessible_env_prefix_fails_closed (running as root)")
+        return
+    root, home, tmp, fakebin = make_sandbox()
+    expected = expected_env_name(ENV_SPEC)
+    json_path = root / "envs.json"
+    install_conda_stub(fakebin, json_path)
+    prefix = make_env(root, expected, binaries=())
+    make_log = root / "make.log"
+    make_toolchain(prefix, make_log)
+
+    def assert_fails_closed(label, args, env):
+        os.chmod(prefix, 0)
+        try:
+            if cd_succeeds(prefix):
+                return False
+            p = run_script(SCRIPT, args, env)
+            check(p.returncode != 0, f"{label}: inaccessible prefix must fail")
+            check("cannot access" in p.stderr and "canonicaliz" in p.stderr,
+                  f"{label}: error must explain the inaccessible prefix: {p.stderr}")
+            check("--env-prefix ''" not in p.stderr
+                  and "ALE is not built in  (" not in p.stderr,
+                  f"{label}: must not continue with an empty prefix: {p.stderr}")
+            check("not found" not in p.stderr,
+                  f"{label}: must not misreport an inaccessible prefix as not found: {p.stderr}")
+            return True
+        finally:
+            os.chmod(prefix, 0o755)
+
+    checked = 0
+    env = clean_env(root, home, tmp, fakebin)
+    if assert_fails_closed("--env-prefix --check",
+                           ["--env-prefix", str(prefix), "--check"], env):
+        checked += 1
+    env_build = clean_env(root, home, tmp, fakebin,
+                          {"ALE_TARBALL": "missing.tar.gz"})
+    if assert_fails_closed("--env-prefix build",
+                           ["--env-prefix", str(prefix)], env_build):
+        checked += 1
+    env_conda = clean_env(root, home, tmp, fakebin,
+                          {"CONDA_PREFIX": str(prefix)})
+    if assert_fails_closed("CONDA_PREFIX --check", ["--check"], env_conda):
+        checked += 1
+    json_path.write_text(json.dumps({"envs": [str(prefix)]}))
+    env_discovered = clean_env(root, home, tmp, fakebin)
+    if assert_fails_closed("conda env list --check", ["--check"], env_discovered):
+        checked += 1
+    check(checked == 4,
+          f"inaccessible-prefix canonicalization test exercised {checked}/4 branches")
+    check(not make_log.exists(), "inaccessible prefix must fail before invoking make")
+
+
 def test_missing_env_actionable():
     root, home, tmp, fakebin = make_sandbox()
     json_path = root / "envs.json"
@@ -404,6 +464,7 @@ def main():
         test_help_complete,
         test_print_env_name,
         test_missing_env_actionable,
+        test_inaccessible_env_prefix_fails_closed,
         test_env_prefix_checks,
         test_relative_paths_canonicalized,
         test_build_flow_isolated_repo,

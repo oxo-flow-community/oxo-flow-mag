@@ -33,6 +33,11 @@ grep -qE '\$\{#TMP_TEST_FILES\[@\]\}.*-gt +0|TMP_TEST_FILES\[@\]\+' "$RUN" \
     || fail "run.sh must guard empty TMP_TEST_FILES expansion (bash 3.2 set -u)"
 grep -qE '\$\{#OXO_PRESERVE_PATHS\[@\]\}.*-gt +0|OXO_PRESERVE_PATHS\[@\]\+' "$LIB" \
     || fail "lib_preserve.sh must guard empty OXO_PRESERVE_PATHS expansion (bash 3.2 set -u)"
+if grep -qE 'restore_outputs *\|\| *true' "$RUN"; then
+    fail "run.sh must not swallow restore_outputs failures with '|| true'"
+fi
+grep -q 'backup preserved' "$RUN" \
+    || fail "run.sh cleanup must report a preserved backup when restore fails"
 
 # 2. Unit: preserve moves dirs aside; restore brings originals back and
 #    removes test outputs written in the meantime.
@@ -213,4 +218,87 @@ if find "$SANDBOX" -maxdepth 2 -name '.oxo-test-backup.*' | grep -q .; then
     fail "first-path preserve failure left a backup directory behind"
 fi
 
-echo "PASS preserve_outputs: run.sh preserves results/.oxo-flow/logs before cleanup and restores them on exit/failure (including real early/partial preserve failures)"
+write_restore_fail_shim() {
+    local shimdir="$1" fail_base="$2"
+    mkdir -p "$shimdir"
+    for tool in mv cp; do
+        if [ "$tool" = mv ]; then real="$REAL_MV"; else real="$REAL_CP"; fi
+        {
+            printf '%s\n' '#!/usr/bin/env bash' 'last=""' 'for arg in "$@"; do last="$arg"; done'
+            printf 'case "$last" in "./%s") exit 1;; esac\n' "$fail_base"
+            printf 'exec "%s" "$@"\n' "$real"
+        } > "$shimdir/$tool"
+        chmod +x "$shimdir/$tool"
+    done
+}
+
+# 9. Library-level restore-failure injection: restore_outputs must return
+#    nonzero, keep the backup directory, and still restore other paths.
+work5="$SANDBOX/env5"
+mkdir -p "$work5/results/sub" "$work5/.oxo-flow"
+printf 'keep-a\n' > "$work5/results/sub/out.txt"
+printf 'keep-b\n' > "$work5/.oxo-flow/state.json"
+write_restore_fail_shim "$SANDBOX/shim-restore-lib" results
+(
+    cd "$work5" || exit 1
+    source "$LIB"
+    preserve_outputs results .oxo-flow
+    backup="$OXO_PRESERVE_BACKUP"
+    [ -n "$backup" ] || exit 1
+    set +e
+    PATH="$SANDBOX/shim-restore-lib:$PATH" restore_outputs > "$work5/restore.err" 2>&1
+    rrc=$?
+    set -e
+    [ "$rrc" -ne 0 ] || exit 1
+    grep -q "backup preserved at $backup" "$work5/restore.err" || exit 1
+    [ "$OXO_PRESERVE_BACKUP" = "$backup" ] || exit 1
+    [ "$(cat "$backup/results/sub/out.txt")" = "keep-a" ] || exit 1
+    [ "$(cat .oxo-flow/state.json)" = "keep-b" ] || exit 1
+    rm -rf -- "$backup"
+) || fail "restore_outputs did not fail closed on an injected restore error"
+
+# 10. Real run.sh restore-failure injection: block restoration of results/
+#     while preserving everything, and verify the backup is retained and
+#     reported, other paths are restored, and the original exit status (7)
+#     is preserved.
+restore_fail="$SANDBOX/restore-fail"
+make_child_repo "$restore_fail"
+write_restore_fail_shim "$SANDBOX/shim-restore-results" results
+oxo7="$SANDBOX/oxo-exit7"
+printf '#!/usr/bin/env bash\nexit 7\n' > "$oxo7"
+chmod +x "$oxo7"
+set +e
+restore_err=$(cd "$restore_fail" && PATH="$SANDBOX/shim-restore-results:$PATH" OXO="$oxo7" "$CHILD_BASH" test/run.sh 2>&1)
+restore_rc=$?
+set -e
+[ "$restore_rc" -eq 7 ] \
+    || fail "restore failure did not preserve original exit status 7 (got $restore_rc)"
+case "$restore_err" in
+    *"unbound variable"*) fail "restore-failure trap hit unbound variable: $restore_err" ;;
+esac
+case "$restore_err" in
+    *"restoration incomplete"*) ;;
+    *) fail "restore failure was not reported: $restore_err" ;;
+esac
+case "$restore_err" in
+    *"test/run.sh cleanup could not restore all pre-existing outputs"*) ;;
+    *) fail "run.sh cleanup did not surface the restore failure: $restore_err" ;;
+esac
+[ ! -e "$restore_fail/results/sub/sentinel.txt" ] \
+    || fail "restore-failure injection unexpectedly restored results/"
+backup_dir=$(find "$SANDBOX" -maxdepth 2 -name '.oxo-test-backup.*' | head -n1 || true)
+[ -n "$backup_dir" ] \
+    || fail "restore failure deleted the backup directory (pre-existing results lost)"
+[ "$(cat "$backup_dir/results/sub/sentinel.txt" 2>/dev/null)" = "keep-a" ] \
+    || fail "preserved backup lost results/sub/sentinel.txt"
+case "$restore_err" in
+    *"$backup_dir"*) ;;
+    *) fail "restore failure did not report the preserved backup path: $restore_err" ;;
+esac
+[ "$(cat "$restore_fail/.oxo-flow/state.json" 2>/dev/null)" = "keep-b" ] \
+    || fail "restore failure prevented restoration of .oxo-flow/state.json"
+[ "$(cat "$restore_fail/logs/keep.log" 2>/dev/null)" = "keep-c" ] \
+    || fail "restore failure prevented restoration of logs/keep.log"
+rm -rf -- "$backup_dir"
+
+echo "PASS preserve_outputs: run.sh preserves results/.oxo-flow/logs before cleanup and restores them on exit/failure (including real early/partial preserve and restore-failure injection failures)"

@@ -34,19 +34,41 @@ preserve_outputs() {
 
 restore_outputs() {
     [ -n "$OXO_PRESERVE_BACKUP" ] || return 0
-    local base
+    local base backup="$OXO_PRESERVE_BACKUP" failed=0
     # Guard the empty-array expansion: bash 3.2 under set -u errors on
     # "${arr[@]}" when arr is empty (e.g. backup created, first move failed).
     if [ "${#OXO_PRESERVE_PATHS[@]}" -gt 0 ]; then
         for base in "${OXO_PRESERVE_PATHS[@]}"; do
-            rm -rf -- "./$base"
-            if [ -e "$OXO_PRESERVE_BACKUP/$base" ] || [ -L "$OXO_PRESERVE_BACKUP/$base" ]; then
-                mv -- "$OXO_PRESERVE_BACKUP/$base" "./$base" 2>/dev/null \
-                    || cp -a -- "$OXO_PRESERVE_BACKUP/$base" "./$base"
+            if ! rm -rf -- "./$base"; then
+                echo "ERROR: could not clear current './$base' before restoring it from $backup" >&2
+                failed=1
+                continue
+            fi
+            if [ -e "$backup/$base" ] || [ -L "$backup/$base" ]; then
+                if mv -- "$backup/$base" "./$base" 2>/dev/null; then
+                    :
+                elif cp -a -- "$backup/$base" "./$base" 2>/dev/null; then
+                    # Copy-back sufficed; keep the backup entry until every
+                    # path has been restored successfully.
+                    :
+                else
+                    echo "ERROR: could not restore '$base' from $backup" >&2
+                    failed=1
+                fi
+            else
+                echo "ERROR: backup entry '$base' is missing from $backup" >&2
+                failed=1
             fi
         done
     fi
-    rm -rf -- "$OXO_PRESERVE_BACKUP"
+    if [ "$failed" -ne 0 ]; then
+        echo "ERROR: pre-existing output restoration incomplete; backup preserved at $backup" >&2
+        return 1
+    fi
+    if ! rm -rf -- "$backup"; then
+        echo "ERROR: outputs restored but could not remove backup directory $backup" >&2
+        return 1
+    fi
     OXO_PRESERVE_BACKUP=""
     OXO_PRESERVE_PATHS=()
 }
