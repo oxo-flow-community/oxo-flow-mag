@@ -29,7 +29,10 @@ ENV_SPEC="$REPO_ROOT/envs/ale.yaml"
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+    # Print the whole leading comment block (description + all usage
+    # examples), stopping at the first non-comment line, so edits above do
+    # not silently truncate --help.
+    awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
 }
 
 sha256_file() {
@@ -56,7 +59,7 @@ expected_env_name() {
 
 # Resolve the environment prefix, enforcing that it is the declared env.
 find_env_prefix() {
-    local expected="$1" cand="" source="" found=""
+    local expected="$1" cand="" source="" found="" active=""
     if [ -n "${ENV_PREFIX_ARG:-}" ]; then
         cand="$ENV_PREFIX_ARG"; source="--env-prefix"
     elif [ -n "${ALE_ENV_PREFIX:-}" ]; then
@@ -70,14 +73,18 @@ find_env_prefix() {
             return 1
         fi
         [ -d "$cand" ] || { echo "ERROR: environment prefix does not exist: $cand" >&2; return 1; }
-        printf '%s\n' "$cand"
+        # Canonicalize: build_ale runs make/install inside a scratch cd.
+        (cd "$cand" && pwd -P)
         return 0
     fi
     # An activated matching env is authoritative; an unrelated active env
     # (e.g. base) is ignored in favour of discovery below.
-    if [ -n "${CONDA_PREFIX:-}" ] && [ "$(basename "${CONDA_PREFIX%/}")" = "$expected" ] && [ -d "$CONDA_PREFIX" ]; then
-        printf '%s\n' "${CONDA_PREFIX%/}"
-        return 0
+    if [ -n "${CONDA_PREFIX:-}" ]; then
+        active="${CONDA_PREFIX%/}"
+        if [ "$(basename "$active")" = "$expected" ] && [ -d "$active" ]; then
+            (cd "$active" && pwd -P)
+            return 0
+        fi
     fi
     local conda="${CONDA_EXE:-}"
     if [ -z "$conda" ]; then conda=$(command -v conda 2>/dev/null || true); fi
@@ -89,7 +96,7 @@ find_env_prefix() {
                 'import json,os,sys; exp=sys.argv[1]; [print(p) for p in json.load(sys.stdin).get("envs", []) if os.path.basename(p.rstrip("/")) == exp]' \
                 "$expected" 2>/dev/null | head -n1 || true)
             if [ -n "$found" ] && [ -d "$found" ]; then
-                printf '%s\n' "$found"
+                (cd "$found" && pwd -P)
                 return 0
             fi
         fi
@@ -121,7 +128,7 @@ check_env() {
 }
 
 build_ale() {
-    local prefix="$1" force="${2:-0}" bindir="$1/bin" tool build_dir
+    local prefix="$1" force="${2:-0}" bindir="$1/bin" tool build_dir tarball=""
     mkdir -p "$bindir"
     if [ "$force" != "1" ] && [ -x "$bindir/ALE" ] && [ -x "$bindir/synthReadGen" ]; then
         echo "ALE is already built in $bindir; use --force to rebuild."
@@ -134,14 +141,21 @@ build_ale() {
             return 1
         fi
     done
+    # Resolve a relative ALE_TARBALL before changing into build_dir.
+    if [ -n "${ALE_TARBALL:-}" ]; then
+        case "$ALE_TARBALL" in
+            /*) tarball="$ALE_TARBALL" ;;
+            *)  tarball="$PWD/$ALE_TARBALL" ;;
+        esac
+        [ -f "$tarball" ] || { echo "ERROR: ALE_TARBALL not found: $ALE_TARBALL" >&2; return 1; }
+    fi
     build_dir=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-build-ale-XXXXXX")
     cleanup_build() { rm -rf -- "$build_dir"; }
     trap cleanup_build EXIT
     (
         cd "$build_dir"
-        if [ -n "${ALE_TARBALL:-}" ]; then
-            [ -f "$ALE_TARBALL" ] || { echo "ERROR: ALE_TARBALL not found: $ALE_TARBALL" >&2; exit 1; }
-            cp -- "$ALE_TARBALL" ale.tar.gz
+        if [ -n "$tarball" ]; then
+            cp -- "$tarball" ale.tar.gz
         else
             curl -fsSL --retry 3 --retry-delay 2 -o ale.tar.gz \
                 "https://github.com/sc932/ALE/archive/${ALE_TAG}.tar.gz" \

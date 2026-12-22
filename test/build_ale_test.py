@@ -145,6 +145,117 @@ def test_print_env_name():
           f"expected env name {expected!r}, got {p.stdout.strip()!r}")
 
 
+def make_isolated_build_repo(root):
+    """Copy the build script/spec into a sandbox with a synthetic tarball."""
+    root = Path(root)
+    repo = root / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "envs").mkdir(parents=True)
+    (repo / "envs" / "ale.yaml").write_bytes(ENV_SPEC.read_bytes())
+    tarball = repo / "ALE-20180904.tar.gz"
+    with tarfile.open(tarball, "w:gz") as tf:
+        data = b"CFLAGS := -g -O3\nall:\n\t@true\n"
+        ti = tarfile.TarInfo("ALE-20180904/src/makefile")
+        ti.size = len(data)
+        tf.addfile(ti, io.BytesIO(data))
+    new_sha = sha256_file(tarball)
+    script = repo / "scripts" / "build_ale.sh"
+    script_text = re.sub(r'ALE_SHA="[0-9a-f]{64}"', f'ALE_SHA="{new_sha}"',
+                         SCRIPT.read_text(), count=1)
+    script.write_text(script_text)
+    script.chmod(0o755)
+    expected = expected_env_name(repo / "envs" / "ale.yaml")
+    check(expected == expected_env_name(ENV_SPEC), "copied spec changed env name")
+    return repo, tarball, expected
+
+
+def test_help_complete():
+    root, home, tmp, fakebin = make_sandbox()
+    p = run_script(SCRIPT, ["--help"], clean_env(root, home, tmp, fakebin))
+    check(p.returncode == 0, f"--help failed: {p.stderr}")
+    out = p.stdout
+    for needle in (
+        "Usage:",
+        "bash scripts/build_ale.sh [--env-prefix DIR] [--check|--print-env-name] [--force]",
+        "ALE_ENV_PREFIX=/path/to/ale-<hash8> bash scripts/build_ale.sh",
+        "ALE_TARBALL=/path/to/ALE-20180904.tar.gz bash scripts/build_ale.sh",
+        "bash scripts/build_ale.sh --check",
+    ):
+        check(needle in out, f"--help missing usage example {needle!r}: {out}")
+    last = out.rstrip().splitlines()[-1].strip()
+    check(last == "bash scripts/build_ale.sh --check   # verify ALE + synthReadGen are installed",
+          f"--help output appears truncated; last line: {last!r}")
+
+
+def test_relative_paths_canonicalized():
+    # Relative --env-prefix must resolve before the scratch build cd.
+    for label, use_flag in (("--env-prefix", True), ("ALE_ENV_PREFIX", False)):
+        root, home, tmp, fakebin = make_sandbox()
+        repo, tarball, expected = make_isolated_build_repo(root)
+        prefix = repo / "conda" / "envs" / expected
+        (prefix / "bin").mkdir(parents=True)
+        json_path = root / "envs.json"
+        json_path.write_text(json.dumps({"envs": []}))
+        install_conda_stub(fakebin, json_path)
+        make_log = root / "make.log"
+        make_toolchain(prefix, make_log)
+        rel_prefix = f"conda/envs/{expected}"
+        env = clean_env(root, home, tmp, fakebin, {"ALE_TARBALL": str(tarball)})
+        if use_flag:
+            args = ["--env-prefix", rel_prefix]
+        else:
+            env["ALE_ENV_PREFIX"] = rel_prefix
+            args = []
+        p = run_script(repo / "scripts" / "build_ale.sh", args, env, cwd=repo)
+        check(p.returncode == 0,
+              f"relative {label} build failed: {p.stderr}")
+        check((prefix / "bin" / "ALE").is_file(),
+              f"relative {label} did not install ALE into the prefix")
+        check((prefix / "bin" / "synthReadGen").is_file(),
+              f"relative {label} did not install synthReadGen")
+        check(make_log.read_text().count("built") == 1,
+              f"relative {label} make invocation count wrong")
+
+    # Relative ALE_TARBALL must resolve against the caller's cwd.
+    root, home, tmp, fakebin = make_sandbox()
+    repo, tarball, expected = make_isolated_build_repo(root)
+    prefix = repo / "conda" / "envs" / expected
+    (prefix / "bin").mkdir(parents=True)
+    json_path = root / "envs.json"
+    json_path.write_text(json.dumps({"envs": []}))
+    install_conda_stub(fakebin, json_path)
+    make_log = root / "make.log"
+    make_toolchain(prefix, make_log)
+    env = clean_env(root, home, tmp, fakebin,
+                    {"ALE_TARBALL": tarball.name})
+    p = run_script(repo / "scripts" / "build_ale.sh",
+                   ["--env-prefix", str(prefix)], env, cwd=repo)
+    check(p.returncode == 0, f"relative ALE_TARBALL build failed: {p.stderr}")
+    check((prefix / "bin" / "ALE").is_file(),
+          "relative ALE_TARBALL build did not install ALE")
+    check(make_log.read_text().count("built") == 1,
+          "relative ALE_TARBALL make invocation count wrong")
+
+    # A missing relative tarball fails clearly with the original path.
+    root, home, tmp, fakebin = make_sandbox()
+    repo, _tarball, expected = make_isolated_build_repo(root)
+    prefix = repo / "conda" / "envs" / expected
+    (prefix / "bin").mkdir(parents=True)
+    json_path = root / "envs.json"
+    json_path.write_text(json.dumps({"envs": []}))
+    install_conda_stub(fakebin, json_path)
+    make_toolchain(prefix, root / "make.log")
+    env = clean_env(root, home, tmp, fakebin,
+                    {"ALE_TARBALL": "missing-ale.tar.gz"})
+    p = run_script(repo / "scripts" / "build_ale.sh",
+                   ["--env-prefix", str(prefix)], env, cwd=repo)
+    check(p.returncode != 0, "missing relative ALE_TARBALL should fail")
+    check("ALE_TARBALL not found: missing-ale.tar.gz" in p.stderr,
+          f"missing relative ALE_TARBALL error unclear: {p.stderr}")
+    check(not (prefix / "bin" / "ALE").exists(),
+          "missing ALE_TARBALL installed ALE")
+
+
 def test_missing_env_actionable():
     root, home, tmp, fakebin = make_sandbox()
     json_path = root / "envs.json"
@@ -290,9 +401,11 @@ printf 'garbage\\n' > "$out"
 def main():
     tests = [
         test_static_and_defaults,
+        test_help_complete,
         test_print_env_name,
         test_missing_env_actionable,
         test_env_prefix_checks,
+        test_relative_paths_canonicalized,
         test_build_flow_isolated_repo,
         test_checksum_mismatch_and_download,
     ]

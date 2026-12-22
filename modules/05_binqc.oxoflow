@@ -3068,7 +3068,11 @@ trap cleanup_scratch EXIT
 cd "$scratch"
 own_bam=$(LC_ALL=C ls "$wd/intermediates/binning/alignments/SPAdes/SPAdes-{sample}-{sample}.bam")
 [ -n "$own_bam" ] && [ -s "$own_bam" ] || { echo "ale: missing own-readset bam for SPAdes-{sample}" 1>&2; exit 1; }
-ALE --metagenome --nout "$own_bam" "$wd/intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz" "{sample}-SPAdes_ALEoutput.txt"
+if [ "{config.ale_per_base_output}" = "true" ]; then
+    ALE --metagenome "$own_bam" "$wd/intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz" "{sample}-SPAdes_ALEoutput.txt"
+else
+    ALE --metagenome --nout "$own_bam" "$wd/intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz" "{sample}-SPAdes_ALEoutput.txt"
+fi
 [ -s "{sample}-SPAdes_ALEoutput.txt" ] || { echo "ale: missing/empty output for SPAdes-{sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}/ALE"
 mv "{sample}-SPAdes_ALEoutput.txt" "$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}/ALE/"
@@ -3106,7 +3110,11 @@ trap cleanup_scratch EXIT
 cd "$scratch"
 own_bam=$(LC_ALL=C ls "$wd/intermediates/binning/alignments/MEGAHIT/MEGAHIT-{sample}-{sample}.bam")
 [ -n "$own_bam" ] && [ -s "$own_bam" ] || { echo "ale: missing own-readset bam for MEGAHIT-{sample}" 1>&2; exit 1; }
-ALE --metagenome --nout "$own_bam" "$wd/intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz" "{sample}-MEGAHIT_ALEoutput.txt"
+if [ "{config.ale_per_base_output}" = "true" ]; then
+    ALE --metagenome "$own_bam" "$wd/intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz" "{sample}-MEGAHIT_ALEoutput.txt"
+else
+    ALE --metagenome --nout "$own_bam" "$wd/intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz" "{sample}-MEGAHIT_ALEoutput.txt"
+fi
 [ -s "{sample}-MEGAHIT_ALEoutput.txt" ] || { echo "ale: missing/empty output for MEGAHIT-{sample}" 1>&2; exit 1; }
 mkdir -p "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}/ALE"
 mv "{sample}-MEGAHIT_ALEoutput.txt" "$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}/ALE/"

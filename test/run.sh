@@ -23,16 +23,22 @@ export OXO
 # from a clean slate, but preserve and restore any pre-existing user outputs
 # (results/.oxo-flow/logs) instead of deleting them.
 source test/lib_preserve.sh
-preserve_outputs results .oxo-flow logs
 TMP_TEST_FILES=()
 cleanup_on_exit() {
     local rc=$?
     local f
-    for f in "${TMP_TEST_FILES[@]}"; do rm -f -- "$f"; done
+    if [ "${#TMP_TEST_FILES[@]}" -gt 0 ]; then
+        for f in "${TMP_TEST_FILES[@]}"; do rm -f -- "$f"; done
+    fi
     restore_outputs || true
     exit "$rc"
 }
+# Arm restoration before preserve_outputs: if a later path fails to move,
+# the trap restores the paths already backed up. The array guard above is
+# required under bash 3.2, where expanding an empty array with set -u
+# aborts the trap before restore_outputs can run.
 trap cleanup_on_exit EXIT
+preserve_outputs results .oxo-flow logs
 rm -rf results .oxo-flow logs
 
 echo "==> test-script output preservation self-test"

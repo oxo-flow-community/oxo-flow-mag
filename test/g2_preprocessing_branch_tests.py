@@ -240,7 +240,10 @@ def test_phix_host_removal_branches():
         check(o1.exists() and read_gz(o1), f"host_removal_align {sample} unmapped missing")
         check(o2.exists() and read_gz(o2) == b"", f"host_removal_align {sample} _2 not empty gzip")
         args = (root / "stub_args.txt").read_text()
-        check("-U" in args and "-1" not in args, f"host_removal_align sheet {sample} wrong branch: {args}")
+        bowtie2_lines = [ln for ln in args.splitlines() if ln.startswith("bowtie2 ")]
+        toks = bowtie2_lines[-1].split() if bowtie2_lines else []
+        check("-U" in toks and "-1" not in toks,
+              f"host_removal_align sheet {sample} wrong branch: {args}")
         mut = shell.replace("single=1", "single=0", 1)
         p = run_shell(mut, root)
         check(p.returncode != 0, "host_removal_align single-stream mutation not caught")

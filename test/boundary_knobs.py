@@ -1859,6 +1859,50 @@ def test_concat_ale_depths_summary():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_ale_per_base_knob():
+    tmp = tempfile.mkdtemp(prefix="oxo-mag-ale-pb-")
+    TEMP_ROOTS.append(tmp)
+    root = make_variant(tmp, [("ale_per_base_output = false", "ale_per_base_output = true")])
+    for asm, rule, assembly in [
+        ("SPAdes", "ale_spades", "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa.gz"),
+        ("MEGAHIT", "ale_megahit", "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa.gz"),
+    ]:
+        out_rel = f"results/Assembly/{asm}/QC/S1/ALE/S1-{asm}_ALEoutput.txt"
+        bam = f"intermediates/binning/alignments/{asm}/{asm}-S1-S1.bam"
+        variants = [
+            ("default(false)", shell_for(default_shells(), rule, "S1"), True),
+            ("true", shell_for(render_shells("main.oxoflow", cwd=root, rule=rule), rule, "S1"), False),
+        ]
+        for label, shell, expect_nout in variants:
+            check("{config.ale_per_base_output}" not in shell,
+                  f"{rule} ({label}) has unrendered ale_per_base_output placeholder")
+            tweak = tempfile.mkdtemp(prefix=f"oxo-ale-pb-{rule}-")
+            try:
+                wroot = make_workdir(tweak)
+                stubs.install_concat_ale_summary_stubs(wroot / "stubs")
+                write_file(wroot, bam, "bam")
+                write_file_gz(wroot, assembly, ">c1\nACGTACGT\n")
+                write_file(wroot, out_rel, "stale\n")
+                p = run_shell(shell, wroot)
+                check(p.returncode == 0, f"{rule} ({label}) failed: {p.stderr}")
+                argsline = next(ln for ln in (wroot / "stub_args.txt").read_text().splitlines()
+                                if ln.startswith("ALE "))
+                toks = argsline.split()
+                check("--metagenome" in toks, f"{rule} ({label}) missing --metagenome: {argsline}")
+                if expect_nout:
+                    check("--nout" in toks, f"{rule} ({label}) missing --nout: {argsline}")
+                else:
+                    check("--nout" not in toks,
+                          f"{rule} ({label}) still passes --nout with per-base output: {argsline}")
+                check("-123.45" in (wroot / out_rel).read_text(),
+                      f"{rule} ({label}) ALE numeric output missing")
+                check("stale" not in (wroot / out_rel).read_text(),
+                      f"{rule} ({label}) stale output not cleared")
+                assert_clean_tmp(wroot)
+            finally:
+                shutil.rmtree(tweak, ignore_errors=True)
+
+
 def test_bowtie2_sheet_megahit_and_missing_read():
     tmp = tempfile.mkdtemp(prefix="oxo-sheet-mg-")
     TEMP_ROOTS.append(tmp)
@@ -1930,6 +1974,7 @@ TESTS = [
     test_gtdbtk_summary_and_dbprep,
     test_gated_binqc_branches,
     test_concat_ale_depths_summary,
+    test_ale_per_base_knob,
     test_bowtie2_sheet_megahit_and_missing_read,
     test_cohort_guard,
     test_sheet_align_pe_single,

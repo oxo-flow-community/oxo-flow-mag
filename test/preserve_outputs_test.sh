@@ -25,6 +25,14 @@ grep -qE 'preserve_outputs +results +\.oxo-flow +logs' "$RUN" \
     || fail "run.sh must preserve results, .oxo-flow and logs"
 grep -q 'restore_outputs' "$RUN" || fail "run.sh does not call restore_outputs"
 grep -qE 'trap .*EXIT' "$RUN" || fail "run.sh has no EXIT trap for restore_outputs"
+trap_line=$(grep -nE '^ *trap +cleanup_on_exit +EXIT' "$RUN" | head -n1 | cut -d: -f1 || true)
+[ -n "$trap_line" ] || fail "run.sh does not trap cleanup_on_exit EXIT"
+[ "$trap_line" -lt "$preserve_line" ] \
+    || fail "EXIT trap (line $trap_line) must be armed before preserve_outputs (line $preserve_line)"
+grep -qE '\$\{#TMP_TEST_FILES\[@\]\}.*-gt +0|TMP_TEST_FILES\[@\]\+' "$RUN" \
+    || fail "run.sh must guard empty TMP_TEST_FILES expansion (bash 3.2 set -u)"
+grep -qE '\$\{#OXO_PRESERVE_PATHS\[@\]\}.*-gt +0|OXO_PRESERVE_PATHS\[@\]\+' "$LIB" \
+    || fail "lib_preserve.sh must guard empty OXO_PRESERVE_PATHS expansion (bash 3.2 set -u)"
 
 # 2. Unit: preserve moves dirs aside; restore brings originals back and
 #    removes test outputs written in the meantime.
@@ -103,4 +111,106 @@ ln -s target "$work4/results"
     [ "$(cat results/file.txt)" = "linked" ] || exit 1
 ) || fail "symlinked output directory not preserved/restored"
 
-echo "PASS preserve_outputs: run.sh preserves results/.oxo-flow/logs before cleanup and restores them on exit/failure"
+# 6. Real run.sh early-failure preservation test (not just the library).
+#    Executes the actual test/run.sh in a sandbox copy with a failing engine
+#    (fails at validate, before any test files exist) and checks all
+#    pre-existing outputs are restored. Run with /bin/bash (3.2 on macOS)
+#    when available to exercise the bash-3.2 empty-array behaviour.
+CHILD_BASH=/bin/bash
+[ -x "$CHILD_BASH" ] || CHILD_BASH=bash
+make_child_repo() {
+    local dir="$1"
+    mkdir -p "$dir/test"
+    cp "$RUN" "$dir/test/run.sh"
+    cp "$LIB" "$dir/test/lib_preserve.sh"
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$dir/test/preserve_outputs_test.sh"
+    chmod +x "$dir/test/run.sh" "$dir/test/preserve_outputs_test.sh"
+    : > "$dir/main.oxoflow"
+    mkdir -p "$dir/results/sub" "$dir/.oxo-flow" "$dir/logs"
+    printf 'keep-a\n' > "$dir/results/sub/sentinel.txt"
+    printf 'keep-b\n' > "$dir/.oxo-flow/state.json"
+    printf 'keep-c\n' > "$dir/logs/keep.log"
+}
+early="$SANDBOX/early"
+make_child_repo "$early"
+set +e
+early_err=$(cd "$early" && OXO=/usr/bin/false "$CHILD_BASH" test/run.sh 2>&1)
+early_rc=$?
+set -e
+[ "$early_rc" -ne 0 ] || fail "early-failure run.sh unexpectedly succeeded"
+case "$early_err" in
+    *"unbound variable"*) fail "run.sh early-failure trap hit unbound variable: $early_err" ;;
+esac
+[ "$(cat "$early/results/sub/sentinel.txt" 2>/dev/null)" = "keep-a" ] \
+    || fail "early-failure run.sh did not restore results/sub/sentinel.txt"
+[ "$(cat "$early/.oxo-flow/state.json" 2>/dev/null)" = "keep-b" ] \
+    || fail "early-failure run.sh did not restore .oxo-flow/state.json"
+[ "$(cat "$early/logs/keep.log" 2>/dev/null)" = "keep-c" ] \
+    || fail "early-failure run.sh did not restore logs/keep.log"
+if find "$SANDBOX" -maxdepth 2 -name '.oxo-test-backup.*' | grep -q .; then
+    fail "early-failure run.sh left a backup directory behind"
+fi
+
+# 7. Ordering test: trap armed before preserve_outputs. Force preserve_outputs
+#    to fail on the last path (logs) after earlier paths were moved; the EXIT
+#    trap must still restore those earlier paths, and logs must stay intact.
+REAL_MV=$(command -v mv)
+REAL_CP=$(command -v cp)
+write_fail_shim() {
+    local shimdir="$1" fail_name="$2"
+    mkdir -p "$shimdir"
+    for tool in mv cp; do
+        if [ "$tool" = mv ]; then real="$REAL_MV"; else real="$REAL_CP"; fi
+        {
+            printf '%s\n' '#!/usr/bin/env bash' 'last=""' 'for arg in "$@"; do last="$arg"; done'
+            printf 'case "$last" in */%s) exit 1;; esac\n' "$fail_name"
+            printf 'exec "%s" "$@"\n' "$real"
+        } > "$shimdir/$tool"
+        chmod +x "$shimdir/$tool"
+    done
+}
+partial="$SANDBOX/partial"
+make_child_repo "$partial"
+write_fail_shim "$SANDBOX/shim-logs" logs
+set +e
+partial_err=$(cd "$partial" && PATH="$SANDBOX/shim-logs:$PATH" OXO=/usr/bin/false "$CHILD_BASH" test/run.sh 2>&1)
+partial_rc=$?
+set -e
+[ "$partial_rc" -ne 0 ] || fail "partial-preserve failure run.sh unexpectedly succeeded"
+case "$partial_err" in
+    *"unbound variable"*) fail "partial-preserve trap hit unbound variable: $partial_err" ;;
+esac
+[ "$(cat "$partial/results/sub/sentinel.txt" 2>/dev/null)" = "keep-a" ] \
+    || fail "trap installed after preserve_outputs stranded results/ on partial preserve failure"
+[ "$(cat "$partial/.oxo-flow/state.json" 2>/dev/null)" = "keep-b" ] \
+    || fail "trap installed after preserve_outputs stranded .oxo-flow/ on partial preserve failure"
+[ "$(cat "$partial/logs/keep.log" 2>/dev/null)" = "keep-c" ] \
+    || fail "logs/ was damaged when its backup failed"
+if find "$SANDBOX" -maxdepth 2 -name '.oxo-test-backup.*' | grep -q .; then
+    fail "partial-preserve failure left a backup directory behind"
+fi
+
+# 8. First-path failure: backup directory exists but no path was recorded.
+#    restore_outputs must tolerate an empty OXO_PRESERVE_PATHS array.
+first="$SANDBOX/first"
+make_child_repo "$first"
+write_fail_shim "$SANDBOX/shim-results" results
+set +e
+first_err=$(cd "$first" && PATH="$SANDBOX/shim-results:$PATH" OXO=/usr/bin/false "$CHILD_BASH" test/run.sh 2>&1)
+first_rc=$?
+set -e
+[ "$first_rc" -ne 0 ] || fail "first-path preserve failure run.sh unexpectedly succeeded"
+case "$first_err" in
+    *"unbound variable"*) fail "first-path preserve failure hit unbound variable: $first_err" ;;
+esac
+[ "$(cat "$first/results/sub/sentinel.txt" 2>/dev/null)" = "keep-a" ] \
+    || fail "first-path preserve failure damaged results/"
+[ "$(cat "$first/.oxo-flow/state.json" 2>/dev/null)" = "keep-b" ] \
+    || fail "first-path preserve failure damaged .oxo-flow/"
+[ "$(cat "$first/logs/keep.log" 2>/dev/null)" = "keep-c" ] \
+    || fail "first-path preserve failure damaged logs/"
+if find "$SANDBOX" -maxdepth 2 -name '.oxo-test-backup.*' | grep -q .; then
+    fail "first-path preserve failure left a backup directory behind"
+fi
+
+echo "PASS preserve_outputs: run.sh preserves results/.oxo-flow/logs before cleanup and restores them on exit/failure (including real early/partial preserve failures)"

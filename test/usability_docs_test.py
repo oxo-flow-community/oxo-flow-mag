@@ -60,6 +60,56 @@ def test_readme_structure_and_commands():
     check("120 of 389 rules" in text, "README must state the current default/total rule counts")
 
 
+def test_usability_defect_guards():
+    text = README.read_text()
+    # GTDB R232 download recipe must use the working full_package path and
+    # write to the same path passed as gtdb_db.
+    good_url = ("https://data.gtdb.ecogenomic.org/releases/release232/232.0/"
+                "auxillary_files/gtdbtk_package/full_package/gtdbtk_r232_data.tar.gz")
+    bad_url = ("https://data.gtdb.ecogenomic.org/releases/release232/232.0/"
+               "auxillary_files/gtdbtk_package/gtdbtk_r232_data.tar.gz")
+    check(good_url in text, "README GTDB R232 recipe must use full_package/ URL")
+    check(bad_url not in text, "README still contains the 404 GTDB R232 URL")
+    check("-o /data/gtdbtk_r232_data.tar.gz" in text
+          and "gtdb_db=/data/gtdbtk_r232_data.tar.gz" in text,
+          "README GTDB curl output path must match gtdb_db path")
+    # Unported bin-size filters must be documented as no-op/not ported.
+    for key in ("bin_min_size", "bin_max_size"):
+        row = next((ln for ln in text.splitlines() if f"| `{key}` |" in ln), "")
+        check(row, f"README missing configuration row for {key}")
+        low = row.lower()
+        check("no-op" in low and "not ported" in low,
+              f"README must mark {key} as a no-op/not ported: {row}")
+    limitations = text.split("## Upstream fidelity and limitations", 1)[1]
+    limitations = limitations.split("## Test", 1)[0]
+    for key in ("bin_min_size", "bin_max_size"):
+        check(key in limitations and "not ported" in limitations,
+              f"README limitations must mention unported {key}")
+    check("not ported" in MAIN.read_text().lower(),
+          "main.oxoflow bin-size comment must warn the filter is not ported")
+    # ale_per_base_output must be documented as a real switch and wired into
+    # both ALE rule shells.
+    ale_row = next((ln for ln in text.splitlines()
+                    if "| `ale_per_base_output` |" in ln), "")
+    check(ale_row, "README missing ale_per_base_output configuration row")
+    check("--metagenome --nout" in ale_row
+          and "`true` passes `--metagenome`" in ale_row,
+          f"README ale_per_base_output row must document both flag sets: {ale_row}")
+    mod = (REPO / "modules" / "05_binqc.oxoflow").read_text()
+    check(mod.count("config.ale_per_base_output") == 2,
+          "both ALE rule shells must read config.ale_per_base_output")
+    # GUNC merge table requires both run_gunc and run_checkm.
+    check("`gunc_merge_checkm.tsv` (with `run_gunc=true` and `run_checkm=true`)" in text,
+          "README must state gunc_merge_checkm.tsv requires run_gunc=true and run_checkm=true")
+    check("`gunc_merge_checkm.tsv` (with `run_gunc=true`)" not in text,
+          "README still claims gunc_merge_checkm.tsv only needs run_gunc=true")
+    # Test prerequisites must mention a python executable (some rule shells
+    # call `python`, not only `python3`).
+    test_section = text.split("## Test", 1)[1]
+    check("`python` executable" in test_section and "python3" in test_section,
+          "README test prerequisites must mention the python executable requirement")
+
+
 def test_metadata_consistency():
     meta = json.loads(METADATA.read_text())
     desc = meta["description"]
@@ -141,8 +191,9 @@ def test_public_files_sanitized():
 
 
 def main():
-    for fn in (test_readme_structure_and_commands, test_metadata_consistency,
-               test_workflow_defaults, test_public_files_sanitized):
+    for fn in (test_readme_structure_and_commands, test_usability_defect_guards,
+               test_metadata_consistency, test_workflow_defaults,
+               test_public_files_sanitized):
         fn()
         print(f"  ok {fn.__name__}")
     print("PASS usability docs/metadata guards: structure, commands, config coverage, defaults, sanitization")

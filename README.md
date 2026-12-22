@@ -166,11 +166,11 @@ Represent lanes as separate paired-end sheet rows (`S1_lane1`, `S1_lane2`, ...) 
 
 ### GTDB-Tk database
 
-GTDB-Tk is gated by `run_gtdbtk` and is **off by default**. The pinned GTDB-Tk 2.7.2 expects the GTDB **R232** reference package (`gtdbtk_r232_data.tar.gz`; see the [GTDB R232 package directory](https://data.gtdb.ecogenomic.org/releases/release232/232.0/auxillary_files/gtdbtk_package/)):
+GTDB-Tk is gated by `run_gtdbtk` and is **off by default**. The pinned GTDB-Tk 2.7.2 expects the GTDB **R232** reference package (`gtdbtk_r232_data.tar.gz`; see the [GTDB R232 full package directory](https://data.gtdb.ecogenomic.org/releases/release232/232.0/auxillary_files/gtdbtk_package/full_package/)). The R232 directory also lists `split_package/` and `mockup_db/`; the full-package archive is the complete reference tree GTDB-Tk expects:
 
 ```bash
-curl -fL -o gtdbtk_r232_data.tar.gz \
-  https://data.gtdb.ecogenomic.org/releases/release232/232.0/auxillary_files/gtdbtk_package/gtdbtk_r232_data.tar.gz
+curl -fL -o /data/gtdbtk_r232_data.tar.gz \
+  https://data.gtdb.ecogenomic.org/releases/release232/232.0/auxillary_files/gtdbtk_package/full_package/gtdbtk_r232_data.tar.gz
 oxo-flow run main.oxoflow -j 8 run_gtdbtk=true gtdb_db=/data/gtdbtk_r232_data.tar.gz
 ```
 
@@ -199,8 +199,8 @@ All upstream `params` are exposed in the `[config]` section of [main.oxoflow](ma
 | `reads_sheet` | `""` | path to TSV | Sheet-mode switch; when set, `metadata_file` must point at the same TSV and sheet rules replace the default paired-end input pattern. |
 | `phix_reference` | `assets/data/GCA_002596845.1_ASM259684v1_genomic.fna.gz` | path | phiX genome bundled in the repo. |
 | `cohort_samples` | `"S1 S2"` | space-separated sample ids | Read-set ids aligned in group mode; default mode must stay `"S1 S2"` (`cohort_samples_guard`); sheet mode lists ordinary sheet ids plus merged base ids, never lane ids. |
-| `bin_min_size` | `0` | bp | Minimum bin size filter (0 disables). |
-| `bin_max_size` | `""` | bp; empty = no maximum | Maximum bin size filter. |
+| `bin_min_size` | `0` | bp | **No-op; not ported** — upstream's seqkit-based minimum bin size filter is not implemented; setting a value has no effect. |
+| `bin_max_size` | `""` | bp; empty = no maximum | **No-op; not ported** — upstream's seqkit-based maximum bin size filter is not implemented; setting a value has no effect. |
 | `min_contig_size` | `1500` | bp | MetaBinner contig length filter. |
 | `min_length_unbinned_contigs` | `1000000` | bp | Upstream unbinned-contig length threshold. |
 | `max_unbinned_contigs` | `100` | contigs | Upstream maximum unbinned contigs. |
@@ -280,7 +280,7 @@ All upstream `params` are exposed in the `[config]` section of [main.oxoflow](ma
 | `prokka_with_compliance` | `false` | bool | Adds `--compliant`; requires a non-empty `prokka_compliance_centre` (guard fails fast otherwise). |
 | `prokka_compliance_centre` | `""` | string | PROKKA `--centre` value. |
 | `prokka_fast_mode` | `false` | bool | Adds `--fast`. |
-| `ale_per_base_output` | `false` | bool | ALE default is `--metagenome --nout`; per-base output is not enabled by default. |
+| `ale_per_base_output` | `false` | bool | `false` passes `--metagenome --nout` (no per-base output); `true` passes `--metagenome` only, enabling ALE's per-base output. |
 
 ## Outputs and QC
 
@@ -290,7 +290,7 @@ All upstream `params` are exposed in the `[config]` section of [main.oxoflow](ma
 - `Assembly/{SPAdes,MEGAHIT}/` — assembly FASTA (gz), logs, `QC/{sample}/` with QUAST report files and `ALE/{sample}-{assembler}_ALEoutput.txt`.
 - `Annotation/Prodigal/{SPAdes,MEGAHIT}/{sample}/` — fna/gff/faa/all.txt (gz).
 - `Annotation/Prokka/{SPAdes,MEGAHIT}/` — per-bin PROKKA output.
-- `GenomeBinning/{binner}/bins/` and `.../unbinned/` — bins and contig chunks; `MetaBAT2/discarded/` and `MetaBinner/discarded/` — contigs rejected by the binners; `MetaBinner/unbinned/`; `CONCOCT/stats/`; `QC/BUSCO/.../` — BUSCO summaries; `QC/*.tsv` — concatenated summaries; `QC/CheckM/` (with `run_checkm=true`); `QC/CheckM2/` (with `run_checkm2=true`); `QC/GUNC/` + `gunc_merge_checkm.tsv` (with `run_gunc=true`); `DASTool/{bins,unbinned}/` (with `refine_bins_dastool=true`); `Tiara/` (with `bin_domain_classification=true`); `depths/bins/`; `bin_summary.tsv`.
+- `GenomeBinning/{binner}/bins/` and `.../unbinned/` — bins and contig chunks; `MetaBAT2/discarded/` and `MetaBinner/discarded/` — contigs rejected by the binners; `MetaBinner/unbinned/`; `CONCOCT/stats/`; `QC/BUSCO/.../` — BUSCO summaries; `QC/*.tsv` — concatenated summaries; `QC/CheckM/` (with `run_checkm=true`); `QC/CheckM2/` (with `run_checkm2=true`); `QC/GUNC/` (with `run_gunc=true`) + `gunc_merge_checkm.tsv` (with `run_gunc=true` and `run_checkm=true`); `DASTool/{bins,unbinned}/` (with `refine_bins_dastool=true`); `Tiara/` (with `bin_domain_classification=true`); `depths/bins/`; `bin_summary.tsv`.
 - `Taxonomy/GTDB-Tk/{assembler}/{binner}/{sample}/` and `Taxonomy/GTDB-Tk/gtdbtk_summary.tsv` — GTDB-Tk output trees and combined summary (with `run_gtdbtk=true`).
 - `Taxonomy/CAT/{assembler}/{binner}/{sample}/bins/` (with `cat_db`); `VirusIdentification/geNomad/{sample}/` (with `run_virus_identification=true`); `Taxonomy/Tiara/` and `GenomeBinning/Tiara/` (with `bin_domain_classification=true`); `GenomeBinning/BIgMAG/bigmag_summary.tsv` (with `generate_bigmag_file=true`); `Assembly/{FLYE,METAMDBG}/` and per-assembly long-read binning outputs (with `long_reads`).
 - `multiqc/multiqc_report.html` — final combined report.
@@ -344,7 +344,7 @@ The port follows nf-core/mag 5.5.0 resource labels (`conf/base.config`) and pinn
 | MetaBAT2 / MetaBinner / CONCOCT details | MetaBAT2 clamps `-m` to ≥1500 and passes `-i` as a file (never a directory); discarded `tooShort`/`lowDepth` contigs go to `GenomeBinning/{binner}/discarded/`; CONCOCT extraction creates its output dir, renames numeric cluster files to the upstream prefixed `.fa.gz` names, and validates staged bins; MetaBinner's contig filter uses `min_contig_size`. |
 | Other defaults | COMEBin gets no `-s large`; SemiBin2 `--environment` is passed only for single-sample cohorts; SPAdes requests 10 CPUs / 72 GB / 24 h; MultiQC uses `--force`; `bin_concoct_donotconcatlast`, `shortread_percentidentity`, and the PROKKA compliance/fast flags are wired into their rule commands. |
 | Default-mode cohort | Default paired-end alignment outputs are fixed to `S1`/`S2`; any other cohort shape or layout uses `reads_sheet` mode. |
-| Known limitations | GTDB-Tk is off by default until the R232 database is configured; ALE needs the one-time source build above; long-read `filtlong` short-reads-aided mode is not ported; pypolca covers three binners + QUAST (not all six binners/post-binning stages); `kaiju` and standalone `diamond` profiling are absent from upstream 5.5.0; upstream `SEQTK_MERGEPE` (`--mergemergedreads`) is not ported (separate multi-lane merge uses CAT_FASTQ concat semantics); upstream `diamond_table` is never supplied by the workflow; `run_gtdbtk=true` and the optional databases require large local references. |
+| Known limitations | GTDB-Tk is off by default until the R232 database is configured; ALE needs the one-time source build above; long-read `filtlong` short-reads-aided mode is not ported; pypolca covers three binners + QUAST (not all six binners/post-binning stages); `kaiju` and standalone `diamond` profiling are absent from upstream 5.5.0; upstream `SEQTK_MERGEPE` (`--mergemergedreads`) is not ported (separate multi-lane merge uses CAT_FASTQ concat semantics); upstream `diamond_table` is never supplied by the workflow; `bin_min_size`/`bin_max_size` are accepted for compatibility but not ported (no-op; the upstream seqkit bin-size filter is omitted); `run_gtdbtk=true` and the optional databases require large local references. |
 
 ## Test
 
@@ -353,7 +353,7 @@ bash test/run.sh                       # full offline suite; CI runs this on eve
 OXO=/path/to/oxo-flow bash test/run.sh # override the engine binary
 ```
 
-The suite needs `oxo-flow` on `PATH` (CI pins **v0.36.1**, the same version documented in Installation) and Python 3.11+ for the test scripts; no conda environments, databases or network access are required. **Pre-existing outputs are safe:** `test/run.sh` sources `test/lib_preserve.sh`, moves any existing `results/`, `.oxo-flow/` and `logs/` into a same-filesystem backup before starting from a clean tree, and restores them on exit (including on failure); `test/preserve_outputs_test.sh` verifies this round-trip and the static wiring, and runs at the start of every suite invocation.
+The suite needs `oxo-flow` on `PATH` (CI pins **v0.36.1**, the same version documented in Installation) and Python 3.11+ for the test scripts, including a `python` executable on `PATH` (some rendered rule shells invoke `python`; if your system only provides `python3`, add a `python -> python3` shim or install `python`). No conda environments, databases or network access are required. **Pre-existing outputs are safe:** `test/run.sh` sources `test/lib_preserve.sh`, moves any existing `results/`, `.oxo-flow/` and `logs/` into a same-filesystem backup before starting from a clean tree, and restores them on exit (including on failure); `test/preserve_outputs_test.sh` verifies this round-trip and the static wiring, and runs at the start of every suite invocation.
 
 The suite covers:
 

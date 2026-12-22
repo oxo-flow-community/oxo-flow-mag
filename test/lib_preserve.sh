@@ -35,13 +35,17 @@ preserve_outputs() {
 restore_outputs() {
     [ -n "$OXO_PRESERVE_BACKUP" ] || return 0
     local base
-    for base in "${OXO_PRESERVE_PATHS[@]}"; do
-        rm -rf -- "./$base"
-        if [ -e "$OXO_PRESERVE_BACKUP/$base" ] || [ -L "$OXO_PRESERVE_BACKUP/$base" ]; then
-            mv -- "$OXO_PRESERVE_BACKUP/$base" "./$base" 2>/dev/null \
-                || cp -a -- "$OXO_PRESERVE_BACKUP/$base" "./$base"
-        fi
-    done
+    # Guard the empty-array expansion: bash 3.2 under set -u errors on
+    # "${arr[@]}" when arr is empty (e.g. backup created, first move failed).
+    if [ "${#OXO_PRESERVE_PATHS[@]}" -gt 0 ]; then
+        for base in "${OXO_PRESERVE_PATHS[@]}"; do
+            rm -rf -- "./$base"
+            if [ -e "$OXO_PRESERVE_BACKUP/$base" ] || [ -L "$OXO_PRESERVE_BACKUP/$base" ]; then
+                mv -- "$OXO_PRESERVE_BACKUP/$base" "./$base" 2>/dev/null \
+                    || cp -a -- "$OXO_PRESERVE_BACKUP/$base" "./$base"
+            fi
+        done
+    fi
     rm -rf -- "$OXO_PRESERVE_BACKUP"
     OXO_PRESERVE_BACKUP=""
     OXO_PRESERVE_PATHS=()

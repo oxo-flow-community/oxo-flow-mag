@@ -13,6 +13,7 @@ import gzip
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -435,6 +436,12 @@ def test_pydamage():
         sample="S1")
     tmp = temp_dir("g2-pyd-rule-")
     root = make_workdir(tmp)
+    # The rendered shell invokes `python`; install a local shim so the test
+    # does not depend on an ambient `python` executable (systems that only
+    # ship `python3` fail otherwise).
+    py_shim = root / "stubs" / "python"
+    py_shim.write_text("#!/bin/sh\nexec " + shlex.quote(sys.executable) + ' "$@"\n')
+    py_shim.chmod(0o755)
     write_file(root, "intermediates/ancient_dna/SPAdes/SPAdes-S1_pydamage_results.csv",
                "reference,mean,std\nc1,1.0,0.2\nc2,3.0,0.4\n")
     write_file(root, "intermediates/ancient_dna/SPAdes/SPAdes-S10_pydamage_results.csv",

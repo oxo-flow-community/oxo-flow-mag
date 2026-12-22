@@ -132,8 +132,10 @@ host_removal_verysensitive = false
 bbnorm = false
 bbnorm_target = 100
 bbnorm_min = 5
-# Bin size filtering (upstream --bin_min_size / --bin_max_size; defaults
-# 0/null make the seqkit-based filter a no-op)
+# Bin size filtering (upstream --bin_min_size / --bin_max_size): defaults
+# 0/null are no-ops upstream, and the seqkit-based filter is NOT ported here.
+# The keys are accepted for upstream config compatibility; setting a
+# non-default value has no effect (see README limitations).
 bin_min_size = 0
 bin_max_size = ""
 min_contig_size = 1500
@@ -252,7 +254,8 @@ tiara_min_length = 3000
 prokka_with_compliance = false
 prokka_compliance_centre = ""
 prokka_fast_mode = false
-# ALE (upstream --ale_per_base_output default false -> --metagenome --nout)
+# ALE (upstream --ale_per_base_output; default false -> "--metagenome --nout",
+# true -> "--metagenome" only, enabling ALE per-base output)
 ale_per_base_output = false
 # Space-separated list of sample ids used by the binning-preparation
 # bowtie2 alignment rules (binning_map_mode='group': every assembly is
