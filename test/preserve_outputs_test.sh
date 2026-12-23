@@ -41,12 +41,37 @@ grep -qE 'restore_rc|restore_status' "$RUN" \
     || fail "test/run.sh does not capture restore_outputs failure status"
 
 # mag-specific static guard: dry-run plan scratch must live in a
-# trap-cleaned mktemp directory, never directly in /tmp.
+# trap-cleaned mktemp directory, never directly in /tmp. Any literal
+# /tmp/oxo- mention in run.sh is a leak: it covers every redirection
+# spelling (compact, spaced, fd-prefixed, append) and variable-indirected
+# assignments alike, while the legitimate template "${TMPDIR:-/tmp}/oxo-..."
+# separates /tmp from /oxo- with a brace so it never matches.
 grep -q 'DRYRUN_DIR=' "$RUN" \
     || fail "test/run.sh must create dry-run plan scratch under an isolated DRYRUN_DIR mktemp dir"
-if grep -qE '>/tmp/oxo-dryrun' "$RUN"; then
+if grep -qF '/tmp/oxo-' "$RUN"; then
     fail "test/run.sh still writes dry-run plan files directly to /tmp"
 fi
+# Mutation self-tests on a copy of run.sh: each historical leak spelling
+# (and a variable-assignment indirection) must trip the guard, and the
+# spaced form must demonstrably contain no compact occurrence so that only
+# the widened pattern catches it (the old guard missed it).
+guard_mut="$SANDBOX/guard-mut"
+mkdir -p "$guard_mut"
+sed 's|> "\$DRYRUN_DIR/oxo-dryrun-|> /tmp/oxo-dryrun-|g' "$RUN" > "$guard_mut/run-spaced.sh"
+grep -qF '/tmp/oxo-' "$guard_mut/run-spaced.sh" \
+    || fail "guard self-test: spaced /tmp/oxo-dryrun mutant was not caught"
+if grep -qE '>/tmp/oxo-dryrun' "$guard_mut/run-spaced.sh"; then
+    fail "guard self-test drift: spaced mutant unexpectedly contains a compact form"
+fi
+sed 's|> "\$DRYRUN_DIR/oxo-dryrun-|>/tmp/oxo-dryrun-|g' "$RUN" > "$guard_mut/run-compact.sh"
+grep -qF '/tmp/oxo-' "$guard_mut/run-compact.sh" \
+    || fail "guard self-test: compact /tmp/oxo-dryrun mutant was not caught"
+sed 's|> "\$DRYRUN_DIR/oxo-dryrun-|1> /tmp/oxo-dryrun-|g' "$RUN" > "$guard_mut/run-fd.sh"
+grep -qF '/tmp/oxo-' "$guard_mut/run-fd.sh" \
+    || fail "guard self-test: fd-prefixed /tmp/oxo-dryrun mutant was not caught"
+sed 's|> "\$DRYRUN_DIR/oxo-dryrun-|>> /tmp/oxo-dryrun-|g' "$RUN" > "$guard_mut/run-append.sh"
+grep -qF '/tmp/oxo-' "$guard_mut/run-append.sh" \
+    || fail "guard self-test: append /tmp/oxo-dryrun mutant was not caught"
 
 # 2. Unit: preserve moves all three dirs out; restore brings originals back,
 #    removes test-generated files, and leaves no backup/staging directory.
@@ -989,6 +1014,14 @@ exit 0
 EOF
     cat > "$sb/bin/oxo-flow" <<'EOF'
 #!/bin/sh
+# 9a probe: while the stub engine is serving a call, snapshot TMPDIR so the
+# harness can prove plan files live inside the DRYRUN_DIR mktemp directory
+# (and never directly under TMPDIR) at the moment they exist. SNAP_LOG is
+# exported only by the 9a control stage; unset elsewhere, so this is a no-op.
+if [ -n "${SNAP_LOG:-}" ] && [ -n "${TMPDIR:-}" ]; then
+    printf -- '--- oxo-flow %s ---\n' "$*" >> "$SNAP_LOG"
+    find "$TMPDIR" -mindepth 1 -maxdepth 2 >> "$SNAP_LOG" 2>/dev/null || true
+fi
 cmd="${1:-}"
 shift || true
 if [ "$cmd" = "validate" ] && [ -n "${STUB_FAIL_VALIDATE_RC:-}" ]; then
@@ -1070,14 +1103,18 @@ EOF
 }
 
 # 9a. Control: successful suite, restore succeeds; no temp configs, no plan
-#     scratch, and no backup/staging leftovers.
+#     scratch, and no backup/staging leftovers. Snapshots taken by the stub
+#     engine during the run prove plan files land inside DRYRUN_DIR while
+#     they exist, not merely that TMPDIR is empty afterwards.
 make_runsh_sandbox "$SANDBOX/run-ok"
+: > "$SANDBOX/run-ok/snapshots.log"
 set +e
 (
     cd "$SANDBOX/run-ok/repo"
     export PATH="$SANDBOX/run-ok/bin:$PATH"
     export OXO="$SANDBOX/run-ok/bin/oxo-flow"
     export TMPDIR="$SANDBOX/run-ok/tmp"
+    export SNAP_LOG="$SANDBOX/run-ok/snapshots.log"
     bash test/run.sh
 ) >"$SANDBOX/run-ok/out.txt" 2>&1
 run_ok_rc=$?
@@ -1097,6 +1134,24 @@ fi
 if find "$SANDBOX/run-ok/tmp" -mindepth 1 | grep -q .; then
     fail "run.sh left dry-run/scratch files behind in TMPDIR"
 fi
+# Executed DRYRUN_DIR assertions: the stub engine must have been invoked,
+# a plan file must have been observed inside the oxo-mag-dryrun.* directory
+# while it existed, and every observed scratch path must live inside that
+# directory (a mutant writing plans directly under TMPDIR fails here even
+# if it would clean up after itself).
+grep -q '^--- oxo-flow dry-run' "$SANDBOX/run-ok/snapshots.log" \
+    || fail "stub engine was never invoked during 9a; plan-location probe is inert"
+grep -q '/oxo-mag-dryrun\.[^/]*/oxo-dryrun-' "$SANDBOX/run-ok/snapshots.log" \
+    || fail "no plan file observed inside DRYRUN_DIR during the 9a dry-run"
+# Only plan-family scratch may never appear outside DRYRUN_DIR; other,
+# separately-managed suite scratch in TMPDIR (e.g. bigmag_db reference
+# staging) is legitimate while it exists and is covered by the
+# TMPDIR-empty-at-exit assertion below.
+stray_snap=$(grep -v '^--- ' "$SANDBOX/run-ok/snapshots.log" \
+    | grep -E 'oxo-dryrun' \
+    | grep -v '/oxo-mag-dryrun\.' || true)
+[ -z "$stray_snap" ] \
+    || fail "plan file observed outside DRYRUN_DIR during 9a: $stray_snap"
 if find "$SANDBOX/run-ok" -maxdepth 1 -name '.oxo-test-backup.*' | grep -q .; then
     fail "backup directory left behind after clean restore"
 fi
@@ -1133,6 +1188,11 @@ grep -qF "$(basename "$backup_ok")" "$SANDBOX/run-inject-ok/out.txt" \
 [ "$(cat "$backup_ok/.oxo-flow/state")" = "state" ] \
     && [ "$(cat "$backup_ok/logs/run.log")" = "log" ] \
     || fail "retained backup missing other preserved directories"
+# Abnormal exit (nonzero restore rc): the EXIT trap must still have removed
+# the DRYRUN_DIR plan scratch, leaving TMPDIR empty.
+if find "$SANDBOX/run-inject-ok/tmp" -mindepth 1 | grep -q .; then
+    fail "run.sh leaked dry-run/scratch files in TMPDIR on failing restore"
+fi
 
 # 9c. Failing suite status preserved while restore also fails.
 make_runsh_sandbox "$SANDBOX/run-inject-fail"
@@ -1160,5 +1220,9 @@ grep -qF "$(basename "$backup_fail")" "$SANDBOX/run-inject-fail/out.txt" \
     || fail "run.sh did not report retained backup path after suite failure"
 [ "$(cat "$backup_fail/results/orig.txt")" = "suite-preserved" ] \
     || fail "retained backup lost results after suite+restore failure"
+# Failing suite + failing restore: plan scratch must still be trap-cleaned.
+if find "$SANDBOX/run-inject-fail/tmp" -mindepth 1 | grep -q .; then
+    fail "run.sh leaked dry-run/scratch files in TMPDIR on suite+restore failure"
+fi
 
 echo "PASS: preserve_outputs safety checks (bash ${BASH_VERSION})"
