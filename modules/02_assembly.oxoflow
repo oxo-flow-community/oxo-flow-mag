@@ -161,28 +161,39 @@ output = [
 description = "Metagenomic assembly with SPAdes from the reads sheet (interleaved layout)"
 depends_on = ["phix_align_sheet"]
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/assembly/SPAdes {config.out_dir}/Assembly/SPAdes
-rm -rf .tmp/spades_{sample} && mkdir -p .tmp/spades_{sample} && cd .tmp/spades_{sample}
-ln -sf "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz" reads.fastq.gz
-spades.py \
-    --meta \
-    --threads {threads} \
-    --memory $(( {effective_memory_mb} / 1024 )) \
-    --12 reads.fastq.gz \
+out_gz="$wd/intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz"
+out_log="$wd/{config.out_dir}/Assembly/SPAdes/SPAdes-{sample}.spades.log"
+in_reads="$wd/{input[0]}"
+mkdir -p "$(dirname "$out_gz")" "$(dirname "$out_log")"
+rm -f -- "$out_gz" "$out_log"
+[ -f "$in_reads" ] || { echo "spades_interleaved_sheet: missing input $in_reads" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-spades-interleaved-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+ln -sf "$in_reads" reads.fastq.gz
+spades.py \\
+    --meta \\
+    --threads {threads} \\
+    --memory $(( {effective_memory_mb} / 1024 )) \\
+    --12 reads.fastq.gz \\
     -o ./
-[ $? -eq 0 ] || { echo "spades.py failed for {sample}" 1>&2; exit 1; }
 if [ ! -s scaffolds.fasta ]; then
+    # zero-contig assembly is a valid result channel (nf-core lets it
+    # flow through); emit the file so the declared output contract holds
     echo "spades produced no scaffolds for {sample}; emitting an empty assembly" 1>&2
     touch scaffolds.fasta
 fi
+[ -s spades.log ] || { echo "spades_interleaved_sheet: missing/empty spades.log for {sample}" 1>&2; exit 1; }
 mv spades.log SPAdes-{sample}.spades.log
 mv scaffolds.fasta SPAdes-{sample}.scaffolds.fa
 gzip -n SPAdes-{sample}.scaffolds.fa
-mv SPAdes-{sample}.scaffolds.fa.gz "$wd/intermediates/assembly/SPAdes/"
-mv SPAdes-{sample}.spades.log "$wd/{config.out_dir}/Assembly/SPAdes/"
-cd "$wd"
-rm -rf .tmp/spades_{sample}
+[ -s SPAdes-{sample}.scaffolds.fa.gz ] || { echo "spades_interleaved_sheet: missing compressed scaffolds for {sample}" 1>&2; exit 1; }
+mv SPAdes-{sample}.scaffolds.fa.gz "$out_gz"
+mv SPAdes-{sample}.spades.log "$out_log"
+[ -s "$out_gz" ] && [ -s "$out_log" ] || { echo "spades_interleaved_sheet: published outputs missing for {sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -332,26 +343,36 @@ output = [
 description = "Metagenomic assembly with MEGAHIT from the reads sheet (interleaved layout)"
 depends_on = ["phix_align_sheet"]
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/assembly/MEGAHIT {config.out_dir}/Assembly/MEGAHIT
-rm -rf .tmp/megahit_{sample} && mkdir -p .tmp/megahit_{sample} && cd .tmp/megahit_{sample}
-ln -sf "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz" reads.fastq.gz
-megahit \
-    -m $(( {effective_memory_mb} * 1048576 )) \
-    -t {threads} \
-    --12 reads.fastq.gz \
+out_gz="$wd/intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz"
+out_log="$wd/{config.out_dir}/Assembly/MEGAHIT/MEGAHIT-{sample}.log"
+in_reads="$wd/{input[0]}"
+mkdir -p "$(dirname "$out_gz")" "$(dirname "$out_log")"
+rm -f -- "$out_gz" "$out_log"
+[ -f "$in_reads" ] || { echo "megahit_interleaved_sheet: missing input $in_reads" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-megahit-interleaved-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+ln -sf "$in_reads" reads.fastq.gz
+megahit \\
+    -m $(( {effective_memory_mb} * 1048576 )) \\
+    -t {threads} \\
+    --12 reads.fastq.gz \\
     --out-prefix MEGAHIT-{sample}
-[ $? -eq 0 ] || { echo "megahit failed for {sample}" 1>&2; exit 1; }
-pigz \
-    --no-name \
-    -p {threads} \
-    megahit_out/*.fa \
+[ -f "megahit_out/MEGAHIT-{sample}.contigs.fa" ] || { echo "megahit_interleaved_sheet: missing contigs fasta for {sample}" 1>&2; exit 1; }
+[ -f "megahit_out/MEGAHIT-{sample}.log" ] || { echo "megahit_interleaved_sheet: missing log for {sample}" 1>&2; exit 1; }
+pigz \\
+    --no-name \\
+    -p {threads} \\
+    megahit_out/*.fa \\
     megahit_out/intermediate_contigs/*.fa
-mv megahit_out/* .
-mv MEGAHIT-{sample}.contigs.fa.gz "$wd/intermediates/assembly/MEGAHIT/"
-mv MEGAHIT-{sample}.log "$wd/{config.out_dir}/Assembly/MEGAHIT/"
-cd "$wd"
-rm -rf .tmp/megahit_{sample}
+[ -s "megahit_out/MEGAHIT-{sample}.contigs.fa.gz" ] || { echo "megahit_interleaved_sheet: missing compressed contigs for {sample}" 1>&2; exit 1; }
+[ -s "megahit_out/MEGAHIT-{sample}.log" ] || { echo "megahit_interleaved_sheet: missing/empty log for {sample}" 1>&2; exit 1; }
+mv "megahit_out/MEGAHIT-{sample}.contigs.fa.gz" "$out_gz"
+mv "megahit_out/MEGAHIT-{sample}.log" "$out_log"
+[ -s "$out_gz" ] && [ -s "$out_log" ] || { echo "megahit_interleaved_sheet: published outputs missing for {sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -378,26 +399,36 @@ output = [
 description = "Metagenomic assembly with MEGAHIT from the reads sheet (single-end layout)"
 depends_on = ["phix_align_sheet"]
 shell = """
+set -euo pipefail
 wd=$(pwd)
-mkdir -p intermediates/assembly/MEGAHIT {config.out_dir}/Assembly/MEGAHIT
-rm -rf .tmp/megahit_{sample} && mkdir -p .tmp/megahit_{sample} && cd .tmp/megahit_{sample}
-ln -sf "$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz" reads.fastq.gz
-megahit \
-    -m $(( {effective_memory_mb} * 1048576 )) \
-    -t {threads} \
-    -r reads.fastq.gz \
+out_gz="$wd/intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz"
+out_log="$wd/{config.out_dir}/Assembly/MEGAHIT/MEGAHIT-{sample}.log"
+in_reads="$wd/{input[0]}"
+mkdir -p "$(dirname "$out_gz")" "$(dirname "$out_log")"
+rm -f -- "$out_gz" "$out_log"
+[ -f "$in_reads" ] || { echo "megahit_single_sheet: missing input $in_reads" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-megahit-single-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+ln -sf "$in_reads" reads.fastq.gz
+megahit \\
+    -m $(( {effective_memory_mb} * 1048576 )) \\
+    -t {threads} \\
+    -r reads.fastq.gz \\
     --out-prefix MEGAHIT-{sample}
-[ $? -eq 0 ] || { echo "megahit failed for {sample}" 1>&2; exit 1; }
-pigz \
-    --no-name \
-    -p {threads} \
-    megahit_out/*.fa \
+[ -f "megahit_out/MEGAHIT-{sample}.contigs.fa" ] || { echo "megahit_single_sheet: missing contigs fasta for {sample}" 1>&2; exit 1; }
+[ -f "megahit_out/MEGAHIT-{sample}.log" ] || { echo "megahit_single_sheet: missing log for {sample}" 1>&2; exit 1; }
+pigz \\
+    --no-name \\
+    -p {threads} \\
+    megahit_out/*.fa \\
     megahit_out/intermediate_contigs/*.fa
-mv megahit_out/* .
-mv MEGAHIT-{sample}.contigs.fa.gz "$wd/intermediates/assembly/MEGAHIT/"
-mv MEGAHIT-{sample}.log "$wd/{config.out_dir}/Assembly/MEGAHIT/"
-cd "$wd"
-rm -rf .tmp/megahit_{sample}
+[ -s "megahit_out/MEGAHIT-{sample}.contigs.fa.gz" ] || { echo "megahit_single_sheet: missing compressed contigs for {sample}" 1>&2; exit 1; }
+[ -s "megahit_out/MEGAHIT-{sample}.log" ] || { echo "megahit_single_sheet: missing/empty log for {sample}" 1>&2; exit 1; }
+mv "megahit_out/MEGAHIT-{sample}.contigs.fa.gz" "$out_gz"
+mv "megahit_out/MEGAHIT-{sample}.log" "$out_log"
+[ -s "$out_gz" ] && [ -s "$out_log" ] || { echo "megahit_single_sheet: published outputs missing for {sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -583,10 +614,22 @@ description = "Decompress the SPAdes assembly (upstream GUNZIP on SPAdes output)
 shell = """
 set -euo pipefail
 wd=$(pwd)
-rm -f "$wd/{output[0]}"
-mkdir -p "$(dirname "$wd/{output[0]}")"
-gzip -cdf "$wd/{input[0]}" > "$wd/{output[0]}"
-[ -f "$wd/{output[0]}" ] || { echo "gunzip: missing output {output[0]}" 1>&2; exit 1; }
+in_file="$wd/{input[0]}"
+out="$wd/{output[0]}"
+mkdir -p "$(dirname "$out")"
+in_real=$(readlink -f -- "$in_file" 2>/dev/null || printf '%s\\n' "$in_file")
+out_real=$(readlink -f -- "$out" 2>/dev/null || printf '%s\\n' "$out")
+[ "$in_real" != "$out_real" ] || { echo "gunzip_spades: input path equals output: $in_file" 1>&2; exit 1; }
+rm -f -- "$out"
+[ -f "$in_file" ] || { echo "gunzip_spades: missing input $in_file" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunzip-spades-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+tmp="$scratch/$(basename "$out")"
+gzip -cd "$in_file" > "$tmp"
+[ -f "$tmp" ] || { echo "gunzip_spades: missing staged output for {sample}" 1>&2; exit 1; }
+mv "$tmp" "$out"
+[ -f "$out" ] || { echo "gunzip_spades: published output missing {output[0]}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -606,10 +649,22 @@ description = "Decompress the MEGAHIT assembly (upstream GUNZIP on MEGAHIT outpu
 shell = """
 set -euo pipefail
 wd=$(pwd)
-rm -f "$wd/{output[0]}"
-mkdir -p "$(dirname "$wd/{output[0]}")"
-gzip -cdf "$wd/{input[0]}" > "$wd/{output[0]}"
-[ -f "$wd/{output[0]}" ] || { echo "gunzip: missing output {output[0]}" 1>&2; exit 1; }
+in_file="$wd/{input[0]}"
+out="$wd/{output[0]}"
+mkdir -p "$(dirname "$out")"
+in_real=$(readlink -f -- "$in_file" 2>/dev/null || printf '%s\\n' "$in_file")
+out_real=$(readlink -f -- "$out" 2>/dev/null || printf '%s\\n' "$out")
+[ "$in_real" != "$out_real" ] || { echo "gunzip_megahit: input path equals output: $in_file" 1>&2; exit 1; }
+rm -f -- "$out"
+[ -f "$in_file" ] || { echo "gunzip_megahit: missing input $in_file" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-gunzip-megahit-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+tmp="$scratch/$(basename "$out")"
+gzip -cd "$in_file" > "$tmp"
+[ -f "$tmp" ] || { echo "gunzip_megahit: missing staged output for {sample}" 1>&2; exit 1; }
+mv "$tmp" "$out"
+[ -f "$out" ] || { echo "gunzip_megahit: published output missing {output[0]}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -642,11 +697,13 @@ description = "QUAST QC of the SPAdes assembly (upstream QUAST)"
 shell = """
 set -euo pipefail
 wd=$(pwd)
-[ -s "$wd/{input[0]}" ] || { echo "quast: missing/empty assembly {input[0]}" 1>&2; exit 1; }
 outdir="$wd/{config.out_dir}/Assembly/SPAdes/QC/{sample}"
+# clear rule-scoped outputs before validating inputs: a failed rerun must not
+# leave stale QUAST results behind
 rm -rf "$outdir"
-rm -f "$wd/intermediates/assembly/quast/SPAdes-{sample}.report_rawassemblies.tsv"
+rm -f -- "$wd/intermediates/assembly/quast/SPAdes-{sample}.report_rawassemblies.tsv"
 mkdir -p "$wd/intermediates/assembly/quast"
+[ -s "$wd/{input[0]}" ] || { echo "quast: missing/empty assembly {input[0]}" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-spades-{sample}-XXXXXX")
 cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
@@ -699,11 +756,13 @@ description = "QUAST QC of the MEGAHIT assembly (upstream QUAST)"
 shell = """
 set -euo pipefail
 wd=$(pwd)
-[ -s "$wd/{input[0]}" ] || { echo "quast: missing/empty assembly {input[0]}" 1>&2; exit 1; }
 outdir="$wd/{config.out_dir}/Assembly/MEGAHIT/QC/{sample}"
+# clear rule-scoped outputs before validating inputs: a failed rerun must not
+# leave stale QUAST results behind
 rm -rf "$outdir"
-rm -f "$wd/intermediates/assembly/quast/MEGAHIT-{sample}.report_rawassemblies.tsv"
+rm -f -- "$wd/intermediates/assembly/quast/MEGAHIT-{sample}.report_rawassemblies.tsv"
 mkdir -p "$wd/intermediates/assembly/quast"
+[ -s "$wd/{input[0]}" ] || { echo "quast: missing/empty assembly {input[0]}" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-quast-megahit-{sample}-XXXXXX")
 cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT

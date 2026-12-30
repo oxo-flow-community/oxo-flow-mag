@@ -42,9 +42,27 @@ output = [
 ]
 description = "Run FastQC on the raw reads (upstream FASTQC_RAW)"
 shell = """
+set -euo pipefail
+wd=$(pwd)
+in1="{input[0]}"
+in2="{input[1]}"
+case "$in1" in /*) ;; *) in1="$wd/$in1" ;; esac
+case "$in2" in /*) ;; *) in2="$wd/$in2" ;; esac
+out1="$wd/{output[0]}"
+out2="$wd/{output[1]}"
+mkdir -p "$(dirname "$out1")"
+# Clear rule-scoped declared outputs first: a failed rerun must never leave
+# stale HTML files that look fresh.
+rm -f -- "$out1" "$out2"
+[ -f "$in1" ] || { echo "fastqc_raw: missing R1 input $in1" 1>&2; exit 1; }
+[ -f "$in2" ] || { echo "fastqc_raw: missing R2 input $in2" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-fastqc-raw-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
 # upstream renames reads to <prefix>_1/2.fastq.gz for consistent MultiQC naming
-ln -sf {input[0]} {sample}_run1_raw_1.fastq.gz
-ln -sf {input[1]} {sample}_run1_raw_2.fastq.gz
+ln -sf "$in1" {sample}_run1_raw_1.fastq.gz
+ln -sf "$in2" {sample}_run1_raw_2.fastq.gz
 # --memory = task.memory (12G) / task.cpus (2) in MB (label process_low)
 fastqc \\
     --quiet \\
@@ -52,9 +70,11 @@ fastqc \\
     --memory $(( {effective_memory_mb} / 4 )) \\
     {sample}_run1_raw_1.fastq.gz \\
     {sample}_run1_raw_2.fastq.gz
-mkdir -p {config.out_dir}/QC_shortreads/fastqc
-mv {sample}_run1_raw_1_fastqc.html {output[0]}
-mv {sample}_run1_raw_2_fastqc.html {output[1]}
+[ -s {sample}_run1_raw_1_fastqc.html ] || { echo "fastqc_raw: missing/empty HTML for {sample} R1" 1>&2; exit 1; }
+[ -s {sample}_run1_raw_2_fastqc.html ] || { echo "fastqc_raw: missing/empty HTML for {sample} R2" 1>&2; exit 1; }
+mv {sample}_run1_raw_1_fastqc.html "$out1"
+mv {sample}_run1_raw_2_fastqc.html "$out2"
+[ -s "$out1" ] && [ -s "$out2" ] || { echo "fastqc_raw: published HTML missing for {sample}" 1>&2; exit 1; }
 # the fastqc zip archives stay in the rule scratch dir: upstream FASTQC_RAW
 # publishes *.html only (conf/modules.config)
 """
@@ -81,16 +101,32 @@ output = [
 ]
 description = "Run FastQC on the phiX-removed reads from the reads sheet (upstream FASTQC_TRIMMED, single/interleaved branch)"
 shell = """
-mkdir -p {config.out_dir}/QC_shortreads/fastqc
-ln -sf {input[0]} {sample}_run1_trimmed_1.fastq.gz
-ln -sf {input[0]} {sample}_run1_trimmed_2.fastq.gz
+set -euo pipefail
+wd=$(pwd)
+in="{input[0]}"
+case "$in" in /*) ;; *) in="$wd/$in" ;; esac
+out1="$wd/{output[0]}"
+out2="$wd/{output[1]}"
+mkdir -p "$(dirname "$out1")"
+rm -f -- "$out1" "$out2"
+[ -f "$in" ] || { echo "fastqc_trimmed_sheet: missing phiX-removed reads $in" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-fastqc-trimmed-sheet-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+ln -sf "$in" {sample}_run1_trimmed_1.fastq.gz
+ln -sf "$in" {sample}_run1_trimmed_2.fastq.gz
 fastqc \
     --quiet \
     --threads {threads} \
     --memory $(( {effective_memory_mb} / 4 )) \
     {sample}_run1_trimmed_1.fastq.gz
-mv {sample}_run1_trimmed_1_fastqc.html {output[0]}
-cp {output[0]} {output[1]}
+[ -s {sample}_run1_trimmed_1_fastqc.html ] || { echo "fastqc_trimmed_sheet: missing/empty HTML for {sample}" 1>&2; exit 1; }
+cp {sample}_run1_trimmed_1_fastqc.html html_2.html
+[ -s html_2.html ] || { echo "fastqc_trimmed_sheet: failed to mirror HTML for {sample}" 1>&2; exit 1; }
+mv {sample}_run1_trimmed_1_fastqc.html "$out1"
+mv html_2.html "$out2"
+[ -s "$out1" ] && [ -s "$out2" ] || { echo "fastqc_trimmed_sheet: published HTML missing for {sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -116,21 +152,43 @@ output = [
 description = "Run FastQC on the raw reads from the reads sheet (upstream FASTQC_RAW)"
 optional = "any"
 shell = """
-mkdir -p {config.out_dir}/QC_shortreads/fastqc
-ln -sf {input[0]} {sample}_run1_raw_1.fastq.gz
-if [ -n "{input[1]}" ]; then
-    ln -sf {input[1]} {sample}_run1_raw_2.fastq.gz
-else
-    ln -sf {input[0]} {sample}_run1_raw_2.fastq.gz
+set -euo pipefail
+wd=$(pwd)
+src1="{input[0]}"
+src2="{input[1]}"
+case "$src1" in /*) ;; *) src1="$wd/$src1" ;; esac
+if [ -n "$src2" ]; then
+    case "$src2" in /*) ;; *) src2="$wd/$src2" ;; esac
 fi
-fastqc \
-    --quiet \
-    --threads {threads} \
-    --memory $(( {effective_memory_mb} / 4 )) \
-    {sample}_run1_raw_1.fastq.gz \
+out1="$wd/{output[0]}"
+out2="$wd/{output[1]}"
+mkdir -p "$(dirname "$out1")"
+rm -f -- "$out1" "$out2"
+[ -f "$src1" ] || { echo "fastqc_raw_sheet: missing R1 input $src1" 1>&2; exit 1; }
+if [ -n "$src2" ]; then
+    [ -f "$src2" ] || { echo "fastqc_raw_sheet: missing R2 input $src2" 1>&2; exit 1; }
+fi
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-fastqc-raw-sheet-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+ln -sf "$src1" {sample}_run1_raw_1.fastq.gz
+if [ -n "$src2" ]; then
+    ln -sf "$src2" {sample}_run1_raw_2.fastq.gz
+else
+    ln -sf "$src1" {sample}_run1_raw_2.fastq.gz
+fi
+fastqc \\
+    --quiet \\
+    --threads {threads} \\
+    --memory $(( {effective_memory_mb} / 4 )) \\
+    {sample}_run1_raw_1.fastq.gz \\
     {sample}_run1_raw_2.fastq.gz
-mv {sample}_run1_raw_1_fastqc.html {output[0]}
-mv {sample}_run1_raw_2_fastqc.html {output[1]}
+[ -s {sample}_run1_raw_1_fastqc.html ] || { echo "fastqc_raw_sheet: missing/empty HTML for {sample} R1" 1>&2; exit 1; }
+[ -s {sample}_run1_raw_2_fastqc.html ] || { echo "fastqc_raw_sheet: missing/empty HTML for {sample} R2" 1>&2; exit 1; }
+mv {sample}_run1_raw_1_fastqc.html "$out1"
+mv {sample}_run1_raw_2_fastqc.html "$out2"
+[ -s "$out1" ] && [ -s "$out2" ] || { echo "fastqc_raw_sheet: published HTML missing for {sample}" 1>&2; exit 1; }
 # the fastqc zip archives stay in the rule scratch dir: upstream FASTQC_RAW
 # publishes *.html only (conf/modules.config)
 """
@@ -969,17 +1027,35 @@ output = [
 ]
 description = "Run FastQC on the phiX-removed reads (upstream FASTQC_TRIMMED)"
 shell = """
-ln -sf {input[0]} {sample}_run1_trimmed_1.fastq.gz
-ln -sf {input[1]} {sample}_run1_trimmed_2.fastq.gz
+set -euo pipefail
+wd=$(pwd)
+in1="{input[0]}"
+in2="{input[1]}"
+case "$in1" in /*) ;; *) in1="$wd/$in1" ;; esac
+case "$in2" in /*) ;; *) in2="$wd/$in2" ;; esac
+out1="$wd/{output[0]}"
+out2="$wd/{output[1]}"
+mkdir -p "$(dirname "$out1")"
+rm -f -- "$out1" "$out2"
+[ -f "$in1" ] || { echo "fastqc_trimmed: missing R1 input $in1" 1>&2; exit 1; }
+[ -f "$in2" ] || { echo "fastqc_trimmed: missing R2 input $in2" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-fastqc-trimmed-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+ln -sf "$in1" {sample}_run1_trimmed_1.fastq.gz
+ln -sf "$in2" {sample}_run1_trimmed_2.fastq.gz
 fastqc \\
     --quiet \\
     --threads {threads} \\
     --memory $(( {effective_memory_mb} / 4 )) \\
     {sample}_run1_trimmed_1.fastq.gz \\
     {sample}_run1_trimmed_2.fastq.gz
-mkdir -p {config.out_dir}/QC_shortreads/fastqc
-mv {sample}_run1_trimmed_1_fastqc.html {output[0]}
-mv {sample}_run1_trimmed_2_fastqc.html {output[1]}
+[ -s {sample}_run1_trimmed_1_fastqc.html ] || { echo "fastqc_trimmed: missing/empty HTML for {sample} R1" 1>&2; exit 1; }
+[ -s {sample}_run1_trimmed_2_fastqc.html ] || { echo "fastqc_trimmed: missing/empty HTML for {sample} R2" 1>&2; exit 1; }
+mv {sample}_run1_trimmed_1_fastqc.html "$out1"
+mv {sample}_run1_trimmed_2_fastqc.html "$out2"
+[ -s "$out1" ] && [ -s "$out2" ] || { echo "fastqc_trimmed: published HTML missing for {sample}" 1>&2; exit 1; }
 # the fastqc zip archives stay in the rule scratch dir: upstream FASTQC_TRIMMED
 # publishes *.html only (conf/modules.config)
 """
@@ -1014,8 +1090,32 @@ output = ["intermediates/QC_shortreads/remove_phix/{base}_run1_phix_removed_1.un
 description = "Concatenate per-lane phiX-removed mate-1 reads (upstream CAT_FASTQ)"
 depends_on = ["phix_align_sheet", "lane_sheet_contract_guard"]
 shell = """
-mkdir -p intermediates/QC_shortreads/remove_phix
-cat {input} > {output[0]}
+set -euo pipefail
+wd=$(pwd)
+out="{output[0]}"
+case "$out" in /*) ;; *) out="$wd/$out" ;; esac
+mkdir -p "$(dirname "$out")"
+out_real=$(readlink -f -- "$out" 2>/dev/null || printf '%s\\n' "$out")
+for f in {input}; do
+    case "$f" in /*) ;; *) f="$wd/$f" ;; esac
+    real=$(readlink -f -- "$f" 2>/dev/null || printf '%s\\n' "$f")
+    [ "$real" != "$out_real" ] || { echo "concat_lane_mate1: input path equals output: $f" 1>&2; exit 1; }
+done
+rm -f -- "$out"
+for f in {input}; do
+    case "$f" in /*) ;; *) f="$wd/$f" ;; esac
+    [ -f "$f" ] || { echo "concat_lane_mate1: missing input $f" 1>&2; exit 1; }
+    gzip -t "$f" || { echo "concat_lane_mate1: corrupt gzip input $f" 1>&2; exit 1; }
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concat-lane-mate1-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+tmp="$scratch/merged.fastq.gz"
+cat {input} > "$tmp"
+[ -f "$tmp" ] || { echo "concat_lane_mate1: missing staged output" 1>&2; exit 1; }
+gzip -t "$tmp" || { echo "concat_lane_mate1: corrupt concatenated output" 1>&2; exit 1; }
+mv "$tmp" "$out"
+[ -f "$out" ] || { echo "concat_lane_mate1: published output missing for {base}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -1036,8 +1136,32 @@ output = ["intermediates/QC_shortreads/remove_phix/{base}_run1_phix_removed_2.un
 description = "Concatenate per-lane phiX-removed mate-2 reads (upstream CAT_FASTQ)"
 depends_on = ["phix_align_sheet", "lane_sheet_contract_guard"]
 shell = """
-mkdir -p intermediates/QC_shortreads/remove_phix
-cat {input} > {output[0]}
+set -euo pipefail
+wd=$(pwd)
+out="{output[0]}"
+case "$out" in /*) ;; *) out="$wd/$out" ;; esac
+mkdir -p "$(dirname "$out")"
+out_real=$(readlink -f -- "$out" 2>/dev/null || printf '%s\\n' "$out")
+for f in {input}; do
+    case "$f" in /*) ;; *) f="$wd/$f" ;; esac
+    real=$(readlink -f -- "$f" 2>/dev/null || printf '%s\\n' "$f")
+    [ "$real" != "$out_real" ] || { echo "concat_lane_mate2: input path equals output: $f" 1>&2; exit 1; }
+done
+rm -f -- "$out"
+for f in {input}; do
+    case "$f" in /*) ;; *) f="$wd/$f" ;; esac
+    [ -f "$f" ] || { echo "concat_lane_mate2: missing input $f" 1>&2; exit 1; }
+    gzip -t "$f" || { echo "concat_lane_mate2: corrupt gzip input $f" 1>&2; exit 1; }
+done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-concat-lane-mate2-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+tmp="$scratch/merged.fastq.gz"
+cat {input} > "$tmp"
+[ -f "$tmp" ] || { echo "concat_lane_mate2: missing staged output" 1>&2; exit 1; }
+gzip -t "$tmp" || { echo "concat_lane_mate2: corrupt concatenated output" 1>&2; exit 1; }
+mv "$tmp" "$out"
+[ -f "$out" ] || { echo "concat_lane_mate2: published output missing for {base}" 1>&2; exit 1; }
 """
 
 [rules.resources]

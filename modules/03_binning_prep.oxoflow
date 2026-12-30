@@ -24,9 +24,32 @@ output = [
 ]
 description = "Build the bowtie2 index of the SPAdes assembly (upstream BOWTIE2_ASSEMBLY_BUILD)"
 shell = """
-mkdir -p intermediates/binning/assembly_index/SPAdes
-cd intermediates/binning/assembly_index/SPAdes
-bowtie2-build --threads {threads} "$OLDPWD/{input[0]}" "SPAdes-{sample}"
+set -euo pipefail
+wd=$(pwd)
+in_file="$wd/{input[0]}"
+outdir="$wd/intermediates/binning/assembly_index/SPAdes"
+prefix="SPAdes-{sample}"
+mkdir -p "$outdir"
+outdir_real=$(readlink -f -- "$outdir" 2>/dev/null || printf '%s\\n' "$outdir")
+in_real=$(readlink -f -- "$in_file" 2>/dev/null || printf '%s\\n' "$in_file")
+case "$in_real" in "$outdir_real"/*) echo "bowtie2_build_spades: input inside output directory: $in_file" 1>&2; exit 1 ;; esac
+# clear only this sample's index files; other samples share the directory
+rm -f -- "$outdir/$prefix".*bt2*
+[ -s "$in_file" ] || { echo "bowtie2_build_spades: missing/empty assembly $in_file" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-bowtie2-spades-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+bowtie2-build --threads {threads} "$in_file" "$prefix"
+for ext in 1.bt2 2.bt2 3.bt2 4.bt2 rev.1.bt2 rev.2.bt2; do
+    [ -s "$prefix.$ext" ] || [ -s "$prefix.${ext}l" ] || { echo "bowtie2_build_spades: missing index file $prefix.$ext" 1>&2; exit 1; }
+done
+for f in "$prefix".*bt2*; do
+    mv -- "$f" "$outdir/"
+done
+for ext in 1.bt2 2.bt2 3.bt2 4.bt2 rev.1.bt2 rev.2.bt2; do
+    [ -s "$outdir/$prefix.$ext" ] || [ -s "$outdir/$prefix.${ext}l" ] || { echo "bowtie2_build_spades: published index file missing $prefix.$ext" 1>&2; exit 1; }
+done
 """
 
 [rules.resources]
@@ -48,9 +71,32 @@ output = [
 ]
 description = "Build the bowtie2 index of the MEGAHIT assembly (upstream BOWTIE2_ASSEMBLY_BUILD)"
 shell = """
-mkdir -p intermediates/binning/assembly_index/MEGAHIT
-cd intermediates/binning/assembly_index/MEGAHIT
-bowtie2-build --threads {threads} "$OLDPWD/{input[0]}" "MEGAHIT-{sample}"
+set -euo pipefail
+wd=$(pwd)
+in_file="$wd/{input[0]}"
+outdir="$wd/intermediates/binning/assembly_index/MEGAHIT"
+prefix="MEGAHIT-{sample}"
+mkdir -p "$outdir"
+outdir_real=$(readlink -f -- "$outdir" 2>/dev/null || printf '%s\\n' "$outdir")
+in_real=$(readlink -f -- "$in_file" 2>/dev/null || printf '%s\\n' "$in_file")
+case "$in_real" in "$outdir_real"/*) echo "bowtie2_build_megahit: input inside output directory: $in_file" 1>&2; exit 1 ;; esac
+# clear only this sample's index files; other samples share the directory
+rm -f -- "$outdir/$prefix".*bt2*
+[ -s "$in_file" ] || { echo "bowtie2_build_megahit: missing/empty assembly $in_file" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-bowtie2-megahit-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+bowtie2-build --threads {threads} "$in_file" "$prefix"
+for ext in 1.bt2 2.bt2 3.bt2 4.bt2 rev.1.bt2 rev.2.bt2; do
+    [ -s "$prefix.$ext" ] || [ -s "$prefix.${ext}l" ] || { echo "bowtie2_build_megahit: missing index file $prefix.$ext" 1>&2; exit 1; }
+done
+for f in "$prefix".*bt2*; do
+    mv -- "$f" "$outdir/"
+done
+for ext in 1.bt2 2.bt2 3.bt2 4.bt2 rev.1.bt2 rev.2.bt2; do
+    [ -s "$outdir/$prefix.$ext" ] || [ -s "$outdir/$prefix.${ext}l" ] || { echo "bowtie2_build_megahit: published index file missing $prefix.$ext" 1>&2; exit 1; }
+done
 """
 
 [rules.resources]
