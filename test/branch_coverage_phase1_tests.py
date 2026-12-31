@@ -266,7 +266,7 @@ def fastqc_root(prefix, in_rels, counts):
 def fastqc_failure_matrix(rule, kind, sample, in_rels, counts):
     """Run every failure/empty/missing/guard/strict/stale case for one case."""
     sh = shell(kind, rule, sample)
-    trimmed = rule in ("fastqc_trimmed", "fastqc_trimmed_sheet")
+    mirrored = rule == "fastqc_trimmed_sheet"
 
     # Failure after output: strict shell fails and clears stale outputs.
     root = fastqc_root(f"bc-fc-{rule}-{kind}-{sample}-fail-", in_rels, counts)
@@ -284,25 +284,79 @@ def fastqc_failure_matrix(rule, kind, sample, in_rels, counts):
     check(p.returncode == 0,
           f"{rule} {kind} {sample}: strict-mode mutation not caught")
 
-    # Missing/empty HTML output modes for the streams this shell validates:
-    # raw validates both HTML files; trimmed mirrors the first into output 2
-    # and therefore intentionally ignores the second tool HTML.
-    output_modes = (("missing_first", "empty_first") if trimmed else
+    # Missing/empty HTML output modes. All paired shells validate both HTML
+    # files separately; only fastqc_trimmed_sheet mirrors its single first
+    # HTML into output 2 (and its first/only HTML is the one it reads back).
+    output_modes = (("missing_first", "empty_first") if mirrored else
                     ("missing_first", "empty_first",
                      "missing_second", "empty_second"))
     for mode in output_modes:
         root = fastqc_root(f"bc-fc-{rule}-{kind}-{sample}-{mode}-", in_rels, counts)
         p = run_shell(sh, root, {"FASTQC_STUB_MODE": mode})
         check(p.returncode != 0, f"{rule} {kind} {sample}: {mode} accepted")
+        if mirrored:
+            expected = f"fastqc_trimmed_sheet: missing/empty HTML for {sample}"
+        else:
+            side = "R1" if mode.endswith("first") else "R2"
+            expected = f"{rule}: missing/empty HTML for {sample} {side}"
+        check(expected in p.stderr,
+              f"{rule} {kind} {sample}: {mode} shell guard diagnostic missing "
+              f"(expected {expected!r}): {p.stderr}")
         for out in check_output_paths(root, rule, sample):
             check(not out.exists(),
                   f"{rule} {kind} {sample}: {mode} published {out.name}")
         check_scratch_gone(root)
 
+    # Individual HTML-guard removal probes: removing only one stream guard
+    # must change the observed diagnostic (the ordinary mode tests above
+    # assert the original guard's own diagnostic).
+    if not mirrored:
+        for side, mode, guard_re in (
+            ("R1", "empty_first", r'^\[ -s \S+_1_fastqc\.html \] \|\| .*$'),
+            ("R2", "empty_second", r'^\[ -s \S+_2_fastqc\.html \] \|\| .*$'),
+        ):
+            mut = re.sub(guard_re, ':', sh, flags=re.M)
+            check(mut != sh, f"{rule} {kind} {sample}: {side} guard anchor missing")
+            root = fastqc_root(
+                f"bc-fc-{rule}-{kind}-{sample}-only-{side}-", in_rels, counts)
+            p = run_shell(mut, root, {"FASTQC_STUB_MODE": mode})
+            check(p.returncode != 0,
+                  f"{rule} {kind} {sample}: single-guard removal {side} passed")
+            check(f"missing/empty HTML for {sample} {side}" not in p.stderr,
+                  f"{rule} {kind} {sample}: {side} guard mutation did not change "
+                  f"the diagnostic: {p.stderr}")
+            check_scratch_gone(root)
+
+    # fastqc_trimmed_sheet mirror guard: a cp stub writes an empty html_2
+    # while the first HTML is valid, exercising the mirror check on its own.
+    if mirrored:
+        root = fastqc_root(f"bc-fc-{rule}-{kind}-{sample}-mirror-", in_rels, counts)
+        write_stub(root / "stubs", "cp", r"""
+import pathlib, sys
+pathlib.Path(sys.argv[-1]).write_bytes(b"")
+""")
+        p = run_shell(sh, root)
+        check(p.returncode != 0,
+              f"{rule} {kind} {sample}: empty mirror accepted")
+        check("failed to mirror HTML" in p.stderr,
+              f"{rule} {kind} {sample}: mirror guard diagnostic missing: {p.stderr}")
+        check_scratch_gone(root)
+
+        mut = re.sub(r'^\[ -s html_2\.html \] \|\| .*$', ':', sh, flags=re.M)
+        check(mut != sh and "html_2.html ] ||" not in mut,
+              f"{rule} {kind} {sample}: mirror-guard mutation anchor missing")
+        p = run_shell(mut, root)
+        check(p.returncode != 0,
+              f"{rule} {kind} {sample}: mirror guard removal unexpectedly passed")
+        check("failed to mirror HTML" not in p.stderr,
+              f"{rule} {kind} {sample}: mirror guard mutation diagnostic unchanged: "
+              f"{p.stderr}")
+        check_scratch_gone(root)
+
     # Validation-guard mutation: removing the non-empty HTML checks and the
     # published-output check lets the empty output mode return 0.
     root = fastqc_root(f"bc-fc-{rule}-{kind}-{sample}-guard-", in_rels, counts)
-    empty_mode = "empty_first" if trimmed else "empty_second"
+    empty_mode = "empty_first" if mirrored else "empty_second"
     p = run_shell(sh, root, {"FASTQC_STUB_MODE": empty_mode})
     check(p.returncode != 0,
           f"{rule} {kind} {sample}: {empty_mode} original guard did not reject")
@@ -365,16 +419,35 @@ def test_fastqc_default_rules():
          ["test/fixtures/raw/S1_R1.fastq.gz",
           "test/fixtures/raw/S1_R2.fastq.gz"],
          [2, 3], ["S1_run1_raw_1.fastq.gz", "S1_run1_raw_2.fastq.gz"]),
+        ("fastqc_raw", "default", "S2",
+         ["test/fixtures/raw/S2_R1.fastq.gz",
+          "test/fixtures/raw/S2_R2.fastq.gz"],
+         [1, 4], ["S2_run1_raw_1.fastq.gz", "S2_run1_raw_2.fastq.gz"]),
         ("fastqc_trimmed", "default", "S1",
          ["intermediates/QC_shortreads/remove_phix/S1_run1_phix_removed_1.unmapped.fastq.gz",
           "intermediates/QC_shortreads/remove_phix/S1_run1_phix_removed_2.unmapped.fastq.gz"],
          [1, 2], ["S1_run1_trimmed_1.fastq.gz", "S1_run1_trimmed_2.fastq.gz"]),
+        ("fastqc_trimmed", "default", "S2",
+         ["intermediates/QC_shortreads/remove_phix/S2_run1_phix_removed_1.unmapped.fastq.gz",
+          "intermediates/QC_shortreads/remove_phix/S2_run1_phix_removed_2.unmapped.fastq.gz"],
+         [2, 3], ["S2_run1_trimmed_1.fastq.gz", "S2_run1_trimmed_2.fastq.gz"]),
         # sheet paired row exercises the reads_sheet != '' && meta.reads_2 != ''
         # side of fastqc_trimmed's when-gate.
         ("fastqc_trimmed", "sheet", "S2",
          ["intermediates/QC_shortreads/remove_phix/S2_run1_phix_removed_1.unmapped.fastq.gz",
           "intermediates/QC_shortreads/remove_phix/S2_run1_phix_removed_2.unmapped.fastq.gz"],
          [4, 5], ["S2_run1_trimmed_1.fastq.gz", "S2_run1_trimmed_2.fastq.gz"]),
+        # paired per-lane rows of the trimmed rule
+        ("fastqc_trimmed", "sheet", "S1_lane1",
+         ["intermediates/QC_shortreads/remove_phix/S1_lane1_run1_phix_removed_1.unmapped.fastq.gz",
+          "intermediates/QC_shortreads/remove_phix/S1_lane1_run1_phix_removed_2.unmapped.fastq.gz"],
+         [3, 4], ["S1_lane1_run1_trimmed_1.fastq.gz",
+                  "S1_lane1_run1_trimmed_2.fastq.gz"]),
+        ("fastqc_trimmed", "sheet", "S1_lane2",
+         ["intermediates/QC_shortreads/remove_phix/S1_lane2_run1_phix_removed_1.unmapped.fastq.gz",
+          "intermediates/QC_shortreads/remove_phix/S1_lane2_run1_phix_removed_2.unmapped.fastq.gz"],
+         [5, 6], ["S1_lane2_run1_trimmed_1.fastq.gz",
+                  "S1_lane2_run1_trimmed_2.fastq.gz"]),
     ]
     for rule, kind, sample, in_rels, counts, seen_names in cases:
         sh = shell(kind, rule, sample)
@@ -422,8 +495,20 @@ def test_fastqc_sheet_rules():
         # raw sheet single and interleaved rows: one stream symlinked to both
         ("fastqc_raw_sheet", "SE1", single_rel, [4], False, "single", [4, 4]),
         ("fastqc_raw_sheet", "IL1", il_rel, [5], False, "interleaved", [5, 5]),
+        # paired per-lane rows of the raw sheet rule
+        ("fastqc_raw_sheet", "S1_lane1",
+         ["test/fixtures/S1_lane1_R1.fastq.gz",
+          "test/fixtures/S1_lane1_R2.fastq.gz"],
+         [8, 9], True, "paired", [8, 9]),
+        ("fastqc_raw_sheet", "S1_lane2",
+         ["test/fixtures/S1_lane2_R1.fastq.gz",
+          "test/fixtures/S1_lane2_R2.fastq.gz"],
+         [10, 11], True, "paired", [10, 11]),
         # trimmed sheet single and interleaved rows: one phiX-removed stream,
         # second HTML mirrored from the first
+        ("fastqc_trimmed_sheet", "S1",
+         ["intermediates/QC_shortreads/remove_phix/S1_run1_phix_removed_1.unmapped.fastq.gz"],
+         [12], False, "single", [12, 12]),
         ("fastqc_trimmed_sheet", "SE1",
          ["intermediates/QC_shortreads/remove_phix/SE1_run1_phix_removed_1.unmapped.fastq.gz"],
          [6], False, "single", [6, 6]),
@@ -734,6 +819,8 @@ def test_spades_interleaved_sheet():
     seed_gz = write_bytes(root, out_gz, b"STALE GZ")
     p = run_shell(sh, root)
     check(p.returncode != 0, "spades missing input accepted")
+    check("spades_interleaved_sheet: missing input" in p.stderr,
+          f"spades missing-input shell guard error missing: {p.stderr}")
     check(not seed_gz.exists(), "spades missing input left stale output")
     check_scratch_gone(root)
 
@@ -845,6 +932,8 @@ def test_megahit_sheet_rules():
         seed_gz = write_bytes(root, out_gz, b"STALE GZ")
         p = run_shell(sh, root, env)
         check(p.returncode != 0, f"{rule}: missing input accepted")
+        check(f"{rule}: missing input" in p.stderr,
+              f"{rule}: missing-input shell guard error missing: {p.stderr}")
         check(not seed_gz.exists(), f"{rule}: missing input left stale output")
         check_scratch_gone(root)
 
@@ -1026,6 +1115,9 @@ def test_bowtie2_build_rules():
         ("bowtie2_build_spades", "sheet", "IL1",
          "intermediates/assembly/SPAdes/SPAdes-IL1.scaffolds.fa",
          "intermediates/binning/assembly_index/SPAdes", "SPAdes-IL1"),
+        ("bowtie2_build_spades", "sheet", "S2",
+         "intermediates/assembly/SPAdes/SPAdes-S2.scaffolds.fa",
+         "intermediates/binning/assembly_index/SPAdes", "SPAdes-S2"),
         ("bowtie2_build_megahit", "default", "S1",
          "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa",
          "intermediates/binning/assembly_index/MEGAHIT", "MEGAHIT-S1"),
@@ -1035,6 +1127,9 @@ def test_bowtie2_build_rules():
         ("bowtie2_build_megahit", "sheet", "IL1",
          "intermediates/assembly/MEGAHIT/MEGAHIT-IL1.contigs.fa",
          "intermediates/binning/assembly_index/MEGAHIT", "MEGAHIT-IL1"),
+        ("bowtie2_build_megahit", "sheet", "S2",
+         "intermediates/assembly/MEGAHIT/MEGAHIT-S2.contigs.fa",
+         "intermediates/binning/assembly_index/MEGAHIT", "MEGAHIT-S2"),
     ]
     exts = ["1.bt2", "2.bt2", "3.bt2", "4.bt2", "rev.1.bt2", "rev.2.bt2"]
     stale_block = ("for ext in 1.bt2 2.bt2 3.bt2 4.bt2 rev.1.bt2 rev.2.bt2; do\n"
@@ -1043,7 +1138,7 @@ def test_bowtie2_build_rules():
     for rule, kind, sample, in_rel, outdir_rel, prefix in cases:
         label = f"{rule} {kind} {sample}"
         sh = shell(kind, rule, sample)
-        other = prefix.split("-")[0] + "-S2"
+        other = prefix[:-len(sample)] + ("S1" if sample == "S2" else "S2")
         dotted_file = f"{prefix}.extra.1.bt2"
 
         def sibling_bytes(root, name, desc):
@@ -1056,6 +1151,9 @@ def test_bowtie2_build_rules():
             outdir.mkdir(parents=True, exist_ok=True)
             (outdir / f"{prefix}.1.bt2").write_bytes(b"OLD")
             (outdir / f"{prefix}.rev.1.bt2").write_bytes(b"OLDREV")
+            for ext in exts:
+                (outdir / f"{prefix}.{ext}l").write_bytes(
+                    f"OLDL-{ext}".encode())
             (outdir / f"{other}.1.bt2").write_bytes(b"S2KEEP")
             (outdir / dotted_file).write_bytes(b"DOTTEDKEEP")
 
@@ -1070,6 +1168,8 @@ def test_bowtie2_build_rules():
             check(f.is_file(), f"{label}: missing published {f.name}")
             check(f.read_bytes() == b"BT2|" + f"{prefix}|{ext}|1|{size}\n".encode(),
                   f"{label}: wrong index content {f.name}: {f.read_bytes()!r}")
+            check(not (outdir / f"{prefix}.{ext}l").exists(),
+                  f"{label}: stale .bt2l variant survived: {prefix}.{ext}l")
         check(sibling_bytes(root, f"{other}.1.bt2", "other sample") == b"S2KEEP",
               f"{label}: stale clear deleted another sample's index")
         check(sibling_bytes(root, dotted_file, "dotted sibling") == b"DOTTEDKEEP",
@@ -1098,6 +1198,8 @@ def test_bowtie2_build_rules():
         for ext in exts:
             check(not (outdir / f"{prefix}.{ext}").exists(),
                   f"{label}: failed rerun left stale {ext}")
+            check(not (outdir / f"{prefix}.{ext}l").exists(),
+                  f"{label}: failed rerun left stale {ext}l")
         check(sibling_bytes(root, f"{other}.1.bt2", "other sample") == b"S2KEEP",
               f"{label}: failed rerun deleted other sample")
         check(sibling_bytes(root, dotted_file, "dotted sibling") == b"DOTTEDKEEP",
@@ -1114,6 +1216,8 @@ def test_bowtie2_build_rules():
             for ext in exts:
                 check(not (outdir / f"{prefix}.{ext}").exists(),
                       f"{label}: {mode} left/published {ext}")
+                check(not (outdir / f"{prefix}.{ext}l").exists(),
+                      f"{label}: {mode} left stale {ext}l")
             check(sibling_bytes(root, f"{other}.1.bt2", "other sample") == b"S2KEEP",
                   f"{label}: {mode} deleted other sample")
             check(sibling_bytes(root, dotted_file, "dotted sibling") == b"DOTTEDKEEP",
@@ -1132,6 +1236,8 @@ def test_bowtie2_build_rules():
         for ext in exts:
             check(not (outdir / f"{prefix}.{ext}").exists(),
                   f"{label}: missing input left stale {ext}")
+            check(not (outdir / f"{prefix}.{ext}l").exists(),
+                  f"{label}: missing input left stale {ext}l")
         check(sibling_bytes(root, f"{other}.1.bt2", "other sample") == b"S2KEEP",
               f"{label}: missing input deleted other sample")
         check(sibling_bytes(root, dotted_file, "dotted sibling") == b"DOTTEDKEEP",
@@ -1192,6 +1298,10 @@ def test_bowtie2_build_rules():
               f"{label}: stale-clear mutation not caught")
         check(sibling_bytes(root, f"{prefix}.rev.1.bt2", "stale sample") == b"OLDREV",
               f"{label}: stale-clear mutation left other stale index file")
+        check(sibling_bytes(root, f"{prefix}.1.bt2l", "stale sample") ==
+              b"OLDL-1.bt2", f"{label}: stale-clear mutation left stale 1.bt2l")
+        check(sibling_bytes(root, f"{prefix}.rev.2.bt2l", "stale sample") ==
+              b"OLDL-rev.2.bt2", f"{label}: stale-clear mutation left stale rev.2.bt2l")
         check(sibling_bytes(root, f"{other}.1.bt2", "other sample") == b"S2KEEP",
               f"{label}: stale mutation touched other sample")
         check(sibling_bytes(root, dotted_file, "dotted sibling") == b"DOTTEDKEEP",
@@ -1213,6 +1323,7 @@ def quast_setup(prefix, sample):
 def test_quast_megahit():
     cases = [
         ("default", "S1"),
+        ("sheet", "S2"),
         ("sheet", "SE1"),
         ("sheet", "IL1"),
     ]
@@ -1309,11 +1420,15 @@ def test_quast_megahit():
         outdir = Path(root) / f"results/Assembly/MEGAHIT/QC/{sample}"
         outdir.mkdir(parents=True, exist_ok=True)
         (outdir / "stale.txt").write_text("STALE\n")
+        inter = Path(root) / f"intermediates/assembly/quast/MEGAHIT-{sample}.report_rawassemblies.tsv"
+        inter.parent.mkdir(parents=True, exist_ok=True)
+        inter.write_text("STALE\n")
         p = run_shell(sh, root)
         check(p.returncode != 0, f"{label}: empty input accepted")
         check("quast: missing/empty assembly" in p.stderr,
               f"{label}: empty-input shell guard error missing: {p.stderr}")
         check(not outdir.exists(), f"{label}: empty input left stale outdir")
+        check(not inter.exists(), f"{label}: empty input left stale intermediate")
         check_scratch_gone(root)
 
         # strict-mode mutation
