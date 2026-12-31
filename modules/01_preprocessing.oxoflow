@@ -48,8 +48,10 @@ in1="{input[0]}"
 in2="{input[1]}"
 case "$in1" in /*) ;; *) in1="$wd/$in1" ;; esac
 case "$in2" in /*) ;; *) in2="$wd/$in2" ;; esac
-out1="$wd/{output[0]}"
-out2="$wd/{output[1]}"
+out1="{output[0]}"
+case "$out1" in /*) ;; *) out1="$wd/$out1" ;; esac
+out2="{output[1]}"
+case "$out2" in /*) ;; *) out2="$wd/$out2" ;; esac
 mkdir -p "$(dirname "$out1")"
 # Clear rule-scoped declared outputs first: a failed rerun must never leave
 # stale HTML files that look fresh.
@@ -105,8 +107,10 @@ set -euo pipefail
 wd=$(pwd)
 in="{input[0]}"
 case "$in" in /*) ;; *) in="$wd/$in" ;; esac
-out1="$wd/{output[0]}"
-out2="$wd/{output[1]}"
+out1="{output[0]}"
+case "$out1" in /*) ;; *) out1="$wd/$out1" ;; esac
+out2="{output[1]}"
+case "$out2" in /*) ;; *) out2="$wd/$out2" ;; esac
 mkdir -p "$(dirname "$out1")"
 rm -f -- "$out1" "$out2"
 [ -f "$in" ] || { echo "fastqc_trimmed_sheet: missing phiX-removed reads $in" 1>&2; exit 1; }
@@ -160,8 +164,10 @@ case "$src1" in /*) ;; *) src1="$wd/$src1" ;; esac
 if [ -n "$src2" ]; then
     case "$src2" in /*) ;; *) src2="$wd/$src2" ;; esac
 fi
-out1="$wd/{output[0]}"
-out2="$wd/{output[1]}"
+out1="{output[0]}"
+case "$out1" in /*) ;; *) out1="$wd/$out1" ;; esac
+out2="{output[1]}"
+case "$out2" in /*) ;; *) out2="$wd/$out2" ;; esac
 mkdir -p "$(dirname "$out1")"
 rm -f -- "$out1" "$out2"
 [ -f "$src1" ] || { echo "fastqc_raw_sheet: missing R1 input $src1" 1>&2; exit 1; }
@@ -1033,8 +1039,10 @@ in1="{input[0]}"
 in2="{input[1]}"
 case "$in1" in /*) ;; *) in1="$wd/$in1" ;; esac
 case "$in2" in /*) ;; *) in2="$wd/$in2" ;; esac
-out1="$wd/{output[0]}"
-out2="$wd/{output[1]}"
+out1="{output[0]}"
+case "$out1" in /*) ;; *) out1="$wd/$out1" ;; esac
+out2="{output[1]}"
+case "$out2" in /*) ;; *) out2="$wd/$out2" ;; esac
 mkdir -p "$(dirname "$out1")"
 rm -f -- "$out1" "$out2"
 [ -f "$in1" ] || { echo "fastqc_trimmed: missing R1 input $in1" 1>&2; exit 1; }

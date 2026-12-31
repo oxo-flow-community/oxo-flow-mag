@@ -33,8 +33,11 @@ mkdir -p "$outdir"
 outdir_real=$(readlink -f -- "$outdir" 2>/dev/null || printf '%s\\n' "$outdir")
 in_real=$(readlink -f -- "$in_file" 2>/dev/null || printf '%s\\n' "$in_file")
 case "$in_real" in "$outdir_real"/*) echo "bowtie2_build_spades: input inside output directory: $in_file" 1>&2; exit 1 ;; esac
-# clear only this sample's index files; other samples share the directory
-rm -f -- "$outdir/$prefix".*bt2*
+# clear only this sample's exact index files; other samples (including
+# dotted ids such as <prefix>.extra) share the directory
+for ext in 1.bt2 2.bt2 3.bt2 4.bt2 rev.1.bt2 rev.2.bt2; do
+    rm -f -- "$outdir/$prefix.$ext" "$outdir/$prefix.${ext}l"
+done
 [ -s "$in_file" ] || { echo "bowtie2_build_spades: missing/empty assembly $in_file" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-bowtie2-spades-{sample}-XXXXXX")
 cleanup_scratch() { rm -rf -- "$scratch"; }
@@ -80,8 +83,11 @@ mkdir -p "$outdir"
 outdir_real=$(readlink -f -- "$outdir" 2>/dev/null || printf '%s\\n' "$outdir")
 in_real=$(readlink -f -- "$in_file" 2>/dev/null || printf '%s\\n' "$in_file")
 case "$in_real" in "$outdir_real"/*) echo "bowtie2_build_megahit: input inside output directory: $in_file" 1>&2; exit 1 ;; esac
-# clear only this sample's index files; other samples share the directory
-rm -f -- "$outdir/$prefix".*bt2*
+# clear only this sample's exact index files; other samples (including
+# dotted ids such as <prefix>.extra) share the directory
+for ext in 1.bt2 2.bt2 3.bt2 4.bt2 rev.1.bt2 rev.2.bt2; do
+    rm -f -- "$outdir/$prefix.$ext" "$outdir/$prefix.${ext}l"
+done
 [ -s "$in_file" ] || { echo "bowtie2_build_megahit: missing/empty assembly $in_file" 1>&2; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-bowtie2-megahit-{sample}-XXXXXX")
 cleanup_scratch() { rm -rf -- "$scratch"; }
