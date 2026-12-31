@@ -255,6 +255,109 @@ def seed_stale_fastqc(root, rule, sample):
         (outdir / f"{base}_{idx}_fastqc.html").write_text("STALE HTML\n")
 
 
+def fastqc_root(prefix, in_rels, counts):
+    root = work(prefix)
+    install_fastqc_stub(root / "stubs")
+    for rel, count in zip(in_rels, counts):
+        write_gz(root, rel, fastq_records(count, tag=f"fc{count}_"))
+    return root
+
+
+def fastqc_failure_matrix(rule, kind, sample, in_rels, counts):
+    """Run every failure/empty/missing/guard/strict/stale case for one case."""
+    sh = shell(kind, rule, sample)
+    trimmed = rule in ("fastqc_trimmed", "fastqc_trimmed_sheet")
+
+    # Failure after output: strict shell fails and clears stale outputs.
+    root = fastqc_root(f"bc-fc-{rule}-{kind}-{sample}-fail-", in_rels, counts)
+    seed_stale_fastqc(root, rule, sample)
+    p = run_shell(sh, root, {"FASTQC_STUB_MODE": "fail_after_output"})
+    check(p.returncode != 0, f"{rule} {kind} {sample}: tool failure masked")
+    for out in check_output_paths(root, rule, sample):
+        check(not out.exists(), f"{rule} {kind} {sample}: failed rerun left {out.name}")
+    check_scratch_gone(root)
+
+    # Strict-mode mutation: dropping -e lets the same failure return 0.
+    root = fastqc_root(f"bc-fc-{rule}-{kind}-{sample}-strict-", in_rels, counts)
+    mut = replace_once(sh, "set -euo pipefail", "set +e")
+    p = run_shell(mut, root, {"FASTQC_STUB_MODE": "fail_after_output"})
+    check(p.returncode == 0,
+          f"{rule} {kind} {sample}: strict-mode mutation not caught")
+
+    # Missing/empty HTML output modes for the streams this shell validates:
+    # raw validates both HTML files; trimmed mirrors the first into output 2
+    # and therefore intentionally ignores the second tool HTML.
+    output_modes = (("missing_first", "empty_first") if trimmed else
+                    ("missing_first", "empty_first",
+                     "missing_second", "empty_second"))
+    for mode in output_modes:
+        root = fastqc_root(f"bc-fc-{rule}-{kind}-{sample}-{mode}-", in_rels, counts)
+        p = run_shell(sh, root, {"FASTQC_STUB_MODE": mode})
+        check(p.returncode != 0, f"{rule} {kind} {sample}: {mode} accepted")
+        for out in check_output_paths(root, rule, sample):
+            check(not out.exists(),
+                  f"{rule} {kind} {sample}: {mode} published {out.name}")
+        check_scratch_gone(root)
+
+    # Validation-guard mutation: removing the non-empty HTML checks and the
+    # published-output check lets the empty output mode return 0.
+    root = fastqc_root(f"bc-fc-{rule}-{kind}-{sample}-guard-", in_rels, counts)
+    empty_mode = "empty_first" if trimmed else "empty_second"
+    p = run_shell(sh, root, {"FASTQC_STUB_MODE": empty_mode})
+    check(p.returncode != 0,
+          f"{rule} {kind} {sample}: {empty_mode} original guard did not reject")
+    mut = re.sub(r'^\[ -s \S+_fastqc\.html \] \|\| .*$', ':', sh, flags=re.M)
+    mut = re.sub(r'^\[ -s html_2\.html \] \|\| .*$', ':', mut, flags=re.M)
+    mut = re.sub(r'^\[ -s "\$out1" \] && \[ -s "\$out2" \] \|\| .*$', ':', mut,
+                 flags=re.M)
+    check(mut != sh and "_fastqc.html ] ||" not in mut,
+          f"{rule} {kind} {sample}: output-validation mutation anchor missing")
+    p = run_shell(mut, root, {"FASTQC_STUB_MODE": empty_mode})
+    check(p.returncode == 0,
+          f"{rule} {kind} {sample}: output-validation mutation not caught")
+    outs = check_output_paths(root, rule, sample)
+    check(any(o.is_file() and o.stat().st_size == 0 for o in outs),
+          f"{rule} {kind} {sample}: validation mutation did not publish empty HTML")
+    check_scratch_gone(root)
+
+    # Missing input: each required stream fails through the shell guard with
+    # its own diagnostic and clears stale outputs before validation.
+    for idx, missing_rel in enumerate(in_rels):
+        root = work(f"bc-fc-{rule}-{kind}-{sample}-missing-{idx}-")
+        install_fastqc_stub(root / "stubs")
+        for j, (rel, count) in enumerate(zip(in_rels, counts)):
+            if j == idx:
+                continue
+            write_gz(root, rel, fastq_records(count, tag=f"fc{count}_"))
+        seed_stale_fastqc(root, rule, sample)
+        p = run_shell(sh, root)
+        check(p.returncode != 0,
+              f"{rule} {kind} {sample}: missing input {missing_rel} accepted")
+        if rule in ("fastqc_raw", "fastqc_trimmed", "fastqc_raw_sheet"):
+            expected = "missing R1 input" if idx == 0 else "missing R2 input"
+        else:
+            expected = "missing phiX-removed reads"
+        check(expected in p.stderr,
+              f"{rule} {kind} {sample}: missing input shell guard error missing "
+              f"for {missing_rel}: {p.stderr}")
+        for out in check_output_paths(root, rule, sample):
+            check(not out.exists(),
+                  f"{rule} {kind} {sample}: missing input left stale {out.name}")
+        check_scratch_gone(root)
+
+    # Stale-clear mutation: removing rm -f leaves stale HTML after failure.
+    root = fastqc_root(f"bc-fc-{rule}-{kind}-{sample}-stale-", in_rels, counts)
+    seed_stale_fastqc(root, rule, sample)
+    mut = replace_once(sh, 'rm -f -- "$out1" "$out2"', ":")
+    p = run_shell(mut, root, {"FASTQC_STUB_MODE": "fail_no_output"})
+    check(p.returncode != 0,
+          f"{rule} {kind} {sample}: stale mutation unexpectedly succeeded")
+    outs = check_output_paths(root, rule, sample)
+    check(all(o.exists() and "STALE" in o.read_text() for o in outs),
+          f"{rule} {kind} {sample}: stale-clear mutation not caught")
+    check_scratch_gone(root)
+
+
 def test_fastqc_default_rules():
     cases = [
         # rule, kind, sample, input rels, counts, stub-seen file names
@@ -296,88 +399,7 @@ def test_fastqc_default_rules():
             check(entry[1] == os.path.realpath(root / rel),
                   f"{rule} {sample}: symlink did not resolve to {rel}: {entry}")
         check_scratch_gone(root)
-
-        # Failure after output: strict shell fails and clears stale outputs.
-        seed_stale_fastqc(root, rule, sample)
-        p = run_shell(sh, root, {"FASTQC_STUB_MODE": "fail_after_output"})
-        check(p.returncode != 0, f"{rule} {sample}: tool failure masked")
-        for out in check_output_paths(root, rule, sample):
-            check(not out.exists(), f"{rule} {sample}: failed rerun left {out.name}")
-        check_scratch_gone(root)
-
-        # Strict-mode mutation: dropping -e lets the same failure return 0.
-        mut = replace_once(sh, "set -euo pipefail", "set +e")
-        p = run_shell(mut, root, {"FASTQC_STUB_MODE": "fail_after_output"})
-        check(p.returncode == 0, f"{rule} {sample}: strict-mode mutation not caught")
-
-    # Missing/empty output and missing input failure injection (raw + sheet).
-    for rule, kind, sample, in_rels, counts, seen_names, mode in [
-        ("fastqc_raw", "default", "S1",
-         ["test/fixtures/raw/S1_R1.fastq.gz",
-          "test/fixtures/raw/S1_R2.fastq.gz"],
-         [2, 3], ["S1_run1_raw_1.fastq.gz", "S1_run1_raw_2.fastq.gz"], "missing_second"),
-        ("fastqc_raw", "default", "S1",
-         ["test/fixtures/raw/S1_R1.fastq.gz",
-          "test/fixtures/raw/S1_R2.fastq.gz"],
-         [2, 3], ["S1_run1_raw_1.fastq.gz", "S1_run1_raw_2.fastq.gz"], "empty_second"),
-    ]:
-        sh = shell(kind, rule, sample)
-        root = work(f"bc-fastqc-{mode}-")
-        install_fastqc_stub(root / "stubs")
-        for rel, count in zip(in_rels, counts):
-            write_gz(root, rel, fastq_records(count))
-        p = run_shell(sh, root, {"FASTQC_STUB_MODE": mode})
-        check(p.returncode != 0, f"fastqc {mode} failure masked")
-        check(not Path(root, "results/QC_shortreads/fastqc/S1_run1_raw_1_fastqc.html").exists(),
-              f"fastqc {mode} published output")
-        check_scratch_gone(root)
-
-    sh = shell("default", "fastqc_raw", "S1")
-    root = work("bc-fastqc-missing-input-")
-    install_fastqc_stub(root / "stubs")
-    write_gz(root, "test/fixtures/raw/S1_R1.fastq.gz",
-             fastq_records(2))
-    p = run_shell(sh, root)
-    check(p.returncode != 0, "fastqc missing R2 input was not rejected")
-    check("missing R2 input" in p.stderr, f"fastqc missing-input error unclear: {p.stderr}")
-    check(not Path(root, "results/QC_shortreads/fastqc/S1_run1_raw_1_fastqc.html").exists(),
-          "fastqc missing input published output")
-    check_scratch_gone(root)
-
-    # Validation-guard mutation: removing the non-empty HTML checks lets
-    # empty_second pass; the original shell rejects it.
-    root = work("bc-fastqc-guard-mut-")
-    install_fastqc_stub(root / "stubs")
-    for rel, count in [
-        ("test/fixtures/raw/S1_R1.fastq.gz", 2),
-        ("test/fixtures/raw/S1_R2.fastq.gz", 3),
-    ]:
-        write_gz(root, rel, fastq_records(count))
-    p = run_shell(sh, root, {"FASTQC_STUB_MODE": "empty_second"})
-    check(p.returncode != 0, "fastqc empty_second original guard did not reject")
-    mut = sh
-    mut = re.sub(r'^\[ -s S1_run1_raw_2_fastqc\.html \] \|\| .*$', ':', mut, flags=re.M)
-    mut = re.sub(r'^\[ -s "\$out1" \] && \[ -s "\$out2" \] \|\| .*$', ':', mut, flags=re.M)
-    check(mut != sh and "_2_fastqc.html ] ||" not in mut,
-          "fastqc output-validation mutation anchor missing")
-    p = run_shell(mut, root, {"FASTQC_STUB_MODE": "empty_second"})
-    check(p.returncode == 0, "fastqc output-validation mutation not caught")
-
-    # Stale-clear mutation: removing rm -f leaves stale HTML after failure.
-    root = work("bc-fastqc-stale-mut-")
-    install_fastqc_stub(root / "stubs")
-    for rel, count in [
-        ("test/fixtures/raw/S1_R1.fastq.gz", 2),
-        ("test/fixtures/raw/S1_R2.fastq.gz", 3),
-    ]:
-        write_gz(root, rel, fastq_records(count))
-    seed_stale_fastqc(root, "fastqc_raw", "S1")
-    mut = replace_once(sh, 'rm -f -- "$out1" "$out2"', ":")
-    p = run_shell(mut, root, {"FASTQC_STUB_MODE": "fail_no_output"})
-    check(p.returncode != 0, "fastqc stale mutation unexpectedly succeeded")
-    check(Path(root, "results/QC_shortreads/fastqc/S1_run1_raw_1_fastqc.html").exists(),
-          "fastqc stale-clear mutation not caught")
-    check_scratch_gone(root)
+        fastqc_failure_matrix(rule, kind, sample, in_rels, counts)
 
 
 def check_output_paths(root, rule, sample):
@@ -457,50 +479,59 @@ def test_fastqc_sheet_rules():
                   entries[0][1] == entries[1][1] == os.path.realpath(root / in_rels[0]),
                   f"{rule} {sample}: single stream not shared across both targets {entries}")
         check_scratch_gone(root)
+        fastqc_failure_matrix(rule, "sheet", sample, in_rels, in_counts)
 
-        # failure after output clears both published HTMLs
-        seed_stale_fastqc(root, rule, sample)
-        p = run_shell(sh, root, {"FASTQC_STUB_MODE": "fail_after_output"})
-        check(p.returncode != 0, f"{rule} {sample}: failure masked")
-        for out in check_output_paths(root, rule, sample):
-            check(not out.exists(), f"{rule} {sample}: failed rerun left {out.name}")
+
+def test_fastqc_absolute_out_dir():
+    """Absolute config.out_dir must not be prefixed with $wd by FASTQC shells."""
+    abs_out = temp_dir("bc-abs-out-")
+    default_root = make_variant(
+        str(temp_dir("bc-abs-default-")),
+        [('out_dir = "results"', f'out_dir = "{abs_out}"')],
+    )
+    sheet_root = make_variant(
+        str(temp_dir("bc-abs-sheet-")),
+        [('out_dir = "results"', f'out_dir = "{abs_out}"')] + SHEET_REPL,
+    )
+    default_shells = render_shells("main.oxoflow", cwd=default_root)
+    sheet_shells = render_shells("main.oxoflow", cwd=sheet_root)
+    cases = [
+        ("fastqc_raw", default_shells, "S1",
+         ["test/fixtures/raw/S1_R1.fastq.gz",
+          "test/fixtures/raw/S1_R2.fastq.gz"], [2, 3]),
+        ("fastqc_trimmed", default_shells, "S1",
+         ["intermediates/QC_shortreads/remove_phix/S1_run1_phix_removed_1.unmapped.fastq.gz",
+          "intermediates/QC_shortreads/remove_phix/S1_run1_phix_removed_2.unmapped.fastq.gz"],
+         [1, 2]),
+        ("fastqc_raw_sheet", sheet_shells, "S2",
+         ["test/fixtures/raw/S2_R1.fastq.gz",
+          "test/fixtures/raw/S2_R2.fastq.gz"], [4, 5]),
+        ("fastqc_trimmed_sheet", sheet_shells, "SE1",
+         ["intermediates/QC_shortreads/remove_phix/SE1_run1_phix_removed_1.unmapped.fastq.gz"],
+         [6]),
+    ]
+    outdir = abs_out / "QC_shortreads/fastqc"
+    for rule, shells, sample, in_rels, in_counts in cases:
+        sh = shell_for(shells, rule, sample)
+        check(str(abs_out) in sh, f"{rule} {sample}: absolute out_dir not rendered")
+        check(not re.search(r'^out[12]="\$wd/', sh, re.M),
+              f"{rule} {sample}: absolute out_dir regression: shell still prefixes with $wd")
+        root = work(f"bc-abs-{rule}-{sample}-")
+        install_fastqc_stub(root / "stubs")
+        for rel, count in zip(in_rels, in_counts):
+            write_gz(root, rel, fastq_records(count, tag=f"abs_{sample}_{count}_"))
+        p = run_shell(sh, root)
+        check(p.returncode == 0, f"{rule} {sample} absolute out_dir failed: {p.stderr}")
+        base = (f"{sample}_run1_raw" if rule in ("fastqc_raw", "fastqc_raw_sheet")
+                else f"{sample}_run1_trimmed")
+        out_counts = ([in_counts[0], in_counts[0]]
+                      if rule == "fastqc_trimmed_sheet" else in_counts)
+        for idx, count in enumerate(out_counts, start=1):
+            out = outdir / f"{base}_{idx}_fastqc.html"
+            check(out.is_file(), f"{rule} {sample}: absolute output missing {out}")
+            check(f"Total Sequences: {count}" in out.read_text(),
+                  f"{rule} {sample}: absolute output content wrong {out}")
         check_scratch_gone(root)
-
-        # strict-mode mutation
-        mut = replace_once(sh, "set -euo pipefail", "set +e")
-        p = run_shell(mut, root, {"FASTQC_STUB_MODE": "fail_after_output"})
-        check(p.returncode == 0, f"{rule} {sample}: strict mutation not caught")
-
-    # raw-sheet paired missing R2 and empty R2 output fail closed
-    sh = shell("sheet", "fastqc_raw_sheet", "S2")
-    root = work("bc-raw-sheet-missing-r2-")
-    install_fastqc_stub(root / "stubs")
-    write_gz(root, paired_rels[0], fastq_records(2))
-    p = run_shell(sh, root)
-    check(p.returncode != 0, "fastqc_raw_sheet missing R2 accepted")
-    check("missing R2 input" in p.stderr, f"wrong error: {p.stderr}")
-    check_scratch_gone(root)
-
-    root = work("bc-raw-sheet-empty-html-")
-    install_fastqc_stub(root / "stubs")
-    write_gz(root, paired_rels[0], fastq_records(2))
-    write_gz(root, paired_rels[1], fastq_records(3))
-    p = run_shell(sh, root, {"FASTQC_STUB_MODE": "empty_second"})
-    check(p.returncode != 0, "fastqc_raw_sheet empty HTML accepted")
-    check(not Path(root, "results/QC_shortreads/fastqc/S2_run1_raw_2_fastqc.html").exists(),
-          "fastqc_raw_sheet empty HTML published")
-    check_scratch_gone(root)
-
-    # trimmed-sheet missing single input fails before output
-    sh = shell("sheet", "fastqc_trimmed_sheet", "SE1")
-    root = work("bc-trimmed-sheet-missing-")
-    install_fastqc_stub(root / "stubs")
-    seed_stale_fastqc(root, "fastqc_trimmed_sheet", "SE1")
-    p = run_shell(sh, root)
-    check(p.returncode != 0, "fastqc_trimmed_sheet missing input accepted")
-    check(not Path(root, "results/QC_shortreads/fastqc/SE1_run1_trimmed_1_fastqc.html").exists(),
-          "fastqc_trimmed_sheet missing input left stale output")
-    check_scratch_gone(root)
 
 
 # ---------------------------------------------------------------------------
@@ -880,95 +911,100 @@ def test_gunzip_rules():
     ]
     payload = b">contig1\nACGT\n>contig2\nTTAA\n"
     for rule, kind, sample, in_rel, out_rel in cases:
+        label = f"{rule} {kind} {sample}"
         sh = shell(kind, rule, sample)
         root = work(f"bc-{rule}-{kind}-{sample}-")
         write_gz(root, in_rel, payload)
         seed = write_bytes(root, out_rel, b"STALE CONTENT\n")
         p = run_shell(sh, root)
-        check(p.returncode == 0, f"{rule} {kind} {sample} failed: {p.stderr}")
+        check(p.returncode == 0, f"{label} failed: {p.stderr}")
         out_path = Path(root) / out_rel
-        check(out_path.is_file(), f"{rule} {sample}: missing output")
+        check(out_path.is_file(), f"{label}: missing output")
         check(out_path.read_bytes() == payload,
-              f"{rule} {sample}: output bytes mismatch")
+              f"{label}: output bytes mismatch")
         check(out_path.read_text() == payload.decode(),
-              f"{rule} {sample}: text mismatch")
+              f"{label}: text mismatch")
         check(out_path.read_text().count(">") == 2,
-              f"{rule} {sample}: expected two fasta records")
+              f"{label}: expected two fasta records")
         check("STALE" not in out_path.read_text(),
-              f"{rule} {sample}: stale output survived rerun")
+              f"{label}: stale output survived rerun")
         check_scratch_gone(root)
 
-    # empty decompressed output is valid (gzip -cdf succeeds with 0 bytes)
-    rule, kind, sample, in_rel, out_rel = cases[0]
-    sh = shell(kind, rule, sample)
-    root = work("bc-gunzip-empty-")
-    write_gz(root, in_rel, b"")
-    p = run_shell(sh, root)
-    check(p.returncode == 0, f"gunzip empty stream failed: {p.stderr}")
-    check((root / out_rel).is_file() and (root / out_rel).read_bytes() == b"",
-          "gunzip empty stream output wrong")
-    check_scratch_gone(root)
+        # empty decompressed output is valid (upstream gzip -cd succeeds with
+        # a zero-byte stream and the shell publishes the empty file)
+        root = work(f"bc-{rule}-{kind}-{sample}-empty-")
+        write_gz(root, in_rel, b"")
+        p = run_shell(sh, root)
+        check(p.returncode == 0, f"{label} empty stream failed: {p.stderr}")
+        out_path = Path(root) / out_rel
+        check(out_path.is_file() and out_path.read_bytes() == b"",
+              f"{label}: empty stream output wrong")
+        check_scratch_gone(root)
 
-    # corrupt gzip: fail closed, stale cleared
-    root = work("bc-gunzip-corrupt-")
-    write_bytes(root, in_rel, b"not gzip data")
-    seed = write_bytes(root, out_rel, b"STALE CONTENT\n")
-    p = run_shell(sh, root)
-    check(p.returncode != 0, "gunzip corrupt input accepted")
-    check(not seed.exists(), "gunzip corrupt input left stale output")
-    check_scratch_gone(root)
+        # corrupt gzip: fail closed, stale cleared
+        root = work(f"bc-{rule}-{kind}-{sample}-corrupt-")
+        write_bytes(root, in_rel, b"not gzip data")
+        seed = write_bytes(root, out_rel, b"STALE CONTENT\n")
+        p = run_shell(sh, root)
+        check(p.returncode != 0, f"{label}: corrupt input accepted")
+        check(not seed.exists(), f"{label}: corrupt input left stale output")
+        check_scratch_gone(root)
 
-    # strict-mode mutation: corrupt gzip with set +e leaves an empty output
-    mut = replace_once(sh, "set -euo pipefail", "set +e")
-    root = work("bc-gunzip-strict-mut-")
-    write_bytes(root, in_rel, b"not gzip data")
-    p = run_shell(mut, root)
-    check(p.returncode == 0, "gunzip strict mutation not caught")
+        # strict-mode mutation: corrupt gzip with set +e returns 0
+        mut = replace_once(sh, "set -euo pipefail", "set +e")
+        root = work(f"bc-{rule}-{kind}-{sample}-strict-mut-")
+        write_bytes(root, in_rel, b"not gzip data")
+        p = run_shell(mut, root)
+        check(p.returncode == 0, f"{label}: strict mutation not caught")
+        check_scratch_gone(root)
 
-    # missing input clears stale output
-    root = work("bc-gunzip-missing-")
-    seed = write_bytes(root, out_rel, b"STALE CONTENT\n")
-    p = run_shell(sh, root)
-    check(p.returncode != 0, "gunzip missing input accepted")
-    check("missing input" in p.stderr, f"gunzip missing error wrong: {p.stderr}")
-    check(not seed.exists(), "gunzip missing input left stale output")
-    check_scratch_gone(root)
+        # missing input clears stale output
+        root = work(f"bc-{rule}-{kind}-{sample}-missing-")
+        seed = write_bytes(root, out_rel, b"STALE CONTENT\n")
+        p = run_shell(sh, root)
+        check(p.returncode != 0, f"{label}: missing input accepted")
+        check("missing input" in p.stderr,
+              f"{label}: missing input error wrong: {p.stderr}")
+        check(not seed.exists(), f"{label}: missing input left stale output")
+        check_scratch_gone(root)
 
-    # input==output symlink guard + mutation
-    root = work("bc-gunzip-guard-")
-    in_path = write_gz(root, in_rel, payload)
-    out_path = Path(root) / out_rel
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.symlink_to(in_path)
-    p = run_shell(sh, root)
-    check(p.returncode != 0, "gunzip input==output alias not rejected")
-    check("input path equals output" in p.stderr,
-          f"gunzip guard error missing: {p.stderr}")
-    check(out_path.is_symlink(), "gunzip guard removed aliased output")
-    check_scratch_gone(root)
-    mut = replace_line(sh, '[ "$in_real" != "$out_real" ]')
-    root = work("bc-gunzip-guard-mut-")
-    in_path = write_gz(root, in_rel, payload)
-    out_path = Path(root) / out_rel
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.symlink_to(in_path)
-    p = run_shell(mut, root)
-    check(p.returncode == 0, f"gunzip guard mutation not caught: {p.stderr}")
-    check(out_path.is_file() and not out_path.is_symlink() and
-          out_path.read_bytes() == payload,
-          "gunzip guard mutation output wrong")
-    check_scratch_gone(root)
+        # input==output symlink guard + mutation
+        root = work(f"bc-{rule}-{kind}-{sample}-guard-")
+        in_path = write_gz(root, in_rel, payload)
+        out_path = Path(root) / out_rel
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.symlink_to(in_path)
+        p = run_shell(sh, root)
+        check(p.returncode != 0, f"{label}: input==output alias not rejected")
+        check("input path equals output" in p.stderr,
+              f"{label}: guard error missing: {p.stderr}")
+        check(out_path.is_symlink(), f"{label}: guard removed aliased output")
+        check(read_gz(in_path) == payload, f"{label}: guard modified shared target")
+        check_scratch_gone(root)
 
-    # stale-clear mutation
-    root = work("bc-gunzip-stale-mut-")
-    write_bytes(root, in_rel, b"not gzip data")
-    seed = write_bytes(root, out_rel, b"STALE CONTENT\n")
-    mut = replace_once(sh, 'rm -f -- "$out"', ":")
-    p = run_shell(mut, root)
-    check(p.returncode != 0, "gunzip stale mutation unexpectedly passed")
-    check(seed.exists() and seed.read_bytes() == b"STALE CONTENT\n",
-          "gunzip stale-clear mutation not caught")
-    check_scratch_gone(root)
+        mut = replace_line(sh, '[ "$in_real" != "$out_real" ]')
+        root = work(f"bc-{rule}-{kind}-{sample}-guard-mut-")
+        in_path = write_gz(root, in_rel, payload)
+        out_path = Path(root) / out_rel
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.symlink_to(in_path)
+        p = run_shell(mut, root)
+        check(p.returncode == 0, f"{label}: guard mutation not caught: {p.stderr}")
+        check(out_path.is_file() and not out_path.is_symlink() and
+              out_path.read_bytes() == payload,
+              f"{label}: guard mutation output wrong")
+        check_scratch_gone(root)
+
+        # stale-clear mutation
+        root = work(f"bc-{rule}-{kind}-{sample}-stale-mut-")
+        write_bytes(root, in_rel, b"not gzip data")
+        seed = write_bytes(root, out_rel, b"STALE CONTENT\n")
+        mut = replace_once(sh, 'rm -f -- "$out"', ":")
+        p = run_shell(mut, root)
+        check(p.returncode != 0, f"{label}: stale mutation unexpectedly passed")
+        check(seed.exists() and seed.read_bytes() == b"STALE CONTENT\n",
+              f"{label}: stale-clear mutation not caught")
+        check_scratch_gone(root)
 
 
 # ---------------------------------------------------------------------------
@@ -1001,133 +1037,166 @@ def test_bowtie2_build_rules():
          "intermediates/binning/assembly_index/MEGAHIT", "MEGAHIT-IL1"),
     ]
     exts = ["1.bt2", "2.bt2", "3.bt2", "4.bt2", "rev.1.bt2", "rev.2.bt2"]
+    stale_block = ("for ext in 1.bt2 2.bt2 3.bt2 4.bt2 rev.1.bt2 rev.2.bt2; do\n"
+                   '    rm -f -- "$outdir/$prefix.$ext" "$outdir/$prefix.${ext}l"\n'
+                   "done")
     for rule, kind, sample, in_rel, outdir_rel, prefix in cases:
+        label = f"{rule} {kind} {sample}"
         sh = shell(kind, rule, sample)
+        other = prefix.split("-")[0] + "-S2"
+        dotted_file = f"{prefix}.extra.1.bt2"
+
+        def sibling_bytes(root, name, desc):
+            f = Path(root) / outdir_rel / name
+            check(f.is_file(), f"{label}: {desc} {name} missing/deleted")
+            return f.read_bytes()
+
+        def seed_index(root):
+            outdir = Path(root) / outdir_rel
+            outdir.mkdir(parents=True, exist_ok=True)
+            (outdir / f"{prefix}.1.bt2").write_bytes(b"OLD")
+            (outdir / f"{prefix}.rev.1.bt2").write_bytes(b"OLDREV")
+            (outdir / f"{other}.1.bt2").write_bytes(b"S2KEEP")
+            (outdir / dotted_file).write_bytes(b"DOTTEDKEEP")
+
         root = bt2_setup(f"bc-{rule}-{kind}-{sample}-", in_rel)
         outdir = Path(root) / outdir_rel
-        outdir.mkdir(parents=True, exist_ok=True)
-        other = prefix.split("-")[0] + "-S2"
-        (outdir / f"{other}.1.bt2").write_bytes(b"S2KEEP")
-        (outdir / f"{prefix}.1.bt2").write_bytes(b"OLD")
-        (outdir / f"{prefix}.rev.1.bt2").write_bytes(b"OLDREV")
+        seed_index(root)
         p = run_shell(sh, root)
-        check(p.returncode == 0, f"{rule} {sample} failed: {p.stderr}")
+        check(p.returncode == 0, f"{label} failed: {p.stderr}")
         size = len(b">c1\nACGTACGT\n")
         for ext in exts:
             f = outdir / f"{prefix}.{ext}"
-            check(f.is_file(), f"{rule} {sample}: missing published {f.name}")
+            check(f.is_file(), f"{label}: missing published {f.name}")
             check(f.read_bytes() == b"BT2|" + f"{prefix}|{ext}|1|{size}\n".encode(),
-                  f"{rule} {sample}: wrong index content {f.name}: {f.read_bytes()!r}")
-        check((outdir / f"{other}.1.bt2").read_bytes() == b"S2KEEP",
-              f"{rule} {sample}: stale clear deleted another sample's index")
+                  f"{label}: wrong index content {f.name}: {f.read_bytes()!r}")
+        check(sibling_bytes(root, f"{other}.1.bt2", "other sample") == b"S2KEEP",
+              f"{label}: stale clear deleted another sample's index")
+        check(sibling_bytes(root, dotted_file, "dotted sibling") == b"DOTTEDKEEP",
+              f"{label}: stale clear deleted dotted sibling id {dotted_file}")
         lines = stub_log(root).splitlines()
         b2 = [l for l in lines if l.split()[1:3] == ["--threads", "1"] and len(l.split()) == 5]
-        check(len(b2) == 1, f"{rule} {sample}: build invocation count wrong: {b2}")
+        check(len(b2) == 1, f"{label}: build invocation count wrong: {b2}")
         toks = b2[0].split()
         check(toks[0].endswith("-build"), f"{rule}: wrong executable: {toks[0]}")
         check(len(toks) == 5 and toks[1] == "--threads" and toks[2] == "1",
-              f"{rule} {sample}: bowtie2-build threads argv wrong: {toks}")
+              f"{label}: threads argv wrong: {toks}")
         check(os.path.isabs(toks[3]) and
               os.path.realpath(toks[3]) == os.path.realpath(root / in_rel),
-              f"{rule} {sample}: bowtie2-build input path wrong: {toks[3]}")
-        check(toks[4] == prefix, f"{rule} {sample}: index prefix wrong: {toks[4]}")
-        check("$OLDPWD" not in sh, f"{rule} {sample}: shell depends on $OLDPWD")
+              f"{label}: input path wrong: {toks[3]}")
+        check(toks[4] == prefix, f"{label}: index prefix wrong: {toks[4]}")
+        check("$OLDPWD" not in sh, f"{label}: shell depends on $OLDPWD")
         check_scratch_gone(root)
 
-    # Failure/stale/missing-index/missing-input injection on the SPAdes rule.
-    rule, kind, sample, in_rel, outdir_rel, prefix = cases[0]
-    sh = shell(kind, rule, sample)
-    exts = ["1.bt2", "2.bt2", "3.bt2", "4.bt2", "rev.1.bt2", "rev.2.bt2"]
+        # failure after output: stale cleared, no sample index published,
+        # sibling and dotted-sibling files preserved
+        root = bt2_setup(f"bc-{rule}-{kind}-{sample}-fail-", in_rel)
+        seed_index(root)
+        outdir = Path(root) / outdir_rel
+        p = run_shell(sh, root, {"BOWTIE2_BUILD_STUB_MODE": "fail_after_output"})
+        check(p.returncode != 0, f"{label}: failure masked")
+        for ext in exts:
+            check(not (outdir / f"{prefix}.{ext}").exists(),
+                  f"{label}: failed rerun left stale {ext}")
+        check(sibling_bytes(root, f"{other}.1.bt2", "other sample") == b"S2KEEP",
+              f"{label}: failed rerun deleted other sample")
+        check(sibling_bytes(root, dotted_file, "dotted sibling") == b"DOTTEDKEEP",
+              f"{label}: failed rerun deleted dotted sibling")
+        check_scratch_gone(root)
 
-    def seed_index(root):
+        # partial/empty index output modes fail closed
+        for mode in ("missing_2", "empty_rev2"):
+            root = bt2_setup(f"bc-{rule}-{kind}-{sample}-{mode}-", in_rel)
+            seed_index(root)
+            outdir = Path(root) / outdir_rel
+            p = run_shell(sh, root, {"BOWTIE2_BUILD_STUB_MODE": mode})
+            check(p.returncode != 0, f"{label}: {mode} accepted")
+            for ext in exts:
+                check(not (outdir / f"{prefix}.{ext}").exists(),
+                      f"{label}: {mode} left/published {ext}")
+            check(sibling_bytes(root, f"{other}.1.bt2", "other sample") == b"S2KEEP",
+                  f"{label}: {mode} deleted other sample")
+            check(sibling_bytes(root, dotted_file, "dotted sibling") == b"DOTTEDKEEP",
+                  f"{label}: {mode} deleted dotted sibling")
+            check_scratch_gone(root)
+
+        # missing input clears stale sample index and fails through shell guard
+        root = bt2_setup(f"bc-{rule}-{kind}-{sample}-noinput-", in_rel)
+        (Path(root) / in_rel).unlink()
+        seed_index(root)
+        outdir = Path(root) / outdir_rel
+        p = run_shell(sh, root)
+        check(p.returncode != 0, f"{label}: missing input accepted")
+        check(f"{rule}: missing/empty assembly" in p.stderr,
+              f"{label}: missing-input shell guard error missing: {p.stderr}")
+        for ext in exts:
+            check(not (outdir / f"{prefix}.{ext}").exists(),
+                  f"{label}: missing input left stale {ext}")
+        check(sibling_bytes(root, f"{other}.1.bt2", "other sample") == b"S2KEEP",
+              f"{label}: missing input deleted other sample")
+        check(sibling_bytes(root, dotted_file, "dotted sibling") == b"DOTTEDKEEP",
+              f"{label}: missing input deleted dotted sibling")
+        check_scratch_gone(root)
+
+        # input-inside-output guard + guard mutation
+        root = bt2_setup(f"bc-{rule}-{kind}-{sample}-guard-", in_rel)
         outdir = Path(root) / outdir_rel
         outdir.mkdir(parents=True, exist_ok=True)
-        (outdir / f"{prefix}.1.bt2").write_bytes(b"OLD")
-        (outdir / f"{prefix}.rev.1.bt2").write_bytes(b"OLDREV")
-        (outdir / f"SPAdes-S2.1.bt2").write_bytes(b"S2KEEP")
-
-    root = bt2_setup("bc-bt2-fail-", in_rel)
-    seed_index(root)
-    p = run_shell(sh, root, {"BOWTIE2_BUILD_STUB_MODE": "fail_after_output"})
-    check(p.returncode != 0, "bowtie2 build failure masked")
-    for ext in exts:
-        check(not (Path(root) / outdir_rel / f"{prefix}.{ext}").exists(),
-              f"bowtie2 failed rerun left stale {ext}")
-    check((Path(root) / outdir_rel / "SPAdes-S2.1.bt2").read_bytes() == b"S2KEEP",
-          "bowtie2 failed rerun deleted other sample")
-    check_scratch_gone(root)
-
-    for mode in ("missing_2", "empty_rev2"):
-        root = bt2_setup(f"bc-bt2-{mode}-", in_rel)
-        p = run_shell(sh, root, {"BOWTIE2_BUILD_STUB_MODE": mode})
-        check(p.returncode != 0, f"bowtie2 {mode} accepted")
-        check(not (Path(root) / outdir_rel / f"{prefix}.1.bt2").exists(),
-              f"bowtie2 {mode} published partial index")
+        target = outdir / "real_assembly.fa"
+        target.write_bytes(b">c1\nACGTACGT\n")
+        in_path = Path(root) / in_rel
+        in_path.parent.mkdir(parents=True, exist_ok=True)
+        if in_path.exists() or in_path.is_symlink():
+            in_path.unlink()
+        in_path.symlink_to(target)
+        p = run_shell(sh, root)
+        check(p.returncode != 0, f"{label}: input-inside-output accepted")
+        check("input inside output directory" in p.stderr,
+              f"{label}: guard error missing: {p.stderr}")
+        check(target.is_file(), f"{label}: guard removed input target")
         check_scratch_gone(root)
 
-    root = bt2_setup("bc-bt2-noinput-", in_rel)
-    (Path(root) / in_rel).unlink()
-    seed_index(root)
-    p = run_shell(sh, root)
-    check(p.returncode != 0, "bowtie2 missing input accepted")
-    check(not (Path(root) / outdir_rel / f"{prefix}.1.bt2").exists(),
-          "bowtie2 missing input left stale index")
-    check((Path(root) / outdir_rel / "SPAdes-S2.1.bt2").read_bytes() == b"S2KEEP",
-          "bowtie2 missing input deleted other sample")
-    check_scratch_gone(root)
+        mut = replace_line(sh, 'case "$in_real" in "$outdir_real"/*')
+        root = bt2_setup(f"bc-{rule}-{kind}-{sample}-guard-mut-", in_rel)
+        outdir = Path(root) / outdir_rel
+        outdir.mkdir(parents=True, exist_ok=True)
+        target = outdir / "real_assembly.fa"
+        target.write_bytes(b">c1\nACGTACGT\n")
+        in_path = Path(root) / in_rel
+        in_path.parent.mkdir(parents=True, exist_ok=True)
+        if in_path.exists() or in_path.is_symlink():
+            in_path.unlink()
+        in_path.symlink_to(target)
+        p = run_shell(mut, root)
+        check(p.returncode == 0, f"{label}: guard mutation not caught: {p.stderr}")
+        check((outdir / f"{prefix}.1.bt2").is_file(),
+              f"{label}: guard mutation did not publish index")
+        check_scratch_gone(root)
 
-    # input-inside-output guard and mutation
-    root = bt2_setup("bc-bt2-guard-", in_rel)
-    outdir = Path(root) / outdir_rel
-    outdir.mkdir(parents=True, exist_ok=True)
-    target = outdir / "real_assembly.fa"
-    target.write_bytes(b">c1\nACGTACGT\n")
-    in_path = Path(root) / in_rel
-    in_path.parent.mkdir(parents=True, exist_ok=True)
-    if in_path.exists() or in_path.is_symlink():
-        in_path.unlink()
-    in_path.symlink_to(target)
-    p = run_shell(sh, root)
-    check(p.returncode != 0, "bowtie2 input-inside-output accepted")
-    check("input inside output directory" in p.stderr,
-          f"bowtie2 guard error missing: {p.stderr}")
-    check(target.is_file(), "bowtie2 guard removed input target")
-    check_scratch_gone(root)
+        # strict-mode mutation
+        root = bt2_setup(f"bc-{rule}-{kind}-{sample}-strict-mut-", in_rel)
+        mut = replace_once(sh, "set -euo pipefail", "set +e")
+        p = run_shell(mut, root, {"BOWTIE2_BUILD_STUB_MODE": "fail_after_output"})
+        check(p.returncode == 0, f"{label}: strict-mode mutation not caught")
+        check_scratch_gone(root)
 
-    mut = replace_line(sh, 'case "$in_real" in "$outdir_real"/*')
-    root = bt2_setup("bc-bt2-guard-mut-", in_rel)
-    outdir = Path(root) / outdir_rel
-    outdir.mkdir(parents=True, exist_ok=True)
-    target = outdir / "real_assembly.fa"
-    target.write_bytes(b">c1\nACGTACGT\n")
-    in_path = Path(root) / in_rel
-    in_path.parent.mkdir(parents=True, exist_ok=True)
-    if in_path.exists() or in_path.is_symlink():
-        in_path.unlink()
-    in_path.symlink_to(target)
-    p = run_shell(mut, root)
-    check(p.returncode == 0, f"bowtie2 guard mutation not caught: {p.stderr}")
-    check((outdir / f"{prefix}.1.bt2").is_file(),
-          "bowtie2 guard mutation did not publish index")
-    check_scratch_gone(root)
-
-    # strict-mode mutation
-    root = bt2_setup("bc-bt2-strict-mut-", in_rel)
-    mut = replace_once(sh, "set -euo pipefail", "set +e")
-    p = run_shell(mut, root, {"BOWTIE2_BUILD_STUB_MODE": "fail_after_output"})
-    check(p.returncode == 0, "bowtie2 strict-mode mutation not caught")
-
-    # stale-clear mutation: stale sample files survive a failed rerun
-    root = bt2_setup("bc-bt2-stale-mut-", in_rel)
-    seed_index(root)
-    mut = replace_once(sh, 'rm -f -- "$outdir/$prefix".*bt2*', ":")
-    p = run_shell(mut, root, {"BOWTIE2_BUILD_STUB_MODE": "fail_no_output"})
-    check(p.returncode != 0, "bowtie2 stale mutation unexpectedly passed")
-    check((Path(root) / outdir_rel / f"{prefix}.1.bt2").read_bytes() == b"OLD",
-          "bowtie2 stale-clear mutation not caught")
-    check((Path(root) / outdir_rel / "SPAdes-S2.1.bt2").read_bytes() == b"S2KEEP",
-          "bowtie2 stale mutation touched other sample")
-    check_scratch_gone(root)
+        # stale-clear mutation: stale sample files survive a failed rerun,
+        # while sibling and dotted-sibling files are untouched
+        root = bt2_setup(f"bc-{rule}-{kind}-{sample}-stale-mut-", in_rel)
+        seed_index(root)
+        outdir = Path(root) / outdir_rel
+        mut = replace_once(sh, stale_block, ":")
+        p = run_shell(mut, root, {"BOWTIE2_BUILD_STUB_MODE": "fail_no_output"})
+        check(p.returncode != 0, f"{label}: stale mutation unexpectedly passed")
+        check(sibling_bytes(root, f"{prefix}.1.bt2", "stale sample") == b"OLD",
+              f"{label}: stale-clear mutation not caught")
+        check(sibling_bytes(root, f"{prefix}.rev.1.bt2", "stale sample") == b"OLDREV",
+              f"{label}: stale-clear mutation left other stale index file")
+        check(sibling_bytes(root, f"{other}.1.bt2", "other sample") == b"S2KEEP",
+              f"{label}: stale mutation touched other sample")
+        check(sibling_bytes(root, dotted_file, "dotted sibling") == b"DOTTEDKEEP",
+              f"{label}: stale mutation touched dotted sibling")
+        check_scratch_gone(root)
 
 
 # ---------------------------------------------------------------------------
@@ -1148,6 +1217,7 @@ def test_quast_megahit():
         ("sheet", "IL1"),
     ]
     for kind, sample in cases:
+        label = f"quast_megahit {kind} {sample}"
         sh = shell(kind, "quast_megahit", sample)
         root, in_rel = quast_setup(f"bc-quast-{kind}-{sample}-", sample)
         outdir = Path(root) / f"results/Assembly/MEGAHIT/QC/{sample}"
@@ -1158,7 +1228,7 @@ def test_quast_megahit():
         inter.parent.mkdir(parents=True, exist_ok=True)
         inter.write_text("STALE INTERMEDIATE\n")
         p = run_shell(sh, root)
-        check(p.returncode == 0, f"quast_megahit {kind} {sample} failed: {p.stderr}")
+        check(p.returncode == 0, f"{label} failed: {p.stderr}")
         report = "Assembly\tlength\n" + f"MEGAHIT-{sample}\t100\n"
         for rel in (
             f"intermediates/assembly/quast/MEGAHIT-{sample}.report_rawassemblies.tsv",
@@ -1167,94 +1237,115 @@ def test_quast_megahit():
         ):
             f = Path(root) / rel
             check(f.is_file() and f.read_text() == report,
-                  f"quast {sample}: report content wrong at {rel}: {f.read_text() if f.exists() else 'MISSING'}")
+                  f"{label}: report content wrong at {rel}: {f.read_text() if f.exists() else 'MISSING'}")
         html = Path(root) / f"results/Assembly/MEGAHIT/QC/{sample}/report.html"
         check(html.is_file() and f"quast MEGAHIT-{sample}" in html.read_text(),
-              f"quast {sample}: HTML wrong")
+              f"{label}: HTML wrong")
         for d in ("basic_stats", "contigs_reports"):
             check((Path(root) / f"results/Assembly/MEGAHIT/QC/{sample}" / d).is_dir(),
-                  f"quast {sample}: missing {d}")
+                  f"{label}: missing {d}")
         check(not (outdir / "stale.txt").exists(),
-              f"quast {sample}: stale output directory file survived rerun")
-        check("STALE" not in inter.read_text(), f"quast {sample}: stale intermediate survived")
+              f"{label}: stale output directory file survived rerun")
+        check("STALE" not in inter.read_text(),
+              f"{label}: stale intermediate survived")
         lines = stub_log(root).splitlines()
         mq = [l for l in lines if l.startswith("metaquast ") and " input " not in l]
-        check(len(mq) == 1, f"quast {sample}: metaquast invocation count wrong: {mq}")
+        check(len(mq) == 1, f"{label}: metaquast invocation count wrong: {mq}")
         toks = mq[0].split()
         check(toks == ["metaquast", "--threads", "1", "--rna-finding",
                        "--max-ref-number", "0", "-l", f"MEGAHIT-{sample}",
                        "assembly.fa", "-o", "QUAST"],
-              f"quast {sample}: metaquast argv mismatch: {toks}")
+              f"{label}: metaquast argv mismatch: {toks}")
         meta = [l for l in lines if l.startswith("metaquast input ")]
         check(meta and meta[-1] == (
             "metaquast input " + os.path.realpath(root / in_rel) +
             " label=MEGAHIT-" + sample),
-              f"quast {sample}: input/label metadata wrong: {meta}")
+              f"{label}: input/label metadata wrong: {meta}")
         check_scratch_gone(root)
 
-    # failure-after-output clears stale outputs and leaves nothing published
-    sh = shell("default", "quast_megahit", "S1")
-    root, in_rel = quast_setup("bc-quast-fail-", "S1")
-    outdir = Path(root) / "results/Assembly/MEGAHIT/QC/S1"
-    outdir.mkdir(parents=True, exist_ok=True)
-    (outdir / "stale.txt").write_text("STALE\n")
-    inter = Path(root) / "intermediates/assembly/quast/MEGAHIT-S1.report_rawassemblies.tsv"
-    inter.parent.mkdir(parents=True, exist_ok=True)
-    inter.write_text("STALE\n")
-    p = run_shell(sh, root, {"QUAST_STUB_MODE": "fail_after_output"})
-    check(p.returncode != 0, "quast failure masked")
-    check(not outdir.exists(), "quast failed rerun left outdir")
-    check(not inter.exists(), "quast failed rerun left intermediate report")
-    check_scratch_gone(root)
-
-    for mode in ("missing_report", "empty_html"):
-        root, in_rel = quast_setup(f"bc-quast-{mode}-", "S1")
-        p = run_shell(sh, root, {"QUAST_STUB_MODE": mode})
-        check(p.returncode != 0, f"quast {mode} accepted")
-        check(not (Path(root) / "results/Assembly/MEGAHIT/QC/S1").exists(),
-              f"quast {mode} published output")
+        # failure-after-output clears stale outputs and leaves nothing published
+        root, in_rel = quast_setup(f"bc-quast-{kind}-{sample}-fail-", sample)
+        outdir = Path(root) / f"results/Assembly/MEGAHIT/QC/{sample}"
+        outdir.mkdir(parents=True, exist_ok=True)
+        (outdir / "stale.txt").write_text("STALE\n")
+        inter = Path(root) / f"intermediates/assembly/quast/MEGAHIT-{sample}.report_rawassemblies.tsv"
+        inter.parent.mkdir(parents=True, exist_ok=True)
+        inter.write_text("STALE\n")
+        p = run_shell(sh, root, {"QUAST_STUB_MODE": "fail_after_output"})
+        check(p.returncode != 0, f"{label}: failure masked")
+        check(not outdir.exists(), f"{label}: failed rerun left outdir")
+        check(not inter.exists(), f"{label}: failed rerun left intermediate report")
         check_scratch_gone(root)
 
-    # missing/empty input fail closed and clear stale outputs
-    root, in_rel = quast_setup("bc-quast-noinput-", "S1")
-    (Path(root) / in_rel).unlink()
-    outdir = Path(root) / "results/Assembly/MEGAHIT/QC/S1"
-    outdir.mkdir(parents=True, exist_ok=True)
-    (outdir / "stale.txt").write_text("STALE\n")
-    p = run_shell(sh, root)
-    check(p.returncode != 0, "quast missing input accepted")
-    check(not outdir.exists(), "quast missing input left stale outdir")
-    check_scratch_gone(root)
+        for mode in ("missing_report", "empty_html"):
+            root, in_rel = quast_setup(f"bc-quast-{kind}-{sample}-{mode}-", sample)
+            p = run_shell(sh, root, {"QUAST_STUB_MODE": mode})
+            check(p.returncode != 0, f"{label}: {mode} accepted")
+            check(not (Path(root) / f"results/Assembly/MEGAHIT/QC/{sample}").exists(),
+                  f"{label}: {mode} published output")
+            check(not (Path(root) / f"intermediates/assembly/quast/MEGAHIT-{sample}.report_rawassemblies.tsv").exists(),
+                  f"{label}: {mode} published intermediate")
+            check_scratch_gone(root)
 
-    root, in_rel = quast_setup("bc-quast-emptyinput-", "S1")
-    write_bytes(root, in_rel, b"")
-    p = run_shell(sh, root)
-    check(p.returncode != 0, "quast empty input accepted")
-    check_scratch_gone(root)
+        # missing/empty input fail closed and clear stale outputs
+        root, in_rel = quast_setup(f"bc-quast-{kind}-{sample}-noinput-", sample)
+        (Path(root) / in_rel).unlink()
+        outdir = Path(root) / f"results/Assembly/MEGAHIT/QC/{sample}"
+        outdir.mkdir(parents=True, exist_ok=True)
+        (outdir / "stale.txt").write_text("STALE\n")
+        inter = Path(root) / f"intermediates/assembly/quast/MEGAHIT-{sample}.report_rawassemblies.tsv"
+        inter.parent.mkdir(parents=True, exist_ok=True)
+        inter.write_text("STALE\n")
+        p = run_shell(sh, root)
+        check(p.returncode != 0, f"{label}: missing input accepted")
+        check("quast: missing/empty assembly" in p.stderr,
+              f"{label}: missing-input shell guard error missing: {p.stderr}")
+        check(not outdir.exists(), f"{label}: missing input left stale outdir")
+        check(not inter.exists(), f"{label}: missing input left stale intermediate")
+        check_scratch_gone(root)
 
-    # strict-mode mutation
-    root, in_rel = quast_setup("bc-quast-strict-mut-", "S1")
-    mut = replace_once(sh, "set -euo pipefail", "set +e")
-    p = run_shell(mut, root, {"QUAST_STUB_MODE": "fail_after_output"})
-    check(p.returncode == 0, "quast strict-mode mutation not caught")
+        root, in_rel = quast_setup(f"bc-quast-{kind}-{sample}-emptyinput-", sample)
+        write_bytes(root, in_rel, b"")
+        outdir = Path(root) / f"results/Assembly/MEGAHIT/QC/{sample}"
+        outdir.mkdir(parents=True, exist_ok=True)
+        (outdir / "stale.txt").write_text("STALE\n")
+        p = run_shell(sh, root)
+        check(p.returncode != 0, f"{label}: empty input accepted")
+        check("quast: missing/empty assembly" in p.stderr,
+              f"{label}: empty-input shell guard error missing: {p.stderr}")
+        check(not outdir.exists(), f"{label}: empty input left stale outdir")
+        check_scratch_gone(root)
 
-    # cleanup-dark mutation: removing rm -rf leaves stale output directory
-    root, in_rel = quast_setup("bc-quast-stale-mut-", "S1")
-    outdir = Path(root) / "results/Assembly/MEGAHIT/QC/S1"
-    outdir.mkdir(parents=True, exist_ok=True)
-    (outdir / "stale.txt").write_text("STALE\n")
-    mut = replace_once(sh, 'rm -rf "$outdir"', ":")
-    p = run_shell(mut, root, {"QUAST_STUB_MODE": "fail_after_output"})
-    check(p.returncode != 0, "quast stale mutation unexpectedly passed")
-    check((outdir / "stale.txt").exists(), "quast stale-clear mutation not caught")
-    check_scratch_gone(root)
+        # strict-mode mutation
+        root, in_rel = quast_setup(f"bc-quast-{kind}-{sample}-strict-mut-", sample)
+        mut = replace_once(sh, "set -euo pipefail", "set +e")
+        p = run_shell(mut, root, {"QUAST_STUB_MODE": "fail_after_output"})
+        check(p.returncode == 0, f"{label}: strict mutation not caught")
+        check_scratch_gone(root)
 
+        # cleanup-dark mutation: removing rm -rf leaves stale output directory
+        root, in_rel = quast_setup(f"bc-quast-{kind}-{sample}-stale-mut-", sample)
+        outdir = Path(root) / f"results/Assembly/MEGAHIT/QC/{sample}"
+        outdir.mkdir(parents=True, exist_ok=True)
+        (outdir / "stale.txt").write_text("STALE\n")
+        inter = Path(root) / f"intermediates/assembly/quast/MEGAHIT-{sample}.report_rawassemblies.tsv"
+        inter.parent.mkdir(parents=True, exist_ok=True)
+        inter.write_text("STALE\n")
+        mut = replace_once(sh, 'rm -rf "$outdir"', ":")
+        p = run_shell(mut, root, {"QUAST_STUB_MODE": "fail_after_output"})
+        check(p.returncode != 0, f"{label}: stale mutation unexpectedly passed")
+        check((outdir / "stale.txt").exists(),
+              f"{label}: stale-clear mutation not caught")
+        check(not inter.exists(),
+              f"{label}: stale mutation unexpectedly affected intermediate clear")
+        check_scratch_gone(root)
 
 def main():
     tests = [
         test_static_strict_and_scratch_contract,
         test_fastqc_default_rules,
         test_fastqc_sheet_rules,
+        test_fastqc_absolute_out_dir,
         test_concat_lane_rules,
         test_spades_interleaved_sheet,
         test_megahit_sheet_rules,
