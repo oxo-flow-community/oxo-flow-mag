@@ -263,6 +263,9 @@ python3 -B test/g2_preprocessing_branch_tests.py
 echo "==> G2 Tiara/ancient-DNA/wiring tests (Tiara, ancient DNA, SPAdesHybrid/pypolca DAG)"
 python3 -B test/g2_tiara_ancient_tests.py
 
+echo "==> branch coverage phase 1 (FASTQC, CAT_FASTQ lanes, sheet SPAdes/MEGAHIT, GUNZIP, bowtie2 build, quast_megahit)"
+python3 -B test/branch_coverage_phase1_tests.py
+
 echo "==> optional-any plan boundary, bbnorm twins, anchor mutation tests"
 python3 -B test/audit_2026_12_22_tests.py
 
