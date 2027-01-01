@@ -262,8 +262,9 @@ def test_phix_host_removal_branches():
           "host_removal_align PE failed rerun left stale outputs")
     assert_clean_tmp(root)
 
-    # host_removal_align sheet single/interleaved: -U branch and empty _2 archive.
-    for sample in ("SE1", "IL1"):
+    # host_removal_align sheet single/interleaved: -U branch; _2 mirrors the
+    # interleaved stream and is a 0-byte non-gzip sentinel for single-end.
+    for sample, layout in (("SE1", "single"), ("IL1", "interleaved")):
         repl_sheet = repl + [
             ('\nreads_sheet = ""\n', '\nreads_sheet = "test/fixtures/reads_sheet.tsv"\n'),
             ('samples = ["S1", "S2"]', 'samples = ["S1", "S2", "SE1", "IL1"]'),
@@ -280,7 +281,16 @@ def test_phix_host_removal_branches():
         o1 = root / f"intermediates/QC_shortreads/remove_host/{sample}_run1_host_removed.unmapped_1.fastq.gz"
         o2 = root / f"intermediates/QC_shortreads/remove_host/{sample}_run1_host_removed.unmapped_2.fastq.gz"
         check(o1.exists() and read_gz(o1), f"host_removal_align {sample} unmapped missing")
-        check(o2.exists() and read_gz(o2) == b"", f"host_removal_align {sample} _2 not empty gzip")
+        if layout == "single":
+            check(o2.exists() and o2.stat().st_size == 0,
+                  f"host_removal_align {sample} _2 must be a 0-byte non-gzip sentinel")
+            gz = subprocess.run(["gzip", "-t", str(o2)],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            check(gz.returncode != 0,
+                  f"host_removal_align {sample} _2 unexpectedly gzip-valid")
+        else:
+            check(read_gz(o2) == read_gz(o1),
+                  f"host_removal_align {sample} _2 must mirror the interleaved stream")
         args = (root / "stub_args.txt").read_text()
         bowtie2_lines = [ln for ln in args.splitlines() if ln.startswith("bowtie2 ")]
         toks = bowtie2_lines[-1].split() if bowtie2_lines else []
@@ -289,6 +299,12 @@ def test_phix_host_removal_branches():
         mut = shell.replace("single=1", "single=0", 1)
         p = run_shell(mut, root)
         check(p.returncode != 0, "host_removal_align single-stream mutation not caught")
+        if layout == "single":
+            mut_sentinel = shell.replace(': > "$out2"', ': | gzip -n > "$out2"', 1)
+            check(mut_sentinel != shell, "host_removal_align sentinel mutation anchor missing")
+            p = run_shell(mut_sentinel, root)
+            check(p.returncode != 0,
+                  "host_removal_align gzip-valid empty _2 mutation was accepted")
         assert_clean_tmp(root)
 
 

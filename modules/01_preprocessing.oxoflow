@@ -529,7 +529,7 @@ mv "{sample}_run1_ar2.settings" "$outset"
 
 [rules.resources]
 threads = 6
-memory = "8G"
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -598,7 +598,7 @@ mv trim.log "$outlog"
 
 [rules.resources]
 threads = 6
-memory = "8G"
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -636,7 +636,7 @@ mv "${base}".*bt2* "$outdir/"
 
 [rules.resources]
 threads = 1
-memory = "6G"
+memory = "7G"
 time_limit = "4h"
 
 [rules.environment]
@@ -680,7 +680,11 @@ conda = "envs/bowtie2.yaml"
 
 # BOWTIE2_REMOVAL_ALIGN (8 cpu / 2 GB override, prefix {id}_run{run}_host_removed;
 # upstream conf/modules.config BOWTIE2_REMOVAL_ALIGN ext.args --sensitive /
-# --very-sensitive)
+# --very-sensitive). For sheet single/interleaved rows (reads_2 empty) bowtie2
+# runs the -U branch on the one stream; publication matches phix_align_sheet:
+# _1 carries the real unmapped FASTQ, _2 mirrors that stream for interleaved
+# rows and is a 0-byte non-gzip sentinel for single-end rows (never a
+# gzip-valid empty FASTQ).
 [[rules]]
 name = "host_removal_align"
 when = "config.host_fasta != '' && (config.reads_sheet == '' || {meta.reads_1} != '')"
@@ -766,13 +770,27 @@ cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
 cd "$scratch"
 if [ "$single" -eq 1 ]; then
+    case "{meta.reads_layout}" in
+        single|interleaved) ;;
+        *) echo "host_removal_align: unsupported reads_layout '{meta.reads_layout}' for single-stream {sample}" 1>&2; exit 1 ;;
+    esac
     bowtie2 -p {threads} -x "$INDEX" -U "$r1" $sens \
         --un-gz host_unmapped.fastq.gz --al-gz host_mapped.fastq.gz \
         1> /dev/null 2> host.bowtie2.log
     [ -s host_unmapped.fastq.gz ] || { echo "host_removal_align: missing/empty unmapped reads for {sample}" 1>&2; exit 1; }
     gzip -t host_unmapped.fastq.gz
     cp host_unmapped.fastq.gz "$out1"
-    : | gzip -n > "$out2"
+    if [ "{meta.reads_layout}" = "interleaved" ]; then
+        # single interleaved stream, mirrored at _2 (never a paired R2)
+        cp host_unmapped.fastq.gz "$out2"
+    else
+        # single-end has no R2: 0-byte non-gzip sentinel (matches phix_align_sheet)
+        : > "$out2"
+        if gzip -t "$out2" 2>/dev/null; then
+            echo "host_removal_align: single-end _2 placeholder must not be gzip-valid for {sample}" 1>&2
+            exit 1
+        fi
+    fi
 else
     bowtie2 -p {threads} -x "$INDEX" -1 "$r1" -2 "$r2" $sens \
         --un-conc-gz "host_unmapped_%.fastq.gz" --al-conc-gz "host_mapped_%.fastq.gz" \
@@ -1035,8 +1053,8 @@ mv bbnorm.log "$outlog"
 
 [rules.resources]
 threads = 6
-memory = "12G"
-time_limit = "12h"
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/bbmap.yaml"
@@ -1101,8 +1119,8 @@ mv bbnorm.log "$outlog"
 
 [rules.resources]
 threads = 6
-memory = "12G"
-time_limit = "12h"
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/bbmap.yaml"

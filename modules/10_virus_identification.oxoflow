@@ -90,9 +90,12 @@ conda = "envs/genomad.yaml"
 # ---------------------------------------------------------------------------
 # geNomad end-to-end. Outputs are staged in scratch and validated before
 # publication: a failed tool invocation exits nonzero (set -e/pipefail) and
-# never publishes placeholders; a successful zero-virus run is accepted only
-# when geNomad wrote a header-only summary, in which case valid empty gzip
-# FASTA/FASTA archives are generated for the declared output contract.
+# never publishes placeholders. geNomad 1.11.2 writes uncompressed
+# *_virus.fna / *_virus_proteins.faa files; like upstream GENOMAD_ENDTOEND
+# (`gzip ./**/*.fna` / `gzip ./**/*.faa`) the rule compresses every raw
+# .fna/.faa in scratch and fails if any remains uncompressed. A successful
+# zero-virus run is accepted only when geNomad wrote a header-only summary,
+# in which case valid empty gzip archives satisfy the declared contract.
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "genomad_spades"
@@ -141,15 +144,28 @@ fna="$summary_dir/${prefix}_virus.fna.gz"
 faa="$summary_dir/${prefix}_virus_proteins.faa.gz"
 [ -s "$summary" ] || { echo "genomad: missing/empty virus summary TSV for {sample}" 1>&2; exit 1; }
 n_rows=$(awk 'NR > 1 && $0 !~ /^[[:space:]]*$/ {n++} END {print n+0}' "$summary")
+# Upstream GENOMAD_ENDTOEND gzips geNomad's uncompressed *.fna/*.faa outputs
+# in place (`gzip ./**/*.fna` / `gzip ./**/*.faa`). Compress every raw FASTA
+# in scratch first, then reject any uncompressed leftovers.
+while IFS= read -r -d '' raw; do
+    gzip -n "$raw" || { echo "genomad: failed to gzip raw output $raw for {sample}" 1>&2; exit 1; }
+done < <(find . -type f \\( -name '*.fna' -o -name '*.faa' \\) -print0)
+leftover=$(find . -type f \\( -name '*.fna' -o -name '*.faa' \\) -print -quit)
+[ -z "$leftover" ] || { echo "genomad: uncompressed FASTA left after gzip: $leftover" 1>&2; exit 1; }
 for f in "$fna" "$faa"; do
-    if [ -e "$f" ] && [ -s "$f" ]; then
+    if [ -e "$f" ]; then
+        [ -s "$f" ] || { echo "genomad: empty (0-byte) gzip output $f for {sample}" 1>&2; exit 1; }
         gzip -t "$f" || { echo "genomad: corrupt gzip output $f" 1>&2; exit 1; }
-        [ "$(gzip -cdf "$f" | wc -c | tr -d ' ')" -gt 0 ] || {
+        dbytes=$(gzip -cdf "$f" | wc -c | tr -d ' ')
+        if [ "$n_rows" -gt 0 ] && [ "$dbytes" -le 0 ]; then
             echo "genomad: empty viral sequence archive $f with $n_rows summary row(s)" 1>&2
             exit 1
-        }
+        fi
     elif [ "$n_rows" -eq 0 ]; then
+        # No raw file written for a zero-virus run: keep the declared output
+        # contract as a valid empty gzip archive.
         : | gzip -n > "$f"
+        [ -s "$f" ] || { echo "genomad: failed to create empty gzip archive $f" 1>&2; exit 1; }
         gzip -t "$f"
     else
         echo "genomad: missing/empty viral sequence archive $f despite $n_rows summary row(s)" 1>&2
@@ -162,9 +178,16 @@ mv "$prefix"_* "$outdir/"
 for f in "$outdir/$summary_dir/${prefix}_virus_summary.tsv" "$outdir/$summary_dir/${prefix}_virus.fna.gz" "$outdir/$summary_dir/${prefix}_virus_proteins.faa.gz"; do
     [ -s "$f" ] || { echo "genomad: published output missing: $f" 1>&2; exit 1; }
 done
-[ "$(gzip -cdf "$outdir/$summary_dir/${prefix}_virus.fna.gz" | wc -c | tr -d ' ')" -ge 0 ] || exit 1
-gzip -t "$outdir/$summary_dir/${prefix}_virus.fna.gz"
-gzip -t "$outdir/$summary_dir/${prefix}_virus_proteins.faa.gz"
+for f in "$outdir/$summary_dir/${prefix}_virus.fna.gz" "$outdir/$summary_dir/${prefix}_virus_proteins.faa.gz"; do
+    gzip -t "$f"
+    dbytes=$(gzip -cdf "$f" | wc -c | tr -d ' ')
+    if [ "$n_rows" -gt 0 ] && [ "$dbytes" -le 0 ]; then
+        echo "genomad: published viral archive empty: $f with $n_rows summary row(s)" 1>&2
+        exit 1
+    fi
+done
+leftover=$(find "$outdir" -type f \\( -name "${prefix}_*.fna" -o -name "${prefix}_*.faa" \\) -print -quit)
+[ -z "$leftover" ] || { echo "genomad: published uncompressed FASTA leftover: $leftover" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -222,15 +245,28 @@ fna="$summary_dir/${prefix}_virus.fna.gz"
 faa="$summary_dir/${prefix}_virus_proteins.faa.gz"
 [ -s "$summary" ] || { echo "genomad: missing/empty virus summary TSV for {sample}" 1>&2; exit 1; }
 n_rows=$(awk 'NR > 1 && $0 !~ /^[[:space:]]*$/ {n++} END {print n+0}' "$summary")
+# Upstream GENOMAD_ENDTOEND gzips geNomad's uncompressed *.fna/*.faa outputs
+# in place (`gzip ./**/*.fna` / `gzip ./**/*.faa`). Compress every raw FASTA
+# in scratch first, then reject any uncompressed leftovers.
+while IFS= read -r -d '' raw; do
+    gzip -n "$raw" || { echo "genomad: failed to gzip raw output $raw for {sample}" 1>&2; exit 1; }
+done < <(find . -type f \\( -name '*.fna' -o -name '*.faa' \\) -print0)
+leftover=$(find . -type f \\( -name '*.fna' -o -name '*.faa' \\) -print -quit)
+[ -z "$leftover" ] || { echo "genomad: uncompressed FASTA left after gzip: $leftover" 1>&2; exit 1; }
 for f in "$fna" "$faa"; do
-    if [ -e "$f" ] && [ -s "$f" ]; then
+    if [ -e "$f" ]; then
+        [ -s "$f" ] || { echo "genomad: empty (0-byte) gzip output $f for {sample}" 1>&2; exit 1; }
         gzip -t "$f" || { echo "genomad: corrupt gzip output $f" 1>&2; exit 1; }
-        [ "$(gzip -cdf "$f" | wc -c | tr -d ' ')" -gt 0 ] || {
+        dbytes=$(gzip -cdf "$f" | wc -c | tr -d ' ')
+        if [ "$n_rows" -gt 0 ] && [ "$dbytes" -le 0 ]; then
             echo "genomad: empty viral sequence archive $f with $n_rows summary row(s)" 1>&2
             exit 1
-        }
+        fi
     elif [ "$n_rows" -eq 0 ]; then
+        # No raw file written for a zero-virus run: keep the declared output
+        # contract as a valid empty gzip archive.
         : | gzip -n > "$f"
+        [ -s "$f" ] || { echo "genomad: failed to create empty gzip archive $f" 1>&2; exit 1; }
         gzip -t "$f"
     else
         echo "genomad: missing/empty viral sequence archive $f despite $n_rows summary row(s)" 1>&2
@@ -243,9 +279,16 @@ mv "$prefix"_* "$outdir/"
 for f in "$outdir/$summary_dir/${prefix}_virus_summary.tsv" "$outdir/$summary_dir/${prefix}_virus.fna.gz" "$outdir/$summary_dir/${prefix}_virus_proteins.faa.gz"; do
     [ -s "$f" ] || { echo "genomad: published output missing: $f" 1>&2; exit 1; }
 done
-[ "$(gzip -cdf "$outdir/$summary_dir/${prefix}_virus.fna.gz" | wc -c | tr -d ' ')" -ge 0 ] || exit 1
-gzip -t "$outdir/$summary_dir/${prefix}_virus.fna.gz"
-gzip -t "$outdir/$summary_dir/${prefix}_virus_proteins.faa.gz"
+for f in "$outdir/$summary_dir/${prefix}_virus.fna.gz" "$outdir/$summary_dir/${prefix}_virus_proteins.faa.gz"; do
+    gzip -t "$f"
+    dbytes=$(gzip -cdf "$f" | wc -c | tr -d ' ')
+    if [ "$n_rows" -gt 0 ] && [ "$dbytes" -le 0 ]; then
+        echo "genomad: published viral archive empty: $f with $n_rows summary row(s)" 1>&2
+        exit 1
+    fi
+done
+leftover=$(find "$outdir" -type f \\( -name "${prefix}_*.fna" -o -name "${prefix}_*.faa" \\) -print -quit)
+[ -z "$leftover" ] || { echo "genomad: published uncompressed FASTA leftover: $leftover" 1>&2; exit 1; }
 """
 
 [rules.resources]

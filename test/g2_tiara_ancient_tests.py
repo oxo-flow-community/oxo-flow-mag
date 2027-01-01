@@ -220,9 +220,11 @@ def test_ancient_dna_scripts_and_summary():
     for needle in (
         "freebayes -f ref.fa -p 1 -q 20 -F 0.33 SPAdes-S1-S1.bam",
         "bgzip -c raw.vcf",
-        "bcftools index -t --threads 4 raw.vcf.gz",
+        # The composite rule uses the maximum component threads (upstream
+        # BCFTOOLS_VIEW/CONSENSUS = 6), so index and view both see --threads 6.
+        "bcftools index -t --threads 6 raw.vcf.gz",
         "bcftools view --output filtered.vcf.gz -Oz -W=tbi -v snps,mnps "
-        "-i QUAL>=30 || (QUAL>=20 && FORMAT/AO>=3) --threads 4 raw.vcf.gz",
+        "-i QUAL>=30 || (QUAL>=20 && FORMAT/AO>=3) --threads 6 raw.vcf.gz",
         "bcftools consensus filtered.vcf.gz",
     ):
         check(needle in slog, f"ancient consensus argv missing {needle!r}: {slog}")

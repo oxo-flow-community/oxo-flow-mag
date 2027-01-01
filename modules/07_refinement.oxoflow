@@ -45,7 +45,7 @@ done
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]
@@ -81,7 +81,7 @@ done
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]
@@ -117,7 +117,7 @@ done
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]
@@ -153,7 +153,7 @@ done
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]
@@ -189,7 +189,7 @@ done
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]
@@ -225,7 +225,7 @@ done
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]
@@ -261,7 +261,7 @@ done
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]
@@ -297,7 +297,7 @@ done
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]
@@ -333,7 +333,7 @@ done
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]
@@ -369,7 +369,7 @@ done
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]
@@ -405,7 +405,7 @@ done
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]
@@ -441,7 +441,7 @@ done
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]
@@ -490,7 +490,7 @@ fi
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -535,7 +535,7 @@ fi
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -580,7 +580,7 @@ fi
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -625,7 +625,7 @@ fi
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -670,7 +670,7 @@ fi
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -715,7 +715,7 @@ fi
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -760,7 +760,7 @@ fi
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -805,7 +805,7 @@ fi
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -850,7 +850,7 @@ fi
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -895,7 +895,7 @@ fi
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -940,7 +940,7 @@ fi
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -985,7 +985,7 @@ fi
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1239,7 +1239,7 @@ n_pub=$(find "$out_bins" -maxdepth 1 -type f -name 'SPAdes-*Refined-{sample}.*.f
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1312,7 +1312,7 @@ n_pub=$(find "$out_bins" -maxdepth 1 -type f -name 'MEGAHIT-*Refined-{sample}.*.
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]

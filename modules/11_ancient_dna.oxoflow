@@ -64,8 +64,8 @@ cp -- "$out" "$pub"
 """
 
 [rules.resources]
-threads = 2
-memory = "8G"
+threads = 6
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -153,8 +153,8 @@ cp -- "$out" "$pub"
 """
 
 [rules.resources]
-threads = 2
-memory = "8G"
+threads = 6
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -281,9 +281,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "10G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "24h"
 
 [rules.environment]
 conda = "envs/freebayes.yaml"
@@ -366,9 +366,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "10G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "24h"
 
 [rules.environment]
 conda = "envs/freebayes.yaml"
@@ -568,8 +568,8 @@ mv -- "$scratch/pydamage_bins_summary.tsv" "$sum_out"
 """
 
 [rules.resources]
-threads = 1
-memory = "6G"
+threads = 2
+memory = "12G"
 time_limit = "4h"
 
 [rules.environment]

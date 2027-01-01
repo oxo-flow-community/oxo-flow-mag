@@ -61,8 +61,8 @@ mv aln.bam.bai "$out_bai"
 
 [rules.resources]
 threads = 8
-memory = "20G"
-time_limit = "24h"
+memory = "32G"
+time_limit = "16h"
 
 [rules.environment]
 conda = "envs/minimap2_samtools.yaml"
@@ -94,9 +94,9 @@ mv depth.txt "$out"
 """
 
 [rules.resources]
-threads = 2
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/mag_depths.yaml"
@@ -128,7 +128,7 @@ bash "$wd/scripts/longread_binning.sh" metabat2 FLYE \
 [rules.resources]
 threads = 8
 memory = "20G"
-time_limit = "24h"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/metabat2.yaml"
@@ -158,9 +158,9 @@ bash "$wd/scripts/longread_binning.sh" maxbin2 FLYE \
 """
 
 [rules.resources]
-threads = 8
-memory = "20G"
-time_limit = "24h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/maxbin2.yaml"
@@ -192,7 +192,7 @@ bash "$wd/scripts/longread_binning.sh" concoct FLYE \
 [rules.resources]
 threads = 12
 memory = "24G"
-time_limit = "24h"
+time_limit = "16h"
 
 [rules.environment]
 conda = "envs/concoct.yaml"
@@ -295,8 +295,8 @@ mv aln.bam.bai "$out_bai"
 
 [rules.resources]
 threads = 8
-memory = "20G"
-time_limit = "24h"
+memory = "32G"
+time_limit = "16h"
 
 [rules.environment]
 conda = "envs/minimap2_samtools.yaml"
@@ -328,9 +328,9 @@ mv depth.txt "$out"
 """
 
 [rules.resources]
-threads = 2
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/mag_depths.yaml"
@@ -362,7 +362,7 @@ bash "$wd/scripts/longread_binning.sh" metabat2 METAMDBG \
 [rules.resources]
 threads = 8
 memory = "20G"
-time_limit = "24h"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/metabat2.yaml"
@@ -392,9 +392,9 @@ bash "$wd/scripts/longread_binning.sh" maxbin2 METAMDBG \
 """
 
 [rules.resources]
-threads = 8
-memory = "20G"
-time_limit = "24h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/maxbin2.yaml"
@@ -426,7 +426,7 @@ bash "$wd/scripts/longread_binning.sh" concoct METAMDBG \
 [rules.resources]
 threads = 12
 memory = "24G"
-time_limit = "24h"
+time_limit = "16h"
 
 [rules.environment]
 conda = "envs/concoct.yaml"

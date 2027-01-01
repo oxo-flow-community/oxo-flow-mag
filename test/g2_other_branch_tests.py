@@ -184,10 +184,18 @@ def test_mmseqs_and_genomad_db_preparation():
     p = run_shell(megahit_shell, root)
     check(p.returncode == 0, f"geNomad megahit success failed: {p.stderr}")
     for prefix in (spades_prefix, megahit_prefix):
-        check((outdir / f"{prefix}_summary" / f"{prefix}_virus_summary.tsv").is_file(),
+        sdir = outdir / f"{prefix}_summary"
+        check((sdir / f"{prefix}_virus_summary.tsv").is_file(),
               f"geNomad coexistence missing {prefix} summary")
         check((outdir / f"{prefix}_annotate" / f"{prefix}_annotations.tsv").is_file(),
               f"geNomad coexistence missing {prefix} annotate output")
+        check(read_gz(sdir / f"{prefix}_virus.fna.gz") == b">v1\nACGT\n",
+              f"geNomad {prefix} did not gzip real uncompressed .fna")
+        check(read_gz(sdir / f"{prefix}_virus_proteins.faa.gz") == b">v1\nMKK\n",
+              f"geNomad {prefix} did not gzip real uncompressed .faa")
+        check(not list(sdir.glob(f"{prefix}_*.fna"))
+              and not list(sdir.glob(f"{prefix}_*.faa")),
+              f"geNomad {prefix} left uncompressed .fna/.faa published")
     args = (root / "stub_args.txt").read_text()
     db_path = str((root / "intermediates/genomad_db/db").resolve())
     for prefix in (spades_prefix, megahit_prefix):
@@ -196,6 +204,24 @@ def test_mmseqs_and_genomad_db_preparation():
         check(len(line) == 1, f"geNomad {prefix} did not pass flat DB dir directly: {args}")
         for flag in ("--cleanup", "--min-score 0.7", "--splits 1", "--threads"):
             check(flag in line[0], f"geNomad {prefix} argv missing {flag}: {line[0]}")
+
+    # Mutation: with the realistic uncompressed geNomad stub, disabling the
+    # rule's gzip step must fail closed (uncompressed leftover) and publish
+    # nothing. A stub that pre-gzipped outputs could not catch this.
+    mut = spades_shell.replace('gzip -n "$raw"', 'true', 1)
+    check(mut != spades_shell, "geNomad gzip mutation anchor missing")
+    mut_root = fresh("g2-genomad-gzip-mut-", gstubs.install_annotation_stubs)
+    write_genomad_flat_db(mut_root / "intermediates/genomad_db/db")
+    g2.write_file(mut_root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n")
+    p = run_shell(mut, mut_root)
+    check(p.returncode != 0,
+          "geNomad rule accepted uncompressed .fna/.faa after gzip removal")
+    check("uncompressed" in p.stderr.lower(),
+          f"geNomad gzip-removal mutation failed for the wrong reason: {p.stderr}")
+    mut_out = mut_root / "results/VirusIdentification/geNomad/S1"
+    check(not mut_out.exists() or not list(mut_out.rglob("*")),
+          "geNomad gzip-removal mutation published outputs")
+    assert_clean_tmp(mut_root)
 
     # Spades rerun failure clears only SPAdes-* outputs; MEGAHIT-* survives.
     p = run_shell(spades_shell, root, {"GENOMAD_STUB_MODE": "fail_after_output"})
@@ -224,8 +250,15 @@ def test_mmseqs_and_genomad_db_preparation():
           "geNomad empty_gzip failure left stale SPAdes outputs")
     p = run_shell(megahit_shell, root, {"GENOMAD_STUB_MODE": "zero"})
     check(p.returncode == 0, f"geNomad zero-virus path failed: {p.stderr}")
-    check((outdir / f"{megahit_prefix}_summary" / f"{megahit_prefix}_virus.fna.gz").stat().st_size > 0,
+    zdir = outdir / f"{megahit_prefix}_summary"
+    zfna = zdir / f"{megahit_prefix}_virus.fna.gz"
+    check(zfna.stat().st_size > 0 and read_gz(zfna) == b"",
           "geNomad zero-virus path did not publish valid empty gzip")
+    check(read_gz(zdir / f"{megahit_prefix}_virus_proteins.faa.gz") == b"",
+          "geNomad zero-virus protein archive not valid empty gzip")
+    check(not list(zdir.glob(f"{megahit_prefix}_*.fna"))
+          and not list(zdir.glob(f"{megahit_prefix}_*.faa")),
+          "geNomad zero-virus path left uncompressed .fna/.faa")
     assert_clean_tmp(root)
 
     # Static guard: neither geNomad rule may wipe the shared sample directory.
@@ -312,7 +345,15 @@ def test_catpack_unbinned_contigs_pipeline():
     import tomllib
     cat_mod = tomllib.loads((REPO / "modules/09_catpack.oxoflow").read_text())
     unb_rules = [r for r in cat_mod["rules"] if r["name"].startswith("catpack_unbinned_")]
-    check(len(unb_rules) == 12, f"expected 12 CAT unbinned rules, got {len(unb_rules)}")
+    expected_groups = {
+        f"catpack_unbinned_{asm}_{binner}"
+        for asm in ("spades", "megahit")
+        for binner in ("metabat2", "maxbin2", "metabinner")
+    }
+    check(len(unb_rules) == 6, f"expected 6 CAT unbinned rules, got {len(unb_rules)}")
+    check({r["name"] for r in unb_rules} == expected_groups,
+          f"CAT unbinned rules must be exactly upstream-fed groups: "
+          f"{sorted(r['name'] for r in unb_rules)}")
     for r in unb_rules:
         for needle in ("CAT_pack contigs", "CAT_pack add_names", "CAT_pack summarise",
                        "--contigs_fasta", "--database_folder", "--taxonomy_folder",
@@ -433,16 +474,16 @@ def test_catpack_unbinned_contigs_pipeline():
     assert_clean_tmp(froot)
 
     # Zero matched chunks (S10 present, S1 rule): explicit zero marker, no tool call.
-    zshell, _ = g2.shell_variant("catpack_unbinned_spades_concoct", base_repl)
+    zshell, _ = g2.shell_variant("catpack_unbinned_spades_metabinner", base_repl)
     zroot = fresh("g2-cat-unbins-zero-", gstubs.install_annotation_stubs)
     (zroot / "intermediates/cat_db/db/db").mkdir(parents=True)
     (zroot / "intermediates/cat_db/db/tax").mkdir(parents=True)
-    g2.write_gz(zroot, "results/GenomeBinning/CONCOCT/unbinned/SPAdes-CONCOCT-S10.1.fa.gz",
+    g2.write_gz(zroot, "results/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-S10.1.fa.gz",
                 ">c10\nACGT\n")
     p = run_shell(zshell, zroot, {"CAT_STUB_MODE": "fail_no_output"})
     check(p.returncode == 0, f"CAT unbinned zero-input path failed: {p.stderr}")
-    zout = zroot / "results/Taxonomy/CAT/SPAdes/CONCOCT/S1/unbins"
-    zprefix = "SPAdes-CONCOCT-S1-unbins"
+    zout = zroot / "results/Taxonomy/CAT/SPAdes/MetaBinner/S1/unbins"
+    zprefix = "SPAdes-MetaBinner-S1-unbins"
     check(list(zout.glob(f"{zprefix}.zero_bins.txt")), "CAT unbinned zero marker missing")
     check(not list(zout.glob("*S10*")), "CAT unbinned S1 rule matched S10")
     for rel in (f"{zprefix}.contig2classification.txt", f"{zprefix}.ORF2LCA.txt",

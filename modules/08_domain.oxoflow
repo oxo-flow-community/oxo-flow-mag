@@ -50,9 +50,9 @@ mv "SPAdes-{sample}.tiara.txt" "$out"
 """
 
 [rules.resources]
-threads = 8
-memory = "14G"
-time_limit = "4h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/tiara.yaml"
@@ -85,9 +85,9 @@ mv "MEGAHIT-{sample}.tiara.txt" "$out"
 """
 
 [rules.resources]
-threads = 8
-memory = "14G"
-time_limit = "4h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/tiara.yaml"
@@ -137,7 +137,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -185,7 +185,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -233,7 +233,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -281,7 +281,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -329,7 +329,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -377,7 +377,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -425,7 +425,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -473,7 +473,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -521,7 +521,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -569,7 +569,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -617,7 +617,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -665,7 +665,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -717,7 +717,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -765,7 +765,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -813,7 +813,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -861,7 +861,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -909,7 +909,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -957,7 +957,7 @@ mv contiglist.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1017,7 +1017,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1069,7 +1069,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1121,7 +1121,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1173,7 +1173,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1225,7 +1225,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1277,7 +1277,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1329,7 +1329,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1381,7 +1381,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1433,7 +1433,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1485,7 +1485,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1537,7 +1537,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1589,7 +1589,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1641,7 +1641,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1693,7 +1693,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1745,7 +1745,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1797,7 +1797,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1849,7 +1849,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -1901,7 +1901,7 @@ mv classification.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]

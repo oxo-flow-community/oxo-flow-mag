@@ -341,7 +341,7 @@ if mode == "fail_after_output":
     sys.exit(1)
 """)
     write_stub(bindir, "genomad", r"""
-import gzip, os, sys
+import os, sys
 args = sys.argv[1:]
 with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
     fh.write("genomad " + " ".join(args) + "\n")
@@ -364,16 +364,22 @@ if mode == "missing_summary":
 os.makedirs(summary_dir, exist_ok=True)
 os.makedirs(prefix + "_annotate", exist_ok=True)
 open(os.path.join(prefix + "_annotate", prefix + "_annotations.tsv"), "w").write("seq\ttype\n")
-rows = "virus_id\tscore\n" if mode == "zero" else "virus_id\tscore\nv1\t0.9\n"
+rows = "virus_id\tscore\n" if mode.startswith("zero") else "virus_id\tscore\nv1\t0.9\n"
 open(os.path.join(summary_dir, prefix + "_virus_summary.tsv"), "w").write(rows)
 if mode == "empty_gzip":
+    # Simulates a non-conforming producer writing 0-byte .gz placeholders.
     open(os.path.join(summary_dir, prefix + "_virus.fna.gz"), "wb").close()
     open(os.path.join(summary_dir, prefix + "_virus_proteins.faa.gz"), "wb").close()
-elif mode != "zero":
-    open(os.path.join(summary_dir, prefix + "_virus.fna.gz"), "wb").write(
-        gzip.compress(b">v1\nACGT\n", mtime=0))
-    open(os.path.join(summary_dir, prefix + "_virus_proteins.faa.gz"), "wb").write(
-        gzip.compress(b">v1\nMKK\n", mtime=0))
+elif mode == "zero":
+    # Real geNomad 1.11.2 writes uncompressed FASTAs (empty for zero viruses);
+    # the rule is responsible for gzipping them.
+    open(os.path.join(summary_dir, prefix + "_virus.fna"), "w").close()
+    open(os.path.join(summary_dir, prefix + "_virus_proteins.faa"), "w").close()
+elif mode == "success":
+    # Real geNomad 1.11.2 output: uncompressed .fna/.faa. Upstream
+    # GENOMAD_ENDTOEND runs `gzip ./**/*.fna` and `gzip ./**/*.faa`.
+    open(os.path.join(summary_dir, prefix + "_virus.fna"), "w").write(">v1\nACGT\n")
+    open(os.path.join(summary_dir, prefix + "_virus_proteins.faa"), "w").write(">v1\nMKK\n")
 if mode == "fail_after_output":
     sys.exit(1)
 """)

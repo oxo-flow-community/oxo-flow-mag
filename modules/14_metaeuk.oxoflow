@@ -47,9 +47,9 @@ mv "$scratch/db" "$out"
 """
 
 [rules.resources]
-threads = 1
-memory = "6G"
-time_limit = "4h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/mmseqs_databases.yaml"

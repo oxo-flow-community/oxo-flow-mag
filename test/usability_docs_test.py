@@ -57,7 +57,7 @@ def test_readme_structure_and_commands():
           "README must state that run_gtdbtk defaults to false")
     check("`cohort_samples`" in text and '"S1 S2"' in text,
           "README must document the default S1/S2 cohort constraint")
-    check("122 of 395 rules" in text, "README must state the current default/total rule counts")
+    check("122 of 389 rules" in text, "README must state the current default/total rule counts")
 
 
 def test_usability_defect_guards():
