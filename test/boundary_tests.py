@@ -76,7 +76,7 @@ def test_metabat2_spades():
         root = make_workdir(tmp)
         stubs.install_timeout_and_bgzip(root / "stubs")
         stubs.install_metabat2(root / "stubs")
-        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+        write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa",
                    ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n")
         write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
                       "contigName\tcontigLen\ttotalAvgDepth\nc1\t12\t5\n")
@@ -113,7 +113,7 @@ def test_metabat2_spades():
         root = make_workdir(tmp)
         stubs.install_timeout_and_bgzip(root / "stubs")
         stubs.install_metabat2(root / "stubs")
-        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\n" + "ACGT" * 600 + "\n")
+        write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\n" + "ACGT" * 600 + "\n")
         write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
                       "contigName\tcontigLen\ttotalAvgDepth\nc1\t12\t5\n")
         write_file_gz(root, "results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-S1.999.fa.gz", b">old\nA\n")
@@ -136,7 +136,7 @@ def test_metabat2_spades():
         root = make_workdir(tmp)
         stubs.install_timeout_and_bgzip(root / "stubs")
         stubs.install_metabat2(root / "stubs")
-        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\n" + "ACGT" * 600 + "\n")
+        write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\n" + "ACGT" * 600 + "\n")
         write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
                       "contigName\tcontigLen\ttotalAvgDepth\nc1\t12\t5\n")
         p = run_shell(shell, root, {"METABAT2_STUB_MODE": "exit_124"})
@@ -154,7 +154,7 @@ def test_metabat2_spades():
         root = make_workdir(tmp)
         stubs.install_timeout_and_bgzip(root / "stubs")
         stubs.install_metabat2(root / "stubs")
-        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", "")
+        write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", "")
         write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
                       "contigName\tcontigLen\ttotalAvgDepth\n")
         p = run_shell(shell, root, {"METABAT2_STUB_MODE": "forbid"})
@@ -178,7 +178,7 @@ def test_metabat2_spades():
         root = make_workdir(tmp)
         stubs.install_timeout_and_bgzip(root / "stubs")
         stubs.install_metabat2(root / "stubs")
-        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">short\nACGT\n")
+        write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">short\nACGT\n")
         write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
                       "contigName\tcontigLen\ttotalAvgDepth\nshort\t4\t5\n")
         p = run_shell(shell, root, {"METABAT2_STUB_MODE": "zero_bins_tooshort"})
@@ -201,7 +201,7 @@ def test_metabat2_spades():
         root = make_workdir(tmp)
         stubs.install_timeout_and_bgzip(root / "stubs")
         stubs.install_metabat2(root / "stubs")
-        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+        write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa",
                    ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n")
         write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
                       "contigName\tcontigLen\ttotalAvgDepth\nc1\t2400\t5\nc2\t2400\t5\n")
@@ -220,7 +220,7 @@ def test_metabat2_spades():
         root = make_workdir(tmp)
         stubs.install_timeout_and_bgzip(root / "stubs")
         stubs.install_metabat2(root / "stubs")
-        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+        write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa",
                    ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n")
         write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
                       "contigName\tcontigLen\ttotalAvgDepth\nc1\t2400\t5\nc2\t2400\t5\n")
@@ -240,7 +240,7 @@ def test_metabat2_spades():
         root = make_workdir(tmp)
         stubs.install_timeout_and_bgzip(root / "stubs")
         stubs.install_metabat2(root / "stubs")
-        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+        write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa",
                    ">NODE_9\n" + "ACGT" * 600 + "\n>NODE_3\n" + "ACGT" * 600
                    + "\n>NODE_15\n" + "ACGT" * 600 + "\n")
         write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
@@ -260,7 +260,7 @@ def test_metabat2_spades():
         root = make_workdir(tmp)
         stubs.install_timeout_and_bgzip(root / "stubs")
         stubs.install_metabat2(root / "stubs")
-        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\n" + "ACGT" * 600 + "\n")
+        write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\n" + "ACGT" * 600 + "\n")
         write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
                       "contigName\tcontigLen\ttotalAvgDepth\nc1\t2400\t5\n")
         write_file_gz(root, "results/GenomeBinning/MetaBAT2/bins/SPAdes-MetaBAT2-S1.999.fa.gz", b">old\nA\n")
@@ -287,7 +287,7 @@ def test_metabat2_spades():
             root = make_workdir(tmp)
             stubs.install_timeout_and_bgzip(root / "stubs")
             stubs.install_metabat2(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\n" + "ACGT" * 600 + "\n")
+            write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\n" + "ACGT" * 600 + "\n")
             write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
                           "contigName\tcontigLen\ttotalAvgDepth\nc1\t2400\t5\n")
             p = run_shell(shell, root, {"METABAT2_STUB_MODE": mode})
@@ -310,7 +310,7 @@ def test_maxbin2_spades():
         root = make_workdir(tmp)
         stubs.install_timeout_and_bgzip(root / "stubs")
         stubs.install_maxbin2(root / "stubs")
-        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+        write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa",
                    ">c1\nACGTACGTACGT\n>c2\nACGTACGT\n")
         write_file(root, "intermediates/binning/maxbin2_abund/SPAdes/SPAdes-S1-S1.abund",
                    "c1\t5\nc2\t3\n")
@@ -367,7 +367,7 @@ def test_maxbin2_spades():
         root = make_workdir(tmp)
         stubs.install_timeout_and_bgzip(root / "stubs")
         stubs.install_maxbin2(root / "stubs")
-        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", "")
+        write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", "")
         write_file(root, "intermediates/binning/maxbin2_abund/SPAdes/SPAdes-S1-S1.abund", "c1\t5\n")
         p = run_shell(shell, root, {"MAXBIN_STUB_MODE": "forbid"})
         check(p.returncode == 0, f"maxbin2 zero-contig path failed: {p.stderr}")
@@ -429,7 +429,7 @@ def test_comebin_spades():
         root = make_workdir(tmp)
         stubs.install_timeout_and_bgzip(root / "stubs")
         stubs.install_comebin(root / "stubs")
-        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGTACGT\n")
+        write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\nACGTACGT\n")
         write_file(root, "intermediates/binning/alignments/SPAdes/SPAdes-S1-S1.bam", "bam1")
         write_file(root, "intermediates/binning/alignments/SPAdes/SPAdes-S1-S2.bam", "bam2")
         return root
@@ -506,7 +506,7 @@ def test_semibin_spades():
         root = make_workdir(tmp)
         stubs.install_timeout_and_bgzip(root / "stubs")
         stubs.install_semibin(root / "stubs")
-        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGTACGT\n")
+        write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\nACGTACGT\n")
         write_file(root, "intermediates/binning/alignments/SPAdes/SPAdes-S1-S1.bam", "bam1")
         return root
 
@@ -589,7 +589,7 @@ def test_metabinner():
         try:
             root = make_workdir(tmp)
             stubs.install_metabinner(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\n" + "ACGT" * 600 + "\n")
+            write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\n" + "ACGT" * 600 + "\n")
             p = run_shell(shell, root, {"METABINNER_STUB_MODE": mode})
             if mode == "success":
                 check(p.returncode == 0, f"{rule} normal failed: {p.stderr}")
@@ -748,7 +748,7 @@ def test_metabinner():
                 assembly = ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n"
                 membership = ("" if mode in zero_bin_modes + accounting_modes
                               else "c1\tb1\nc2\tb2\n")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", assembly)
+            write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", assembly)
             write_file_gz(root, "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.tsv.gz",
                           membership)
             p = run_shell(shell, root, {"METABINNER_STUB_MODE": mode})
@@ -1176,7 +1176,7 @@ def test_extra_04_rules():
         try:
             root = make_workdir(tmp)
             stubs.install_seqkit_split_concoct_stubs(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n>c2\nTTTT\n")
+            write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\nACGT\n>c2\nTTTT\n")
             write_file(root, "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.csv",
                        "contig_id,cluster_id\nc1,1\nc2,2\n")
             write_file_gz(root, "results/GenomeBinning/CONCOCT/bins/1.fa.gz", b">stale\nA\n")
@@ -1203,7 +1203,7 @@ def test_extra_04_rules():
     try:
         root = make_workdir(tmp)
         stubs.install_seqkit_split_concoct_stubs(root / "stubs")
-        write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n")
+        write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\nACGT\n")
         write_file(root, "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.csv",
                    "contig_id,cluster_id\n")
         write_file_gz(root, "results/GenomeBinning/CONCOCT/bins/1.fa.gz", b">stale\nA\n")
@@ -1254,7 +1254,7 @@ def test_megahit_binning_guards():
             else:
                 assembly = ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n"
                 depth = "contigName\tcontigLen\ttotalAvgDepth\nc1\t2400\t5\nc2\t2400\t5\n"
-            write_file(root, "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa", assembly)
+            write_file(root, "intermediates/assembly/selected/MEGAHIT-S1.fa", assembly)
             write_file_gz(root, "intermediates/binning/depths/MEGAHIT-S1-depth.txt.gz", depth)
             p = run_shell(shell, root, {"METABAT2_STUB_MODE": mode})
             marker = root / "results/GenomeBinning/MetaBAT2/discarded/MEGAHIT-MetaBAT2-S1.zero_bins.txt"
@@ -1289,7 +1289,7 @@ def test_megahit_binning_guards():
             else:
                 assembly = ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n"
                 membership = "c1\tb1\nc2\tb2\n" if mode == "success" else ""
-            write_file(root, "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa", assembly)
+            write_file(root, "intermediates/assembly/selected/MEGAHIT-S1.fa", assembly)
             write_file_gz(root, "intermediates/binning/metabinner/S1/MEGAHIT-MetaBinner-S1.tsv.gz",
                           membership)
             p = run_shell(shell, root, {"METABINNER_STUB_MODE": mode})
@@ -1318,7 +1318,7 @@ def test_megahit_binning_guards():
     try:
         root = make_workdir(tmp)
         stubs.install_seqkit_split_concoct_stubs(root / "stubs")
-        write_file(root, "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa", ">c1\nACGT\n")
+        write_file(root, "intermediates/assembly/selected/MEGAHIT-S1.fa", ">c1\nACGT\n")
         write_file(root, "intermediates/binning/concoct/S1/MEGAHIT-CONCOCT-S1.csv",
                    "contig_id,cluster_id\n")
         legacy = root / "results/GenomeBinning/CONCOCT/stats/MEGAHIT-CONCOCT-S1.zero_bins.txt"

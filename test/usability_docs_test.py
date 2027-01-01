@@ -43,7 +43,7 @@ def test_readme_structure_and_commands():
         "bash scripts/build_ale.sh --check",
         "bash test/run.sh",
         "preserve_outputs",
-        "same tool versions and equivalent analysis steps",
+        "upstream tool versions and resource labels with documented exceptions",
         "oxo-flow >= 0.17.0",
         "v0.36.1",
     ):
@@ -57,7 +57,7 @@ def test_readme_structure_and_commands():
           "README must state that run_gtdbtk defaults to false")
     check("`cohort_samples`" in text and '"S1 S2"' in text,
           "README must document the default S1/S2 cohort constraint")
-    check("120 of 389 rules" in text, "README must state the current default/total rule counts")
+    check("122 of 389 rules" in text, "README must state the current default/total rule counts")
 
 
 def test_usability_defect_guards():

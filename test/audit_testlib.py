@@ -172,3 +172,34 @@ def read_gz(path):
 def assert_clean_tmp(root):
     leftovers = list((Path(root) / "tmp").iterdir())
     check(not leftovers, f"TMPDIR scratch leftovers: {leftovers}")
+
+
+# Exact flat file set produced by `genomad download-database` (geNomad v1.11.2,
+# mirrored by nf-core/mag 5.5.0 GENOMAD_DOWNLOAD stub plus version.txt).
+GENOMAD_FLAT_DB_FILES = (
+    "version.txt",
+    "genomad_db", "genomad_db.dbtype", "genomad_db.index",
+    "genomad_db.lookup", "genomad_db.source", "genomad_db_h",
+    "genomad_db_h.dbtype", "genomad_db_h.index", "genomad_db_mapping",
+    "genomad_db_taxonomy",
+    "genomad_integrase_db", "genomad_integrase_db.dbtype",
+    "genomad_integrase_db.index", "genomad_integrase_db.lookup",
+    "genomad_integrase_db.source", "genomad_integrase_db_h",
+    "genomad_integrase_db_h.dbtype", "genomad_integrase_db_h.index",
+    "genomad_marker_metadata.tsv",
+    "genomad_mini_db", "genomad_mini_db.dbtype", "genomad_mini_db.index",
+    "genomad_mini_db.lookup", "genomad_mini_db.source", "genomad_mini_db_h",
+    "genomad_mini_db_h.dbtype", "genomad_mini_db_h.index",
+    "genomad_mini_db_mapping", "genomad_mini_db_taxonomy",
+    "mini_set_ids", "names.dmp", "nodes.dmp",
+    "plasmid_hallmark_annotation.txt", "virus_hallmark_annotation.txt",
+)
+
+
+def write_genomad_flat_db(path):
+    """Create a minimal flat geNomad download-database directory fixture."""
+    p = Path(path)
+    p.mkdir(parents=True, exist_ok=True)
+    for name in GENOMAD_FLAT_DB_FILES:
+        (p / name).write_text("1.7\n" if name == "version.txt" else "stub\n")
+    return p

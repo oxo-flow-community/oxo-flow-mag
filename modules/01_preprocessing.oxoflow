@@ -529,7 +529,7 @@ mv "{sample}_run1_ar2.settings" "$outset"
 
 [rules.resources]
 threads = 6
-memory = "8G"
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -598,7 +598,7 @@ mv trim.log "$outlog"
 
 [rules.resources]
 threads = 6
-memory = "8G"
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -636,7 +636,7 @@ mv "${base}".*bt2* "$outdir/"
 
 [rules.resources]
 threads = 1
-memory = "6G"
+memory = "7G"
 time_limit = "4h"
 
 [rules.environment]
@@ -671,8 +671,8 @@ mv "${base}".*bt2* "$outdir/"
 """
 
 [rules.resources]
-threads = 2
-memory = "6G"
+threads = 8
+memory = "20G"
 time_limit = "4h"
 
 [rules.environment]
@@ -680,7 +680,11 @@ conda = "envs/bowtie2.yaml"
 
 # BOWTIE2_REMOVAL_ALIGN (8 cpu / 2 GB override, prefix {id}_run{run}_host_removed;
 # upstream conf/modules.config BOWTIE2_REMOVAL_ALIGN ext.args --sensitive /
-# --very-sensitive)
+# --very-sensitive). For sheet single/interleaved rows (reads_2 empty) bowtie2
+# runs the -U branch on the one stream; publication matches phix_align_sheet:
+# _1 carries the real unmapped FASTQ, _2 mirrors that stream for interleaved
+# rows and is a 0-byte non-gzip sentinel for single-end rows (never a
+# gzip-valid empty FASTQ).
 [[rules]]
 name = "host_removal_align"
 when = "config.host_fasta != '' && (config.reads_sheet == '' || {meta.reads_1} != '')"
@@ -766,13 +770,27 @@ cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
 cd "$scratch"
 if [ "$single" -eq 1 ]; then
+    case "{meta.reads_layout}" in
+        single|interleaved) ;;
+        *) echo "host_removal_align: unsupported reads_layout '{meta.reads_layout}' for single-stream {sample}" 1>&2; exit 1 ;;
+    esac
     bowtie2 -p {threads} -x "$INDEX" -U "$r1" $sens \
         --un-gz host_unmapped.fastq.gz --al-gz host_mapped.fastq.gz \
         1> /dev/null 2> host.bowtie2.log
     [ -s host_unmapped.fastq.gz ] || { echo "host_removal_align: missing/empty unmapped reads for {sample}" 1>&2; exit 1; }
     gzip -t host_unmapped.fastq.gz
     cp host_unmapped.fastq.gz "$out1"
-    : | gzip -n > "$out2"
+    if [ "{meta.reads_layout}" = "interleaved" ]; then
+        # single interleaved stream, mirrored at _2 (never a paired R2)
+        cp host_unmapped.fastq.gz "$out2"
+    else
+        # single-end has no R2: 0-byte non-gzip sentinel (matches phix_align_sheet)
+        : > "$out2"
+        if gzip -t "$out2" 2>/dev/null; then
+            echo "host_removal_align: single-end _2 placeholder must not be gzip-valid for {sample}" 1>&2
+            exit 1
+        fi
+    fi
 else
     bowtie2 -p {threads} -x "$INDEX" -1 "$r1" -2 "$r2" $sens \
         --un-conc-gz "host_unmapped_%.fastq.gz" --al-conc-gz "host_mapped_%.fastq.gz" \
@@ -790,7 +808,7 @@ cp host.bowtie2.log "$outlog"
 
 [rules.resources]
 threads = 8
-memory = "2G"
+memory = "10G"
 time_limit = "6h"
 
 [rules.environment]
@@ -899,13 +917,15 @@ conda = "envs/bowtie2.yaml"
 # (reads_sheet): the PE chain (fastp dual files -> bowtie2 -1/-2 --un-conc-gz)
 # is the default `phix_align` rule, byte-identical. Single/interleaved rows
 # have ONE read stream, so this variant mirrors the upstream
-# BOWTIE2_REMOVAL_ALIGN single-end branch: bowtie2 -U ... --un-gz
-# (single read output, not the concordant pair), then the trimmed reads are
-# split back into the SAME {sample}_run1_phix_removed_1/_2 names so every
-# downstream consumer (fastqc_trimmed, bbnorm, spades, megahit,
-# bowtie2_align_*) keeps its existing wiring. For single-end rows the _2 file
-# is an empty gz placeholder; for interleaved rows both names carry the same
-# interleaved stream (assembled with --interleaved/--12 further down).
+# BOWTIE2_REMOVAL_ALIGN single-end branch: bowtie2 -U ... --un-gz.
+# The stream is published at the canonical _1 path (all downstream consumers
+# read it from there). The _2 path is kept only for the shared downstream
+# input contract and is NEVER a gzip-valid empty FASTQ: for single-end rows
+# it is a 0-byte non-gzip placeholder, and for interleaved rows it carries
+# the same real interleaved stream (upstream single_end channel). A layout
+# marker file records {meta.reads_layout} so every consumer (sheet bowtie2
+# alignment, bbnorm, pypolca) makes its pairing decision from the declared
+# layout instead of guessing from the _2 placeholder.
 [[rules]]
 name = "phix_align_sheet"
 when = "config.reads_sheet != '' && {meta.reads_1} != '' && {meta.reads_2} == ''"
@@ -917,6 +937,7 @@ input = [
 output = [
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz",
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz",
+    "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_layout.txt",
     "{config.out_dir}/QC_shortreads/remove_phix/{sample}_run1_phix_removed.bowtie2.log",
 ]
 description = "Remove phiX reads by bowtie2 mapping from the reads sheet (upstream BOWTIE2_PHIX_REMOVAL_ALIGN, single/interleaved branch)"
@@ -926,8 +947,14 @@ set -euo pipefail
 wd=$(pwd)
 out1="$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz"
 out2="$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz"
+outlayout="$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_layout.txt"
 outlog="$wd/{config.out_dir}/QC_shortreads/remove_phix/{sample}_run1_phix_removed.bowtie2.log"
-rm -f "$out1" "$out2" "$outlog"
+layout="{meta.reads_layout}"
+case "$layout" in
+    single|interleaved) ;;
+    *) echo "phix_align_sheet: unsupported reads_layout '$layout' for {sample}" 1>&2; exit 1 ;;
+esac
+rm -f "$out1" "$out2" "$outlayout" "$outlog"
 mkdir -p "$wd/intermediates/QC_shortreads/remove_phix" "$wd/{config.out_dir}/QC_shortreads/remove_phix"
 idx=$(find -L "$wd/intermediates/binning/phix_index" -type f \\( -name '*.rev.1.bt2' -o -name '*.rev.1.bt2l' \\) -print -quit)
 [ -n "$idx" ] || { echo "phix_align_sheet: bowtie2 phiX index not found" 1>&2; exit 1; }
@@ -949,7 +976,20 @@ bowtie2 -p {threads} -x "$INDEX" -U "$r1" \
 gzip -t phix_removed.unmapped.fastq.gz
 [ -s phix.bowtie2.log ] || { echo "phix_align_sheet: missing bowtie2 log for {sample}" 1>&2; exit 1; }
 cp phix_removed.unmapped.fastq.gz "$out1"
-: | gzip -n > "$out2"
+if [ "$layout" = "interleaved" ]; then
+    # single interleaved stream, mirrored at _2 (never a paired R2)
+    cp phix_removed.unmapped.fastq.gz "$out2"
+else
+    # single-end has no R2: emit a 0-byte non-gzip sentinel, never a
+    # gzip-valid empty FASTQ that could pass as reads
+    : > "$out2"
+    if gzip -t "$out2" 2>/dev/null; then
+        echo "phix_align_sheet: single-end _2 placeholder must not be gzip-valid for {sample}" 1>&2
+        exit 1
+    fi
+fi
+printf '%s\\n' "$layout" > "$outlayout"
+[ -s "$outlayout" ] || { echo "phix_align_sheet: missing layout marker for {sample}" 1>&2; exit 1; }
 cp phix.bowtie2.log "$outlog"
 """
 
@@ -964,7 +1004,7 @@ conda = "envs/bowtie2.yaml"
 # BBMAP_BBNORM (--bbnorm; runs on the phiX-removed reads, feeds the assembly)
 [[rules]]
 name = "bbnorm"
-when = "config.bbnorm && {meta.lane_base} == ''"
+when = "config.bbnorm && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '') && {meta.lane_base} == ''"
 input = [
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz",
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz",
@@ -1013,8 +1053,74 @@ mv bbnorm.log "$outlog"
 
 [rules.resources]
 threads = 6
-memory = "12G"
-time_limit = "12h"
+memory = "36G"
+time_limit = "8h"
+
+[rules.environment]
+conda = "envs/bbmap.yaml"
+
+# BBMAP_BBNORM single-end/interleaved sheet branch: upstream BBMAP_BBNORM
+# uses one `in=`/`out=${prefix}.fastq.gz` stream when meta.single_end is true
+# (modules/nf-core/bbmap/bbnorm/main.nf). The paired rule above is gated off
+# for sheet rows without a real R2; the layout marker written by
+# phix_align_sheet (single|interleaved) is read here and the interleaved or
+# single stream is normalized as one FASTQ, never as an empty mate pair.
+[[rules]]
+name = "bbnorm_single_sheet"
+when = "config.bbnorm && config.reads_sheet != '' && ({meta.reads_layout} == 'single' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
+input = [
+    "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz",
+    "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_layout.txt",
+]
+output = [
+    "intermediates/QC_shortreads/bbnorm/{sample}.fastq.gz",
+    "{config.out_dir}/bbmap/bbnorm/logs/{sample}_run1_bbnorm.log",
+]
+description = "Read normalization with BBNorm for single-end/interleaved sheet rows (upstream BBMAP_BBNORM single-end branch: in= + out=${prefix}.fastq.gz)"
+depends_on = ["phix_align_sheet"]
+shell = """
+set -euo pipefail
+wd=$(pwd)
+out="$wd/intermediates/QC_shortreads/bbnorm/{sample}.fastq.gz"
+outlog="$wd/{config.out_dir}/bbmap/bbnorm/logs/{sample}_run1_bbnorm.log"
+layout_file="$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_layout.txt"
+rm -f "$out" "$outlog"
+mkdir -p "$wd/intermediates/QC_shortreads/bbnorm" "$wd/{config.out_dir}/bbmap/bbnorm/logs"
+layout=""
+if [ -f "$layout_file" ]; then layout=$(cat "$layout_file"); fi
+case "$layout" in
+    single|interleaved) ;;
+    *) echo "bbnorm_single_sheet: missing/invalid layout marker '$layout' for {sample}" 1>&2; exit 1 ;;
+esac
+in_fastq="$wd/{input[0]}"
+[ -s "$in_fastq" ] || { echo "bbnorm_single_sheet: missing/empty single stream $in_fastq for {sample}" 1>&2; exit 1; }
+gzip -t "$in_fastq"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-bbnorm-single-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+mem_g=$(( {effective_memory_mb} * 8 / 10 / 1024 ))
+[ "$mem_g" -lt 1 ] && mem_g=1
+bbnorm.sh \
+    in="$in_fastq" \
+    out=bbnorm.fastq.gz \
+    target={config.bbnorm_target} \
+    min={config.bbnorm_min} \
+    threads={threads} \
+    -Xmx${mem_g}g \
+    &> bbnorm.log
+[ -s bbnorm.fastq.gz ] || { echo "bbnorm_single_sheet: missing/empty output bbnorm.fastq.gz for {sample}" 1>&2; exit 1; }
+gzip -t bbnorm.fastq.gz
+[ -s bbnorm.log ] || { echo "bbnorm_single_sheet: missing/empty log for {sample}" 1>&2; exit 1; }
+mv bbnorm.fastq.gz "$out"
+mv bbnorm.log "$outlog"
+[ -s "$out" ] && [ -s "$outlog" ] || { echo "bbnorm_single_sheet: published outputs missing for {sample}" 1>&2; exit 1; }
+"""
+
+[rules.resources]
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/bbmap.yaml"

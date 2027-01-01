@@ -20,7 +20,8 @@ import g2_audit_tests as g2
 import g2_stubs as gstubs
 from audit_testlib import (
     REPO, TestFailure, assert_clean_tmp, check, make_variant, make_workdir,
-    read_gz, render_shells, run_shell, shell_for, write_stub,
+    read_gz, render_shells, run_shell, shell_for, write_genomad_flat_db,
+    write_stub,
 )
 
 
@@ -79,20 +80,46 @@ def test_mmseqs_and_genomad_db_preparation():
     p = run_shell(shell, root2)
     check(p.returncode != 0, "MetaEuk accepted missing MMseqs DB")
 
-    # geNomad db prep: directory success, missing markers fails and clears stale.
+    # geNomad db prep: flat `genomad download-database` layout (v1.11.2):
+    # directory success, archive success, missing required file, legacy
+    # markers/trained_models layout, bad version, empty config and stale clear.
     gdb = g2.temp_dir("g2-genomad-src-")
-    (gdb / "markers").mkdir()
-    (gdb / "trained_models").mkdir()
-    (gdb / "markers" / "marker.txt").write_text("marker\n")
-    (gdb / "trained_models" / "model.txt").write_text("model\n")
+    write_genomad_flat_db(gdb)
     virus_repl = [("run_virus_identification = false", "run_virus_identification = true"),
                   ('genomad_db = ""', f'genomad_db = "{gdb}"')]
     prep, _ = g2.shell_variant("genomad_db_preparation", virus_repl)
     root = make_workdir(g2.temp_dir("g2-genomad-prep-"))
     p = run_shell(prep, root)
     check(p.returncode == 0, f"genomad db prep failed: {p.stderr}")
-    check((root / "intermediates/genomad_db/db/markers").is_dir(),
-          "genomad db prep output missing")
+    outdb = root / "intermediates/genomad_db/db"
+    for name in ("version.txt", "genomad_db", "nodes.dmp", "names.dmp",
+                 "genomad_mini_db", "genomad_integrase_db",
+                 "genomad_marker_metadata.tsv",
+                 "virus_hallmark_annotation.txt"):
+        check((outdb / name).is_file() and (outdb / name).stat().st_size > 0,
+              f"genomad db prep output missing {name}")
+    check((outdb / "version.txt").read_text().strip() == "1.7",
+          "genomad db prep altered version.txt")
+
+    # Archive branch: `genomad download-database` tarball extracts a single
+    # flat root (`genomad_db/` inside the tarball) and publishes its files.
+    gtar = g2.temp_dir("g2-genomad-tar-") / "genomad_db.tar.gz"
+    tsrc = g2.temp_dir("g2-genomad-tar-src-") / "genomad_db"
+    write_genomad_flat_db(tsrc)
+    with tarfile.open(gtar, "w:gz") as tf:
+        tf.add(tsrc, arcname="genomad_db")
+    prep_tar, _ = g2.shell_variant(
+        "genomad_db_preparation",
+        [("run_virus_identification = false", "run_virus_identification = true"),
+         ('genomad_db = ""', f'genomad_db = "{gtar}"')])
+    troot = make_workdir(g2.temp_dir("g2-genomad-prep-tar-"))
+    p = run_shell(prep_tar, troot)
+    check(p.returncode == 0, f"genomad db prep archive failed: {p.stderr}")
+    check((troot / "intermediates/genomad_db/db/genomad_db").is_file()
+          and (troot / "intermediates/genomad_db/db/version.txt").is_file(),
+          "genomad archive prep output missing flat DB files")
+    assert_clean_tmp(troot)
+
     # Empty config must fail fast before copying the workspace (even when a
     # markers/ directory exists under the workdir).
     empty_prep, _ = g2.shell_variant(
@@ -107,39 +134,139 @@ def test_mmseqs_and_genomad_db_preparation():
     check(not (eroot / "intermediates/genomad_db/db").exists(),
           "empty-config geNomad prep published workspace as DB")
     assert_clean_tmp(eroot)
-    # Missing trained_models/ must fail closed.
-    shutil.rmtree(gdb / "trained_models")
-    p = run_shell(prep, root)
-    check(p.returncode != 0, "genomad db prep accepted trained_models-less database")
-    check(not (root / "intermediates/genomad_db/db").exists(),
-          "genomad db prep left stale output after missing trained_models")
-    (gdb / "trained_models").mkdir()
-    (gdb / "trained_models" / "model.txt").write_text("model\n")
-    shutil.rmtree(gdb / "markers")
-    p = run_shell(prep, root)
-    check(p.returncode != 0, "genomad db prep accepted markers-less database")
-    check(not (root / "intermediates/genomad_db/db").exists(),
-          "genomad db prep left stale output after failure")
 
-    # geNomad failure after success clears stale published output; corrupt gzip
-    # with a non-empty summary is rejected.
-    (gdb / "markers").mkdir()
-    (gdb / "markers" / "marker.txt").write_text("marker\n")
-    shell, _ = g2.shell_variant("genomad_spades", virus_repl)
-    root = fresh("g2-genomad-stale-", gstubs.install_annotation_stubs)
-    g2.write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n")
-    (root / "intermediates/genomad_db/db/markers").mkdir(parents=True)
-    p = run_shell(shell, root)
-    check(p.returncode == 0, f"geNomad success failed: {p.stderr}")
-    outdir = root / "results/VirusIdentification/geNomad/S1"
-    check(outdir.exists(), "geNomad success output missing")
-    p = run_shell(shell, root, {"GENOMAD_STUB_MODE": "fail_after_output"})
-    check(p.returncode != 0, "geNomad rerun failure masked")
-    check(not outdir.exists(), "geNomad failure left stale output")
-    p = run_shell(shell, root, {"GENOMAD_STUB_MODE": "empty_gzip"})
-    check(p.returncode != 0, "geNomad accepted 0-byte gzip with non-empty summary")
+    # Each required flat file is enforced; failure clears stale output.
+    saved = (gdb / "nodes.dmp").read_text()
+    (gdb / "nodes.dmp").unlink()
+    p = run_shell(prep, root)
+    check(p.returncode != 0, "genomad db prep accepted nodes.dmp-less database")
+    check("nodes.dmp" in p.stderr, f"missing-file error did not name nodes.dmp: {p.stderr}")
+    check(not outdb.exists(), "genomad db prep left stale output after missing nodes.dmp")
+    (gdb / "nodes.dmp").write_text(saved)
     assert_clean_tmp(root)
 
+    # Legacy synthetic markers/trained_models layout must be rejected.
+    write_genomad_flat_db(gdb)
+    (gdb / "markers").mkdir()
+    (gdb / "markers" / "marker.txt").write_text("marker\n")
+    (gdb / "trained_models").mkdir()
+    (gdb / "trained_models" / "model.txt").write_text("model\n")
+    p = run_shell(prep, root)
+    check(p.returncode != 0, "genomad db prep accepted legacy markers/trained_models layout")
+    check("markers/trained_models" in p.stderr, f"legacy layout error unclear: {p.stderr}")
+    check(not outdb.exists(), "genomad db prep left stale output after legacy layout")
+    shutil.rmtree(gdb / "markers")
+    shutil.rmtree(gdb / "trained_models")
+
+    # Bad version.txt must fail closed (geNomad reads it as a float).
+    (gdb / "version.txt").write_text("not-a-version\n")
+    p = run_shell(prep, root)
+    check(p.returncode != 0, "genomad db prep accepted non-numeric version.txt")
+    check(not outdb.exists(), "genomad db prep left stale output after bad version.txt")
+    (gdb / "version.txt").write_text("1.7\n")
+    assert_clean_tmp(root)
+
+    # geNomad spades/megahit: upstream flat-DB argv, shared sample dir
+    # coexistence, rule-scoped stale clearing, corrupt/empty gzip rejection.
+    write_genomad_flat_db(gdb)
+    spades_shell, _ = g2.shell_variant("genomad_spades", virus_repl)
+    megahit_shell, _ = g2.shell_variant("genomad_megahit", virus_repl)
+    root = fresh("g2-genomad-coexist-", gstubs.install_annotation_stubs)
+    write_genomad_flat_db(root / "intermediates/genomad_db/db")
+    g2.write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n")
+    g2.write_file(root, "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa", ">c2\nTGCA\n")
+    outdir = root / "results/VirusIdentification/geNomad/S1"
+    spades_prefix = "SPAdes-S1.scaffolds"
+    megahit_prefix = "MEGAHIT-S1.contigs"
+
+    p = run_shell(spades_shell, root)
+    check(p.returncode == 0, f"geNomad spades success failed: {p.stderr}")
+    p = run_shell(megahit_shell, root)
+    check(p.returncode == 0, f"geNomad megahit success failed: {p.stderr}")
+    for prefix in (spades_prefix, megahit_prefix):
+        sdir = outdir / f"{prefix}_summary"
+        check((sdir / f"{prefix}_virus_summary.tsv").is_file(),
+              f"geNomad coexistence missing {prefix} summary")
+        check((outdir / f"{prefix}_annotate" / f"{prefix}_annotations.tsv").is_file(),
+              f"geNomad coexistence missing {prefix} annotate output")
+        check(read_gz(sdir / f"{prefix}_virus.fna.gz") == b">v1\nACGT\n",
+              f"geNomad {prefix} did not gzip real uncompressed .fna")
+        check(read_gz(sdir / f"{prefix}_virus_proteins.faa.gz") == b">v1\nMKK\n",
+              f"geNomad {prefix} did not gzip real uncompressed .faa")
+        check(not list(sdir.glob(f"{prefix}_*.fna"))
+              and not list(sdir.glob(f"{prefix}_*.faa")),
+              f"geNomad {prefix} left uncompressed .fna/.faa published")
+    args = (root / "stub_args.txt").read_text()
+    db_path = str((root / "intermediates/genomad_db/db").resolve())
+    for prefix in (spades_prefix, megahit_prefix):
+        line = [ln for ln in args.splitlines()
+                if ln.startswith(f"genomad end-to-end {prefix}.fa ./ {db_path} ")]
+        check(len(line) == 1, f"geNomad {prefix} did not pass flat DB dir directly: {args}")
+        for flag in ("--cleanup", "--min-score 0.7", "--splits 1", "--threads"):
+            check(flag in line[0], f"geNomad {prefix} argv missing {flag}: {line[0]}")
+
+    # Mutation: with the realistic uncompressed geNomad stub, disabling the
+    # rule's gzip step must fail closed (uncompressed leftover) and publish
+    # nothing. A stub that pre-gzipped outputs could not catch this.
+    mut = spades_shell.replace('gzip -n "$raw"', 'true', 1)
+    check(mut != spades_shell, "geNomad gzip mutation anchor missing")
+    mut_root = fresh("g2-genomad-gzip-mut-", gstubs.install_annotation_stubs)
+    write_genomad_flat_db(mut_root / "intermediates/genomad_db/db")
+    g2.write_file(mut_root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n")
+    p = run_shell(mut, mut_root)
+    check(p.returncode != 0,
+          "geNomad rule accepted uncompressed .fna/.faa after gzip removal")
+    check("uncompressed" in p.stderr.lower(),
+          f"geNomad gzip-removal mutation failed for the wrong reason: {p.stderr}")
+    mut_out = mut_root / "results/VirusIdentification/geNomad/S1"
+    check(not mut_out.exists() or not list(mut_out.rglob("*")),
+          "geNomad gzip-removal mutation published outputs")
+    assert_clean_tmp(mut_root)
+
+    # Spades rerun failure clears only SPAdes-* outputs; MEGAHIT-* survives.
+    p = run_shell(spades_shell, root, {"GENOMAD_STUB_MODE": "fail_after_output"})
+    check(p.returncode != 0, "geNomad spades rerun failure masked")
+    check(not list(outdir.glob(spades_prefix + "*")),
+          "geNomad spades failure left stale SPAdes outputs")
+    check((outdir / f"{megahit_prefix}_summary" / f"{megahit_prefix}_virus_summary.tsv").is_file()
+          and (outdir / f"{megahit_prefix}_annotate" / f"{megahit_prefix}_annotations.tsv").is_file(),
+          "geNomad spades failure wiped sibling MEGAHIT outputs")
+    p = run_shell(spades_shell, root)
+    check(p.returncode == 0, f"geNomad spades re-success failed: {p.stderr}")
+    # Megahit rerun failure clears only MEGAHIT-* outputs; SPAdes-* survives.
+    p = run_shell(megahit_shell, root, {"GENOMAD_STUB_MODE": "fail_after_output"})
+    check(p.returncode != 0, "geNomad megahit rerun failure masked")
+    check(not list(outdir.glob(megahit_prefix + "*")),
+          "geNomad megahit failure left stale MEGAHIT outputs")
+    check((outdir / f"{spades_prefix}_summary" / f"{spades_prefix}_virus_summary.tsv").is_file(),
+          "geNomad megahit failure wiped sibling SPAdes outputs")
+    p = run_shell(megahit_shell, root)
+    check(p.returncode == 0, f"geNomad megahit re-success failed: {p.stderr}")
+
+    # Corrupt gzip with non-empty summary, and empty gzip for zero-virus path.
+    p = run_shell(spades_shell, root, {"GENOMAD_STUB_MODE": "empty_gzip"})
+    check(p.returncode != 0, "geNomad accepted 0-byte gzip with non-empty summary")
+    check(not list(outdir.glob(spades_prefix + "*")),
+          "geNomad empty_gzip failure left stale SPAdes outputs")
+    p = run_shell(megahit_shell, root, {"GENOMAD_STUB_MODE": "zero"})
+    check(p.returncode == 0, f"geNomad zero-virus path failed: {p.stderr}")
+    zdir = outdir / f"{megahit_prefix}_summary"
+    zfna = zdir / f"{megahit_prefix}_virus.fna.gz"
+    check(zfna.stat().st_size > 0 and read_gz(zfna) == b"",
+          "geNomad zero-virus path did not publish valid empty gzip")
+    check(read_gz(zdir / f"{megahit_prefix}_virus_proteins.faa.gz") == b"",
+          "geNomad zero-virus protein archive not valid empty gzip")
+    check(not list(zdir.glob(f"{megahit_prefix}_*.fna"))
+          and not list(zdir.glob(f"{megahit_prefix}_*.faa")),
+          "geNomad zero-virus path left uncompressed .fna/.faa")
+    assert_clean_tmp(root)
+
+    # Static guard: neither geNomad rule may wipe the shared sample directory.
+    virus_mod = (REPO / "modules/10_virus_identification.oxoflow").read_text()
+    check('rm -rf "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}"' not in virus_mod
+          and 'rm -rf "$outdir"' not in virus_mod
+          and 'rm -rf "${outdir}"' not in virus_mod,
+          "geNomad module still contains a shared sample-dir wipe")
 
 def test_catpack_auxiliary_rules():
     # cat_db_preparation: directory copy + missing tax/ failure.
@@ -210,6 +337,164 @@ def test_catpack_auxiliary_rules():
     assert_clean_tmp(root)
 
 
+
+def test_catpack_unbinned_contigs_pipeline():
+    # P1-7: upstream CONCAT_UNBINS -> CATPACK_UNBINS (CAT_pack contigs) ->
+    # CATPACK_ADDNAMES_UNBINS -> CATPACK_SUMMARISE_UNBINS, with upstream
+    # output names under Taxonomy/CAT/{asm}/{binner}/{sample}/unbins/.
+    import tomllib
+    cat_mod = tomllib.loads((REPO / "modules/09_catpack.oxoflow").read_text())
+    unb_rules = [r for r in cat_mod["rules"] if r["name"].startswith("catpack_unbinned_")]
+    expected_groups = {
+        f"catpack_unbinned_{asm}_{binner}"
+        for asm in ("spades", "megahit")
+        for binner in ("metabat2", "maxbin2", "metabinner")
+    }
+    check(len(unb_rules) == 6, f"expected 6 CAT unbinned rules, got {len(unb_rules)}")
+    check({r["name"] for r in unb_rules} == expected_groups,
+          f"CAT unbinned rules must be exactly upstream-fed groups: "
+          f"{sorted(r['name'] for r in unb_rules)}")
+    for r in unb_rules:
+        for needle in ("CAT_pack contigs", "CAT_pack add_names", "CAT_pack summarise",
+                       "--contigs_fasta", "--database_folder", "--taxonomy_folder",
+                       "--out_prefix", "--only_official", "-unbins"):
+            check(needle in r["shell"], f"{r['name']} shell missing {needle!r}")
+        check("/unbins" in r["output"][0], f"{r['name']} output not under unbins/: {r['output']}")
+        check("bin2classification" not in r["shell"], f"{r['name']} still runs CAT_pack bins")
+        check("-unbinned" not in r["shell"], f"{r['name']} still uses old -unbinned prefix")
+
+    base_repl = [
+        ('cat_db = ""', 'cat_db = "resources/CAT"'),
+        ('cat_classify_unbinned = false', 'cat_classify_unbinned = true'),
+    ]
+    shell, _ = g2.shell_variant("catpack_unbinned_spades_metabat2", base_repl)
+    root = fresh("g2-cat-unbins-", gstubs.install_annotation_stubs)
+    (root / "intermediates/cat_db/db/db").mkdir(parents=True)
+    (root / "intermediates/cat_db/db/tax").mkdir(parents=True)
+    g2.write_gz(root, "results/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-S1.unbinned.1.fa.gz",
+                ">c1\nACGT\n")
+    g2.write_gz(root, "results/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-S1.unbinned.2.fa.gz",
+                ">c2\nTTTT\n")
+    outdir = root / "results/Taxonomy/CAT/SPAdes/MetaBAT2/S1/unbins"
+    prefix = "SPAdes-MetaBAT2-S1-unbins"
+    # Stale pre-existing output must be cleared before publish.
+    g2.write_file(root, f"results/Taxonomy/CAT/SPAdes/MetaBAT2/S1/unbins/{prefix}.ORF2LCA.txt", "stale\n")
+    g2.write_file(root, "results/Taxonomy/CAT/SPAdes/MetaBAT2/S1/unbins/SPAdes-MetaBAT2-S1-unbinned.bin2classification.txt",
+                  "old\n")
+    p = run_shell(shell, root)
+    check(p.returncode == 0, f"CAT unbinned pipeline failed: {p.stderr}")
+    expected = [
+        f"{prefix}.contig2classification.txt",
+        f"{prefix}.ORF2LCA.txt",
+        f"{prefix}.log",
+        f"{prefix}_contig2classification.names.txt",
+        f"{prefix}_summary.txt",
+    ]
+    for rel in expected:
+        f = outdir / rel
+        check(f.is_file() and f.stat().st_size > 0, f"CAT unbinned output missing/empty: {rel}")
+    check(not (outdir / "SPAdes-MetaBAT2-S1-unbinned.bin2classification.txt").exists(),
+          "CAT unbinned old-prefix output not cleared")
+    cls = (outdir / f"{prefix}.contig2classification.txt").read_text()
+    check("c1\tBacteria" in cls and "c2\tBacteria" in cls,
+          f"CAT_pack contigs did not classify both concatenated unbinned chunks: {cls!r}")
+    check("stale" not in (outdir / f"{prefix}.ORF2LCA.txt").read_text(),
+          "CAT unbinned stale output survived rerun")
+    summary = (outdir / f"{prefix}_summary.txt").read_text()
+    check("contigs:present" in summary,
+          f"CAT_pack summarise did not receive -c concatenated FASTA: {summary!r}")
+
+    args = (root / "stub_args.txt").read_text().splitlines()
+    check(not any("CAT_pack bins" in ln for ln in args), f"CAT unbinned ran bins: {args}")
+    contigs = [ln for ln in args if ln.startswith("CAT_pack contigs ")]
+    check(len(contigs) == 1, f"expected one CAT_pack contigs call, got: {args}")
+    db_dir = str((root / "intermediates/cat_db/db/db").resolve())
+    tax_dir = str((root / "intermediates/cat_db/db/tax").resolve())
+    for token in ("--nproc 6", "--contigs_fasta SPAdes-MetaBAT2-S1-unbins.fasta",
+                  f"--database_folder {db_dir}", f"--taxonomy_folder {tax_dir}",
+                  "--out_prefix SPAdes-MetaBAT2-S1-unbins"):
+        check(token in contigs[0], f"CAT_pack contigs argv missing {token!r}: {contigs[0]}")
+    adds = [ln for ln in args if ln.startswith("CAT_pack add_names ")]
+    check(len(adds) == 1 and "--only_official" in adds[0]
+          and "-i SPAdes-MetaBAT2-S1-unbins.contig2classification.txt" in adds[0]
+          and "-o SPAdes-MetaBAT2-S1-unbins_contig2classification.names.txt" in adds[0],
+          f"CAT_pack add_names argv wrong: {adds}")
+    sums = [ln for ln in args if ln.startswith("CAT_pack summarise ")]
+    check(len(sums) == 1 and "-i SPAdes-MetaBAT2-S1-unbins_contig2classification.names.txt" in sums[0]
+          and "-c SPAdes-MetaBAT2-S1-unbins.fasta" in sums[0]
+          and "-o SPAdes-MetaBAT2-S1-unbins_summary.txt" in sums[0],
+          f"CAT_pack summarise argv wrong: {sums}")
+
+    # Failure after tool output must fail closed and clear stale published files.
+    p = run_shell(shell, root, {"CAT_STUB_MODE": "fail_after_output"})
+    check(p.returncode != 0, "CAT unbinned failure masked")
+    check(not list(outdir.rglob("*")) if outdir.exists() else True,
+          f"CAT unbinned failure left stale outputs: {list(outdir.rglob('*'))}")
+    assert_clean_tmp(root)
+
+    # Mutation: dropping -c from CAT_pack summarise must be detectable.
+    mut = shell.replace('-c "$concat"', '', 1)
+    check(mut != shell, "CAT summarise -c mutation anchor missing")
+    mroot = fresh("g2-cat-unbins-mut-", gstubs.install_annotation_stubs)
+    (mroot / "intermediates/cat_db/db/db").mkdir(parents=True)
+    (mroot / "intermediates/cat_db/db/tax").mkdir(parents=True)
+    g2.write_gz(mroot, "results/GenomeBinning/MetaBAT2/unbinned/SPAdes-MetaBAT2-S1.unbinned.1.fa.gz",
+                ">c1\nACGT\n")
+    p = run_shell(mut, mroot)
+    check(p.returncode == 0, f"CAT unbinned -c mutation run failed unexpectedly: {p.stderr}")
+    msum = (mroot / f"results/Taxonomy/CAT/SPAdes/MetaBAT2/S1/unbins/{prefix}_summary.txt").read_text()
+    check("contigs:present" not in msum,
+          f"CAT summarise -c mutation not reflected in stub output: {msum!r}")
+    assert_clean_tmp(mroot)
+
+    # cat_allow_unofficial_lineages=true: add_names without --only_official and
+    # summarise is not run.
+    flag_repl = base_repl + [('cat_allow_unofficial_lineages = false',
+                              'cat_allow_unofficial_lineages = true')]
+    fshell, _ = g2.shell_variant("catpack_unbinned_megahit_maxbin2", flag_repl)
+    froot = fresh("g2-cat-unbins-flag-", gstubs.install_annotation_stubs)
+    (froot / "intermediates/cat_db/db/db").mkdir(parents=True)
+    (froot / "intermediates/cat_db/db/tax").mkdir(parents=True)
+    g2.write_gz(froot, "results/GenomeBinning/MaxBin2/unbinned/MEGAHIT-MaxBin2-S1.noclass.1.fa.gz",
+                ">c9\nGGGG\n")
+    p = run_shell(fshell, froot)
+    check(p.returncode == 0, f"CAT unbinned unofficial branch failed: {p.stderr}")
+    fout = froot / "results/Taxonomy/CAT/MEGAHIT/MaxBin2/S1/unbins"
+    fprefix = "MEGAHIT-MaxBin2-S1-unbins"
+    check((fout / f"{fprefix}_contig2classification.names.txt").stat().st_size > 0,
+          "CAT unbinned unofficial names output missing")
+    check(not (fout / f"{fprefix}_summary.txt").exists(),
+          "CAT summarise ran despite cat_allow_unofficial_lineages=true")
+    fargs = (froot / "stub_args.txt").read_text().splitlines()
+    fadds = [ln for ln in fargs if ln.startswith("CAT_pack add_names ")]
+    check(len(fadds) == 1 and "--only_official" not in fadds[0],
+          f"CAT add_names used --only_official with unofficial lineages: {fadds}")
+    check(not any(ln.startswith("CAT_pack summarise ") for ln in fargs),
+          f"CAT summarise called with cat_allow_unofficial_lineages=true: {fargs}")
+    assert_clean_tmp(froot)
+
+    # Zero matched chunks (S10 present, S1 rule): explicit zero marker, no tool call.
+    zshell, _ = g2.shell_variant("catpack_unbinned_spades_metabinner", base_repl)
+    zroot = fresh("g2-cat-unbins-zero-", gstubs.install_annotation_stubs)
+    (zroot / "intermediates/cat_db/db/db").mkdir(parents=True)
+    (zroot / "intermediates/cat_db/db/tax").mkdir(parents=True)
+    g2.write_gz(zroot, "results/GenomeBinning/MetaBinner/unbinned/SPAdes-MetaBinner-S10.1.fa.gz",
+                ">c10\nACGT\n")
+    p = run_shell(zshell, zroot, {"CAT_STUB_MODE": "fail_no_output"})
+    check(p.returncode == 0, f"CAT unbinned zero-input path failed: {p.stderr}")
+    zout = zroot / "results/Taxonomy/CAT/SPAdes/MetaBinner/S1/unbins"
+    zprefix = "SPAdes-MetaBinner-S1-unbins"
+    check(list(zout.glob(f"{zprefix}.zero_bins.txt")), "CAT unbinned zero marker missing")
+    check(not list(zout.glob("*S10*")), "CAT unbinned S1 rule matched S10")
+    for rel in (f"{zprefix}.contig2classification.txt", f"{zprefix}.ORF2LCA.txt",
+                f"{zprefix}.log", f"{zprefix}_contig2classification.names.txt",
+                f"{zprefix}_summary.txt"):
+        check((zout / rel).exists(), f"CAT unbinned zero path missing declared artifact {rel}")
+    check(not (zroot / "stub_args.txt").exists()
+          or not any("CAT_pack" in ln for ln in (zroot / "stub_args.txt").read_text().splitlines()),
+          "CAT_pack called on zero-input unbinned path")
+    assert_clean_tmp(zroot)
+
 def test_dastool_all_binners_and_rename_post():
     repl = [("refine_bins_dastool = false", "refine_bins_dastool = true")]
     vroot = make_variant(g2.temp_dir("g2-das-variant-"), repl)
@@ -277,12 +562,8 @@ def test_dastool_all_binners_and_rename_post():
                                      ("megahit", "MEGAHIT", "MEGAHIT")):
         shell = shell_for(shells, f"dastool_dastool_{asm}", "S1")
         root = fresh(f"g2-das-main-{asm}-", gstubs.install_annotation_stubs)
-        if asm == "spades":
-            g2.write_gz(root, f"intermediates/assembly/{assembler}/{assembler}-S1.scaffolds.fa.gz",
-                        ">c1\nACGT\n")
-        else:
-            g2.write_gz(root, f"intermediates/assembly/{assembler}/{assembler}-S1.contigs.fa.gz",
-                        ">c1\nACGT\n")
+        g2.write_file(root, f"intermediates/assembly/selected/{assembler}-S1.fa",
+                      ">c1\nACGT\n")
         for b in ("MetaBAT2", "MaxBin2", "CONCOCT", "COMEBin", "MetaBinner", "SemiBin2"):
             g2.write_file(root,
                           f"intermediates/refinement/contig2bin/{assembler}-{b}-S1_contiglist.tsv",
@@ -356,6 +637,7 @@ def main():
     tests = [
         test_mmseqs_and_genomad_db_preparation,
         test_catpack_auxiliary_rules,
+        test_catpack_unbinned_contigs_pipeline,
         test_dastool_all_binners_and_rename_post,
         test_fastp_sheet_variants_and_stale,
         test_bin_summary_pydamage_wiring,

@@ -26,7 +26,7 @@ import g2_stubs as gstubs
 from audit_testlib import (
     OXO, REPO, TestFailure, assert_clean_tmp, check, clone_repo,
     make_variant, make_workdir, mutate_rule_shell, read_gz,
-    render_shells, run_shell, shell_for,
+    render_shells, run_shell, shell_for, write_genomad_flat_db,
 )
 
 TEMP_ROOTS = []
@@ -141,7 +141,7 @@ def test_prefix_globs():
     root = make_workdir(tmp)
     bstubs.install_timeout_and_bgzip(root / "stubs")
     bstubs.install_metabat2(root / "stubs")
-    write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+    write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa",
                ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n")
     write_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
              "contigName\tcontigLen\ttotalAvgDepth\nc1\t2400\t5\nc2\t2400\t5\n")
@@ -288,9 +288,25 @@ def test_longread_branch_and_qc():
             check(out.exists() and read_gz(out), "flye gzip assembly missing/empty")
             check((root / "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly_info.txt").exists(),
                   "flye assembly_info missing")
+            for rel in (
+                    "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly_graph.gfa.gz",
+                    "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly_graph.gv.gz",
+                    "intermediates/assembly_lr/FLYE/FLYE-longreads.params.json",
+                    "results/Assembly/FLYE/FLYE-longreads.assembly.fasta.gz",
+                    "results/Assembly/FLYE/FLYE-longreads.assembly_graph.gfa.gz",
+                    "results/Assembly/FLYE/FLYE-longreads.assembly_info.txt",
+                    "results/Assembly/FLYE/FLYE-longreads.flye.log"):
+                f = root / rel
+                check(f.exists() and f.stat().st_size > 0, f"flye upstream output missing: {rel}")
+            args = (root / "stub_args.txt").read_text()
+            flye_lines = [ln for ln in args.splitlines() if ln.startswith("flye ")]
+            check(flye_lines and "--meta" in flye_lines[-1].split(),
+                  f"flye metagenome flag --meta missing: {flye_lines}")
         else:
             check(p.returncode != 0, "flye failure masked")
             check(not out.exists(), "flye failure published output")
+            check(not (root / "results/Assembly/FLYE/FLYE-longreads.assembly.fasta.gz").exists(),
+                  "flye failure published upstream assembly copy")
         assert_clean_tmp(root)
     # Mutation: removing strict mode masks a tool that wrote outputs then failed.
     mut_flye = flye_shell.replace("set -euo pipefail", "set +e", 1)
@@ -503,24 +519,28 @@ def test_metaeuk_genomad_cat():
           "MetaEuk zero-bin marker missing")
     assert_clean_tmp(root)
 
-    # geNomad: failure must not publish 0-byte gzip placeholders; zero-virus path
-    # publishes a header-only summary plus valid empty gzip archives.
+    # geNomad: flat download-database layout (version.txt, MMseqs DB files,
+    # taxonomy) passed directly; realistic stub writes uncompressed .fna/.faa
+    # (geNomad 1.11.2 behavior) and the rule gzips them like upstream
+    # GENOMAD_ENDTOEND. Failure must not publish 0-byte placeholders; the
+    # zero-virus path (with empty raw files or no raw files at all) publishes
+    # a header-only summary plus valid empty gzip archives.
     db = str(temp_dir("g2-genomad-db-"))
-    g = Path(db); (g / "markers").mkdir(parents=True); (g / "trained_models").mkdir()
+    g = write_genomad_flat_db(db)
     virus_repl = [("run_virus_identification = false", "run_virus_identification = true"),
                   ('genomad_db = ""', f'genomad_db = "{db}"')]
     shell, _ = shell_variant("genomad_spades", virus_repl)
     for label, mode, expect_ok in (("success", "success", True),
                                    ("failure", "fail_after_output", False),
                                    ("zero", "zero", True),
+                                   ("zero no raw fasta", "zero_no_fasta", True),
                                    ("missing summary", "missing_summary", False)):
         tmp = temp_dir(f"g2-genomad-{label.replace(' ', '-')}-")
         root = make_workdir(tmp)
         gstubs.install_annotation_stubs(root / "stubs")
         write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n")
-        os.symlink(g, root / "intermediates_genomad_db_src") if False else None
-        # The rule's input is intermediates/genomad_db/db; provide markers.
-        (root / "intermediates/genomad_db/db/markers").mkdir(parents=True, exist_ok=True)
+        # The rule input is intermediates/genomad_db/db (flat download-database layout).
+        write_genomad_flat_db(root / "intermediates/genomad_db/db")
         p = run_shell(shell, root, {"GENOMAD_STUB_MODE": mode})
         outdir = root / "results/VirusIdentification/geNomad/S1"
         if expect_ok:
@@ -528,10 +548,26 @@ def test_metaeuk_genomad_cat():
             summary_dir = outdir / "SPAdes-S1.scaffolds_summary"
             check((summary_dir / "SPAdes-S1.scaffolds_virus_summary.tsv").exists(),
                   f"geNomad {label} summary missing")
-            for gz in summary_dir.glob("*.gz"):
-                check(gz.stat().st_size > 0, f"geNomad {label} 0-byte gzip {gz}")
-                with gzip.open(gz, "rb") as fh:
-                    fh.read()
+            fna = summary_dir / "SPAdes-S1.scaffolds_virus.fna.gz"
+            faa = summary_dir / "SPAdes-S1.scaffolds_virus_proteins.faa.gz"
+            for gz in (fna, faa):
+                check(gz.exists() and gz.stat().st_size > 0,
+                      f"geNomad {label} missing/0-byte gzip {gz.name}")
+            check(gzip.decompress(fna.read_bytes())
+                  == (b">v1\nACGT\n" if mode == "success" else b""),
+                  f"geNomad {label} .fna.gz content mismatch")
+            check(gzip.decompress(faa.read_bytes())
+                  == (b">v1\nMKK\n" if mode == "success" else b""),
+                  f"geNomad {label} .faa.gz content mismatch")
+            check(not list(summary_dir.glob("*.fna"))
+                  and not list(summary_dir.glob("*.faa")),
+                  f"geNomad {label} left uncompressed .fna/.faa published")
+            args = (root / "stub_args.txt").read_text()
+            db_path = str((root / "intermediates/genomad_db/db").resolve())
+            check(f"genomad end-to-end SPAdes-S1.scaffolds.fa ./ {db_path} " in args,
+                  f"geNomad {label} did not pass flat DB dir directly: {args}")
+            check("--cleanup" in args and "--min-score 0.7" in args and "--splits 1" in args,
+                  f"geNomad {label} argv missing upstream end-to-end flags: {args}")
         else:
             check(p.returncode != 0, f"geNomad {label} masked")
             check(not outdir.exists() or not list(outdir.rglob("*")),
@@ -619,7 +655,7 @@ def test_dastool():
     tmp = temp_dir("g2-das-tool-")
     root = make_workdir(tmp)
     gstubs.install_annotation_stubs(root / "stubs")
-    write_gz(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa.gz", ">c1\nACGT\n>c2\nTTTT\n")
+    write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\nACGT\n>c2\nTTTT\n")
     for b in ("MetaBAT2", "MaxBin2", "CONCOCT", "COMEBin", "MetaBinner", "SemiBin2"):
         write_file(root, f"intermediates/refinement/contig2bin/SPAdes-{b}-S1_contiglist.tsv",
                    f"{b}\tc1\n")
@@ -747,7 +783,7 @@ def test_comebin_stats_and_metabat_timeout():
         tmp = temp_dir(f"g2-comebin-{sample}-")
         root = make_workdir(tmp)
         bstubs.install_comebin(root / "stubs")
-        write_file(root, f"intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa", ">c1\nACGT\n")
+        write_file(root, f"intermediates/assembly/selected/SPAdes-{sample}.fa", ">c1\nACGT\n")
         write_file(root, f"intermediates/binning/alignments/SPAdes/SPAdes-{sample}-S1.bam", "bam1")
         write_file(root, f"intermediates/binning/alignments/SPAdes/SPAdes-{sample}-S2.bam", "bam2")
         p = run_shell(sh, root)
@@ -778,6 +814,202 @@ def test_comebin_stats_and_metabat_timeout():
           "host absolute reference path still workspace-prefixed")
 
 
+def test_resource_requests_match_upstream():
+    """Full-table resource audit against nf-core/mag 5.5.0 conf/base.config.
+
+    Every port rule is mapped to its upstream process resource tuple
+    (cpus, memory, time), taking conf/base.config labels/withName overrides,
+    module labels, and the single-attempt effective values. Port composites
+    and local helper/guard rules are listed explicitly with their documented
+    values. Any new rule must be added here so resource claims stay audited.
+    """
+    assemblers = ("spades", "megahit")
+    binners = ("metabat2", "maxbin2", "concoct", "comebin", "metabinner", "semibin2")
+    expected = {}
+
+    def expect(names, cpus, memory, time_limit):
+        for name in names:
+            check(name not in expected, f"duplicate expected resource rule {name}")
+            expected[name] = (str(cpus), memory, time_limit)
+
+    # 01_preprocessing
+    expect(("fastqc_raw", "fastqc_raw_sheet", "fastqc_trimmed", "fastqc_trimmed_sheet"),
+           2, "12G", "4h")  # FASTQC_RAW/TRIMMED process_low
+    expect(("fastp", "fastp_sheet", "fastp_single_sheet"), 6, "8G", "8h")  # FASTP
+    expect(("adapterremoval_pe", "trimmomatic", "bbnorm", "bbnorm_single_sheet"),
+           6, "36G", "8h")  # ADAPTERREMOVAL_PE / TRIMMOMATIC / BBMAP_BBNORM
+    expect(("phix_build",), 1, "7G", "4h")  # BOWTIE2_PHIX_REMOVAL_BUILD (no label/override)
+    expect(("host_removal_build",), 8, "20G", "4h")
+    expect(("host_removal_align",), 8, "10G", "6h")
+    expect(("phix_align", "phix_align_sheet"), 8, "2G", "6h")
+    expect(("concat_lane_mate1", "concat_lane_mate2"), 1, "6G", "4h")  # CAT_FASTQ process_single
+    expect(("lane_sheet_contract_guard",), 1, "1G", "10m")  # port-local guard
+
+    # 02_assembly
+    expect(("spades", "spades_bbnorm", "spades_interleaved_sheet",
+            "spades_interleaved_bbnorm_sheet", "spades_hybrid"), 10, "72G", "24h")
+    expect(("megahit", "megahit_bbnorm", "megahit_interleaved_sheet",
+            "megahit_interleaved_bbnorm_sheet", "megahit_single_sheet",
+            "megahit_single_bbnorm_sheet"), 8, "40G", "16h")
+    expect(("pypolca",), 2, "12G", "8h")
+    expect(("gunzip_spades", "gunzip_megahit"), 1, "6G", "4h")
+    expect(("quast_spades", "quast_megahit"), 1, "7G", "4h")
+    expect(("prodigal_spades", "prodigal_megahit"), 1, "4G", "4h")
+
+    # 03_binning_prep
+    expect(("bowtie2_build_spades", "bowtie2_build_megahit"), 1, "7G", "4h")
+    expect(("bowtie2_align_spades", "bowtie2_align_megahit",
+            "bowtie2_align_spades_sheet", "bowtie2_align_megahit_sheet"), 8, "12G", "8h")
+    expect(("cohort_samples_guard",), 1, "1G", "10m")  # port-local guard
+
+    # 04_binning
+    expect(("depths_spades", "depths_megahit", "depths_spades_sheet",
+            "depths_megahit_sheet"), 6, "36G", "8h")
+    expect(("convert_depths_spades", "convert_depths_megahit"), 1, "7G", "4h")
+    expect(("metabat2_spades", "metabat2_megahit"), 8, "20G", "8h")
+    expect(("maxbin2_spades", "maxbin2_megahit",
+            "semibin_spades", "semibin_megahit"), 6, "36G", "8h")
+    for kind in ("cutup", "table", "merge", "extract"):
+        expect((f"concoct_{kind}_spades", f"concoct_{kind}_megahit"), 1, "6G", "4h")
+    expect(("concoct_spades", "concoct_megahit"), 12, "24G", "16h")
+    expect(("comebin_spades", "comebin_megahit"), 12, "72G", "16h")
+    for kind in ("kmer", "tooshort", "bins"):
+        expect((f"metabinner_{kind}_spades", f"metabinner_{kind}_megahit"), 2, "12G", "4h")
+    expect(("metabinner_run_spades", "metabinner_run_megahit"), 6, "36G", "8h")
+    for a in assemblers:
+        for b in ("metabat2", "maxbin2", "concoct", "comebin", "metabinner"):
+            expect((f"seqkit_{a}_{b}",), 1, "1G", "4h")
+        expect((f"seqkit_{a}_semibin",), 1, "1G", "4h")
+    for a in assemblers:
+        for b in ("metabat2", "maxbin2", "metabinner"):
+            expect((f"split_fasta_{b}_{a}",), 2, "12G", "4h")
+
+    # 05_binqc
+    for a in assemblers:
+        for b in binners:
+            expect((f"busco_{a}_{b}",), 6, "16G", "12h")
+            expect((f"mag_depths_{a}_{b}",), 1, "16G", "4h")
+            expect((f"quast_bins_{a}_{b}",), 1, "2G", "4h")
+            expect((f"checkm_lineagewf_{a}_{b}",), 6, "42G", "8h")
+            expect((f"checkm_qa_{a}_{b}",), 2, "12G", "4h")
+            expect((f"checkm2_{a}_{b}",), 6, "36G", "8h")
+            expect((f"gunc_{a}_{b}",), 6, "36G", "8h")
+            expect((f"gunc_mergecheckm_{a}_{b}",), 1, "6G", "4h")
+    expect(("concat_busco", "concat_checkm_tsv", "concat_checkm2_tsv",
+            "concat_gunc_tsv", "concat_gunc_checkm_tsv"), 1, "1G", "4h")
+    expect(("mag_depths_summary",), 1, "7G", "4h")
+    expect(("concat_quast",), 1, "6G", "4h")  # QSV_CAT process_single, no withName override
+    expect(("ale_spades", "ale_megahit"), 1, "18G", "4h")
+
+    # 06_taxonomy
+    expect(("gtdbtk_db_preparation", "gtdbtk_summary", "bin_summary", "bigmag_summary"),
+           1, "7G", "4h")
+    for a in assemblers:
+        for b in binners:
+            expect((f"gtdbtk_{a}_{b}",), 2, "140G", "12h")
+            expect((f"prokka_{a}_{b}",), 2, "4G", "4h")
+    expect(("multiqc",), 1, "16G", "8h")
+    expect(("prokka_compliance_guard",), 1, "1G", "10m")  # port-local guard
+
+    # 07_refinement
+    for a in assemblers:
+        for b in binners:
+            expect((f"dastool_rename_pre_{a}_{b}",), 1, "1G", "4h")
+            expect((f"dastool_fastatocontig2bin_{a}_{b}",), 1, "6G", "4h")
+        expect((f"dastool_dastool_{a}",), 6, "36G", "8h")
+        expect((f"dastool_rename_post_{a}",), 1, "1G", "4h")
+
+    # 08_domain
+    expect(("tiara_tiara_spades", "tiara_tiara_megahit"), 6, "36G", "8h")
+    for a in assemblers:
+        for b in binners:
+            expect((f"fastatocontig2bin_tiara_{a}_{b}_bins",
+                    f"tiara_classify_{a}_{b}_bins"), 1, "6G", "4h")
+        for b in ("metabat2", "maxbin2", "metabinner"):
+            expect((f"fastatocontig2bin_tiara_{a}_{b}_unbins",
+                    f"tiara_classify_{a}_{b}_unbins"), 1, "6G", "4h")
+    expect(("concat_tiara_tsv",), 1, "6G", "4h")
+
+    # 09_catpack (upstream-fed unbinned groups only)
+    expect(("cat_db_preparation", "catpack_bat_summary"), 1, "6G", "4h")
+    for a in assemblers:
+        for b in binners:
+            expect((f"catpack_bins_{a}_{b}",), 6, "120G", "8h")
+            expect((f"catpack_addnames_{a}_{b}",), 1, "6G", "4h")
+            expect((f"catpack_summarise_{a}_{b}",), 1, "6G", "4h")
+        for b in ("metabat2", "maxbin2", "metabinner"):
+            expect((f"catpack_unbinned_{a}_{b}",), 6, "60G", "8h")
+
+    # 10_virus_identification
+    expect(("genomad_db_preparation",), 1, "6G", "4h")
+    expect(("genomad_spades", "genomad_megahit"), 12, "72G", "16h")
+
+    # 11_ancient_dna
+    expect(("pydamage_analyze_spades", "pydamage_analyze_megahit"), 6, "36G", "8h")
+    expect(("pydamage_filter_spades", "pydamage_filter_megahit"), 1, "6G", "4h")
+    # Composite FREEBAYES (1/6G/4h) + BCFTOOLS_INDEX (2/12G/4h) +
+    # BCFTOOLS_VIEW/CONSENSUS (6/36G/8h each): max cpus/memory, summed time.
+    expect(("ancient_consensus_spades", "ancient_consensus_megahit"),
+           6, "36G", "24h")
+    expect(("assembly_select_spades", "assembly_select_megahit"), 1, "2G", "1h")  # port-local selector
+    expect(("pydamage_bins_summary",), 2, "12G", "4h")
+
+    # 12_longreads (composites use max of upstream index/align; binning per upstream)
+    expect(("flye_lr",), 12, "72G", "24h")
+    expect(("metamdbg_lr",), 12, "64G", "24h")
+    expect(("minimap2_align_lr_flye", "minimap2_align_lr_metamdbg"), 8, "32G", "16h")
+    expect(("depths_lr_flye", "depths_lr_metamdbg"), 6, "36G", "8h")
+    expect(("metabat2_lr_flye", "metabat2_lr_metamdbg"), 8, "20G", "8h")
+    expect(("maxbin2_lr_flye", "maxbin2_lr_metamdbg"), 6, "36G", "8h")
+    expect(("concoct_lr_flye", "concoct_lr_metamdbg"), 12, "24G", "16h")
+
+    # 13_longread_qc (host removal composite uses max = MINIMAP2_HOST_ALIGN process_high)
+    expect(("nanoplot_raw_lr", "nanoplot_filtered_lr", "nanoq_lr"), 2, "12G", "4h")
+    expect(("porechop_lr",), 4, "30G", "4h")
+    expect(("porechop_abi_lr",), 4, "64G", "8h")
+    expect(("nanolyse_lr",), 2, "10G", "3h")
+    expect(("filtlong_lr",), 8, "64G", "24h")
+    expect(("chopper_lr",), 2, "4G", "8h")
+    expect(("host_removal_lr_index",), 2, "12G", "4h")
+    expect(("host_removal_lr",), 12, "72G", "16h")
+
+    # 14_metaeuk
+    expect(("metaeuk_mmseqs_db_preparation", "metaeuk_spades", "metaeuk_megahit"),
+           6, "36G", "8h")
+
+    # 15_pypolca (same upstream long-read align/depth/binning processes)
+    for asm in ("flye", "metamdbg"):
+        expect((f"pypolca_minimap2_{asm}",), 8, "32G", "16h")
+        expect((f"pypolca_depths_{asm}",), 6, "36G", "8h")
+        expect((f"pypolca_metabat2_{asm}",), 8, "20G", "8h")
+        expect((f"pypolca_maxbin2_{asm}",), 6, "36G", "8h")
+        expect((f"pypolca_concoct_{asm}",), 12, "24G", "16h")
+        expect((f"pypolca_quast_{asm}",), 1, "7G", "4h")
+
+    actual = {}
+    for mod in sorted((REPO / "modules").glob("*.oxoflow")):
+        text = mod.read_text()
+        for block in re.split(r"(?=^\[\[rules\]\])", text, flags=re.M)[1:]:
+            name = re.search(r'^name = "([^"]+)"', block, re.M).group(1)
+            res = re.search(r"\[rules\.resources\]\n(.*?)(?=\n\[|\Z)", block, re.S)
+            check(res is not None, f"{name} has no [rules.resources] table")
+            body = res.group(1)
+            cpus = re.search(r"^threads = (\d+)$", body, re.M).group(1)
+            memory = re.search(r'^memory = "([^"]+)"$', body, re.M).group(1)
+            tmatch = re.search(r'^time_limit = "([^"]+)"$', body, re.M)
+            check(tmatch is not None, f"{name} has no time_limit")
+            actual[name] = (cpus, memory, tmatch.group(1))
+    missing = sorted(set(actual) - set(expected))
+    extra = sorted(set(expected) - set(actual))
+    check(not missing, f"rules missing from upstream resource audit: {missing}")
+    check(not extra, f"resource audit names missing from modules: {extra}")
+    mismatches = []
+    for name, got in sorted(actual.items()):
+        if got != expected[name]:
+            mismatches.append(f"{name}: declared {got} != upstream {expected[name]}")
+    check(not mismatches, "resource request mismatches vs upstream: " + "; ".join(mismatches))
+
+
 def main():
     tests = [
         test_prefix_globs,
@@ -788,6 +1020,7 @@ def main():
         test_dastool,
         test_gtdbtk_dependency_and_common_shells,
         test_comebin_stats_and_metabat_timeout,
+        test_resource_requests_match_upstream,
     ]
     for fn in tests:
         fn()

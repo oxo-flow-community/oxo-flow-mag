@@ -3033,7 +3033,7 @@ mv quast_bin_summary.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "1G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -3212,9 +3212,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -3278,9 +3278,9 @@ mv "SPAdes-MetaBAT2-unclassified-unrefined-{sample}_qa.txt" "SPAdes-MetaBAT2-unc
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
-time_limit = "6h"
+threads = 2
+memory = "12G"
+time_limit = "4h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -3356,9 +3356,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -3422,9 +3422,9 @@ mv "SPAdes-MaxBin2-unclassified-unrefined-{sample}_qa.txt" "SPAdes-MaxBin2-uncla
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
-time_limit = "6h"
+threads = 2
+memory = "12G"
+time_limit = "4h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -3500,9 +3500,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -3566,9 +3566,9 @@ mv "SPAdes-CONCOCT-unclassified-unrefined-{sample}_qa.txt" "SPAdes-CONCOCT-uncla
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
-time_limit = "6h"
+threads = 2
+memory = "12G"
+time_limit = "4h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -3644,9 +3644,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -3710,9 +3710,9 @@ mv "SPAdes-COMEBin-unclassified-unrefined-{sample}_qa.txt" "SPAdes-COMEBin-uncla
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
-time_limit = "6h"
+threads = 2
+memory = "12G"
+time_limit = "4h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -3788,9 +3788,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -3854,9 +3854,9 @@ mv "SPAdes-MetaBinner-unclassified-unrefined-{sample}_qa.txt" "SPAdes-MetaBinner
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
-time_limit = "6h"
+threads = 2
+memory = "12G"
+time_limit = "4h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -3932,9 +3932,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -3998,9 +3998,9 @@ mv "SPAdes-SemiBin2-unclassified-unrefined-{sample}_qa.txt" "SPAdes-SemiBin2-unc
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
-time_limit = "6h"
+threads = 2
+memory = "12G"
+time_limit = "4h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4076,9 +4076,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4142,9 +4142,9 @@ mv "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_qa.txt" "MEGAHIT-MetaBAT2-u
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
-time_limit = "6h"
+threads = 2
+memory = "12G"
+time_limit = "4h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4220,9 +4220,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4286,9 +4286,9 @@ mv "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_qa.txt" "MEGAHIT-MaxBin2-unc
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
-time_limit = "6h"
+threads = 2
+memory = "12G"
+time_limit = "4h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4364,9 +4364,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4430,9 +4430,9 @@ mv "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_qa.txt" "MEGAHIT-CONCOCT-unc
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
-time_limit = "6h"
+threads = 2
+memory = "12G"
+time_limit = "4h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4508,9 +4508,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4574,9 +4574,9 @@ mv "MEGAHIT-COMEBin-unclassified-unrefined-{sample}_qa.txt" "MEGAHIT-COMEBin-unc
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
-time_limit = "6h"
+threads = 2
+memory = "12G"
+time_limit = "4h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4652,9 +4652,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4718,9 +4718,9 @@ mv "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_qa.txt" "MEGAHIT-MetaBinn
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
-time_limit = "6h"
+threads = 2
+memory = "12G"
+time_limit = "4h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4796,9 +4796,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4862,9 +4862,9 @@ mv "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_qa.txt" "MEGAHIT-SemiBin2-u
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
-time_limit = "6h"
+threads = 2
+memory = "12G"
+time_limit = "4h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4915,7 +4915,7 @@ mv checkm_summary.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "6G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]
@@ -4991,9 +4991,9 @@ mv "SPAdes-MetaBAT2-unclassified-unrefined-{sample}_checkm2_report.tsv" "SPAdes-
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm2.yaml"
@@ -5063,9 +5063,9 @@ mv "SPAdes-MaxBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" "SPAdes-M
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm2.yaml"
@@ -5135,9 +5135,9 @@ mv "SPAdes-CONCOCT-unclassified-unrefined-{sample}_checkm2_report.tsv" "SPAdes-C
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm2.yaml"
@@ -5207,9 +5207,9 @@ mv "SPAdes-COMEBin-unclassified-unrefined-{sample}_checkm2_report.tsv" "SPAdes-C
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm2.yaml"
@@ -5279,9 +5279,9 @@ mv "SPAdes-MetaBinner-unclassified-unrefined-{sample}_checkm2_report.tsv" "SPAde
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm2.yaml"
@@ -5351,9 +5351,9 @@ mv "SPAdes-SemiBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" "SPAdes-
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm2.yaml"
@@ -5423,9 +5423,9 @@ mv "MEGAHIT-MetaBAT2-unclassified-unrefined-{sample}_checkm2_report.tsv" "MEGAHI
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm2.yaml"
@@ -5495,9 +5495,9 @@ mv "MEGAHIT-MaxBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" "MEGAHIT
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm2.yaml"
@@ -5567,9 +5567,9 @@ mv "MEGAHIT-CONCOCT-unclassified-unrefined-{sample}_checkm2_report.tsv" "MEGAHIT
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm2.yaml"
@@ -5639,9 +5639,9 @@ mv "MEGAHIT-COMEBin-unclassified-unrefined-{sample}_checkm2_report.tsv" "MEGAHIT
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm2.yaml"
@@ -5711,9 +5711,9 @@ mv "MEGAHIT-MetaBinner-unclassified-unrefined-{sample}_checkm2_report.tsv" "MEGA
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm2.yaml"
@@ -5783,9 +5783,9 @@ mv "MEGAHIT-SemiBin2-unclassified-unrefined-{sample}_checkm2_report.tsv" "MEGAHI
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm2.yaml"
@@ -5836,7 +5836,7 @@ mv checkm2_summary.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "6G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]
@@ -5953,8 +5953,8 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
+threads = 6
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -6064,8 +6064,8 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
+threads = 6
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -6175,8 +6175,8 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
+threads = 6
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -6286,8 +6286,8 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
+threads = 6
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -6397,8 +6397,8 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
+threads = 6
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -6508,8 +6508,8 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
+threads = 6
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -6619,8 +6619,8 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
+threads = 6
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -6730,8 +6730,8 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
+threads = 6
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -6841,8 +6841,8 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
+threads = 6
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -6952,8 +6952,8 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
+threads = 6
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -7063,8 +7063,8 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
+threads = 6
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -7174,8 +7174,8 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "8G"
+threads = 6
+memory = "36G"
 time_limit = "8h"
 
 [rules.environment]
@@ -7227,7 +7227,7 @@ mv gunc_summary.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "6G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]
@@ -7299,7 +7299,7 @@ mv out_group2 "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-Me
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -7370,7 +7370,7 @@ mv out_group2 "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-Ma
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -7441,7 +7441,7 @@ mv out_group2 "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-CO
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -7512,7 +7512,7 @@ mv out_group2 "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-CO
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -7583,7 +7583,7 @@ mv out_group2 "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-Me
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -7654,7 +7654,7 @@ mv out_group2 "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/SPAdes-Se
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -7725,7 +7725,7 @@ mv out_group2 "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-M
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -7796,7 +7796,7 @@ mv out_group2 "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-M
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -7867,7 +7867,7 @@ mv out_group2 "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-C
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -7938,7 +7938,7 @@ mv out_group2 "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-C
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -8009,7 +8009,7 @@ mv out_group2 "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-M
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -8080,7 +8080,7 @@ mv out_group2 "$wd/{config.out_dir}/GenomeBinning/QC/GUNC/checkmmerged/MEGAHIT-S
 
 [rules.resources]
 threads = 1
-memory = "4G"
+memory = "6G"
 time_limit = "4h"
 
 [rules.environment]
@@ -8132,7 +8132,7 @@ mv gunc_checkm_summary.tsv "$out"
 
 [rules.resources]
 threads = 1
-memory = "6G"
+memory = "1G"
 time_limit = "4h"
 
 [rules.environment]

@@ -246,7 +246,7 @@ name = "metabat2_spades"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
 
 input = [
-    "intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa",
+    "intermediates/assembly/selected/SPAdes-{sample}.fa",
     "intermediates/binning/depths/SPAdes-{sample}-depth.txt.gz",
 ]
 output = [
@@ -379,7 +379,7 @@ fi
 # unconsumed cluster-membership TSV were dropped; -t 2 remains for
 # conservative wall-clock on real data. Tool failure/timeout now fails
 # the rule closed.
-threads = 2
+threads = 8
 memory = "20G"
 time_limit = "8h"
 
@@ -390,7 +390,7 @@ conda = "envs/metabat2.yaml"
 name = "metabat2_megahit"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
-    "intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa",
+    "intermediates/assembly/selected/MEGAHIT-{sample}.fa",
     "intermediates/binning/depths/MEGAHIT-{sample}-depth.txt.gz",
 ]
 output = [
@@ -523,7 +523,7 @@ fi
 # unconsumed cluster-membership TSV were dropped; -t 2 remains for
 # conservative wall-clock on real data. Tool failure/timeout now fails
 # the rule closed.
-threads = 2
+threads = 8
 memory = "20G"
 time_limit = "8h"
 
@@ -538,7 +538,7 @@ name = "maxbin2_spades"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
 
 input = [
-    "intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa",
+    "intermediates/assembly/selected/SPAdes-{sample}.fa",
     "intermediates/binning/maxbin2_abund/SPAdes",
 ]
 output = [
@@ -716,7 +716,7 @@ conda = "envs/maxbin2.yaml"
 name = "maxbin2_megahit"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
-    "intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa",
+    "intermediates/assembly/selected/MEGAHIT-{sample}.fa",
     "intermediates/binning/maxbin2_abund/MEGAHIT",
 ]
 output = [
@@ -897,7 +897,7 @@ conda = "envs/maxbin2.yaml"
 name = "concoct_cutup_spades"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
 
-input = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa"]
+input = ["intermediates/assembly/selected/SPAdes-{sample}.fa"]
 output = [
     "intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}.fasta",
     "intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}.bed",
@@ -962,7 +962,7 @@ conda = "envs/concoct.yaml"
 [[rules]]
 name = "concoct_cutup_megahit"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
-input = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa"]
+input = ["intermediates/assembly/selected/MEGAHIT-{sample}.fa"]
 output = [
     "intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}.fasta",
     "intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}.bed",
@@ -1280,7 +1280,7 @@ name = "concoct_extract_spades"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
 
 input = [
-    "intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa",
+    "intermediates/assembly/selected/SPAdes-{sample}.fa",
     "intermediates/binning/concoct/{sample}/SPAdes-CONCOCT-{sample}.csv",
 ]
 output = ["{config.out_dir}/GenomeBinning/CONCOCT/bins", "{config.out_dir}/GenomeBinning/CONCOCT/unbinned"]
@@ -1393,7 +1393,7 @@ conda = "envs/concoct.yaml"
 name = "concoct_extract_megahit"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
-    "intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa",
+    "intermediates/assembly/selected/MEGAHIT-{sample}.fa",
     "intermediates/binning/concoct/{sample}/MEGAHIT-CONCOCT-{sample}.csv",
 ]
 output = ["{config.out_dir}/GenomeBinning/CONCOCT/bins", "{config.out_dir}/GenomeBinning/CONCOCT/unbinned"]
@@ -1510,7 +1510,7 @@ name = "comebin_spades"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
 
 input = [
-    "intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa",
+    "intermediates/assembly/selected/SPAdes-{sample}.fa",
     "intermediates/binning/alignments/SPAdes",
 ]
 output = [
@@ -1637,7 +1637,7 @@ conda = "envs/comebin.yaml"
 name = "comebin_megahit"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
-    "intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa",
+    "intermediates/assembly/selected/MEGAHIT-{sample}.fa",
     "intermediates/binning/alignments/MEGAHIT",
 ]
 output = [
@@ -1767,7 +1767,7 @@ conda = "envs/comebin.yaml"
 name = "metabinner_kmer_spades"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
 
-input = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa"]
+input = ["intermediates/assembly/selected/SPAdes-{sample}.fa"]
 output = ["intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}_kmer_4_f{config.min_contig_size}.csv.gz"]
 description = "4-mer composition profile of the SPAdes assembly (upstream METABINNER_KMER)"
 shell = """
@@ -1801,7 +1801,7 @@ conda = "envs/metabinner.yaml"
 [[rules]]
 name = "metabinner_kmer_megahit"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
-input = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa"]
+input = ["intermediates/assembly/selected/MEGAHIT-{sample}.fa"]
 output = ["intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}_kmer_4_f{config.min_contig_size}.csv.gz"]
 description = "4-mer composition profile of the MEGAHIT assembly (upstream METABINNER_KMER)"
 shell = """
@@ -1836,7 +1836,7 @@ conda = "envs/metabinner.yaml"
 name = "metabinner_tooshort_spades"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
 
-input = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa"]
+input = ["intermediates/assembly/selected/SPAdes-{sample}.fa"]
 output = ["intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}.{config.min_contig_size}.fa"]
 description = "Remove too-short contigs from the SPAdes assembly (upstream METABINNER_TOOSHORT)"
 shell = """
@@ -1870,7 +1870,7 @@ conda = "envs/metabinner.yaml"
 [[rules]]
 name = "metabinner_tooshort_megahit"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
-input = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa"]
+input = ["intermediates/assembly/selected/MEGAHIT-{sample}.fa"]
 output = ["intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}.{config.min_contig_size}.fa"]
 description = "Remove too-short contigs from the MEGAHIT assembly (upstream METABINNER_TOOSHORT)"
 shell = """
@@ -2101,7 +2101,7 @@ name = "metabinner_bins_spades"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
 
 input = [
-    "intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa",
+    "intermediates/assembly/selected/SPAdes-{sample}.fa",
     "intermediates/binning/metabinner/{sample}/SPAdes-MetaBinner-{sample}.tsv.gz",
 ]
 output = [
@@ -2230,7 +2230,7 @@ conda = "envs/metabinner.yaml"
 name = "metabinner_bins_megahit"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
-    "intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa",
+    "intermediates/assembly/selected/MEGAHIT-{sample}.fa",
     "intermediates/binning/metabinner/{sample}/MEGAHIT-MetaBinner-{sample}.tsv.gz",
 ]
 output = [
@@ -2363,7 +2363,7 @@ name = "semibin_spades"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
 
 input = [
-    "intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa",
+    "intermediates/assembly/selected/SPAdes-{sample}.fa",
     "intermediates/binning/alignments/SPAdes",
 ]
 output = [
@@ -2508,7 +2508,7 @@ conda = "envs/semibin.yaml"
 name = "semibin_megahit"
 when = "(config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 input = [
-    "intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa",
+    "intermediates/assembly/selected/MEGAHIT-{sample}.fa",
     "intermediates/binning/alignments/MEGAHIT",
 ]
 output = [

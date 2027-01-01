@@ -149,7 +149,7 @@ conda = "envs/spades.yaml"
 # Default mode: no metadata rows -> every instance pruned at plan time.
 [[rules]]
 name = "spades_interleaved_sheet"
-when = "config.reads_sheet != '' && {meta.reads_layout} == 'interleaved' && {meta.lane_base} == ''"
+when = "config.reads_sheet != '' && {meta.reads_layout} == 'interleaved' && {meta.lane_base} == '' && !config.bbnorm"
 
 input = [
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz",
@@ -194,6 +194,63 @@ gzip -n SPAdes-{sample}.scaffolds.fa
 mv SPAdes-{sample}.scaffolds.fa.gz "$out_gz"
 mv SPAdes-{sample}.spades.log "$out_log"
 [ -s "$out_gz" ] && [ -s "$out_log" ] || { echo "spades_interleaved_sheet: published outputs missing for {sample}" 1>&2; exit 1; }
+"""
+
+[rules.resources]
+threads = 10
+memory = "72G"
+time_limit = "24h"
+
+[rules.environment]
+conda = "envs/spades.yaml"
+
+[[rules]]
+name = "spades_interleaved_bbnorm_sheet"
+when = "config.reads_sheet != '' && {meta.reads_layout} == 'interleaved' && {meta.lane_base} == '' && config.bbnorm"
+
+input = [
+    "intermediates/QC_shortreads/bbnorm/{sample}.fastq.gz",
+]
+output = [
+    "intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz",
+    "{config.out_dir}/Assembly/SPAdes/SPAdes-{sample}.spades.log",
+]
+description = "Metagenomic assembly with SPAdes from the reads sheet on bbnorm-normalized interleaved reads (upstream SPADES; --bbnorm)"
+depends_on = ["bbnorm_single_sheet"]
+shell = """
+set -euo pipefail
+wd=$(pwd)
+out_gz="$wd/intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz"
+out_log="$wd/{config.out_dir}/Assembly/SPAdes/SPAdes-{sample}.spades.log"
+in_reads="$wd/{input[0]}"
+mkdir -p "$(dirname "$out_gz")" "$(dirname "$out_log")"
+rm -f -- "$out_gz" "$out_log"
+[ -f "$in_reads" ] || { echo "spades_interleaved_bbnorm_sheet: missing input $in_reads" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-spades-interleaved-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+ln -sf "$in_reads" reads.fastq.gz
+spades.py \\
+    --meta \\
+    --threads {threads} \\
+    --memory $(( {effective_memory_mb} / 1024 )) \\
+    --12 reads.fastq.gz \\
+    -o ./
+if [ ! -s scaffolds.fasta ]; then
+    # zero-contig assembly is a valid result channel (nf-core lets it
+    # flow through); emit the file so the declared output contract holds
+    echo "spades produced no scaffolds for {sample}; emitting an empty assembly" 1>&2
+    touch scaffolds.fasta
+fi
+[ -s spades.log ] || { echo "spades_interleaved_bbnorm_sheet: missing/empty spades.log for {sample}" 1>&2; exit 1; }
+mv spades.log SPAdes-{sample}.spades.log
+mv scaffolds.fasta SPAdes-{sample}.scaffolds.fa
+gzip -n SPAdes-{sample}.scaffolds.fa
+[ -s SPAdes-{sample}.scaffolds.fa.gz ] || { echo "spades_interleaved_bbnorm_sheet: missing compressed scaffolds for {sample}" 1>&2; exit 1; }
+mv SPAdes-{sample}.scaffolds.fa.gz "$out_gz"
+mv SPAdes-{sample}.spades.log "$out_log"
+[ -s "$out_gz" ] && [ -s "$out_log" ] || { echo "spades_interleaved_bbnorm_sheet: published outputs missing for {sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -331,7 +388,7 @@ conda = "envs/megahit.yaml"
 # Default mode: pruned at plan time.
 [[rules]]
 name = "megahit_interleaved_sheet"
-when = "config.reads_sheet != '' && {meta.reads_layout} == 'interleaved' && {meta.lane_base} == ''"
+when = "config.reads_sheet != '' && {meta.reads_layout} == 'interleaved' && {meta.lane_base} == '' && !config.bbnorm"
 
 input = [
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz",
@@ -383,11 +440,65 @@ time_limit = "16h"
 [rules.environment]
 conda = "envs/megahit.yaml"
 
+[[rules]]
+name = "megahit_interleaved_bbnorm_sheet"
+when = "config.reads_sheet != '' && {meta.reads_layout} == 'interleaved' && {meta.lane_base} == '' && config.bbnorm"
+
+input = [
+    "intermediates/QC_shortreads/bbnorm/{sample}.fastq.gz",
+]
+output = [
+    "intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz",
+    "{config.out_dir}/Assembly/MEGAHIT/MEGAHIT-{sample}.log",
+]
+description = "Metagenomic assembly with MEGAHIT from the reads sheet on bbnorm-normalized interleaved reads (upstream MEGAHIT; --bbnorm)"
+depends_on = ["bbnorm_single_sheet"]
+shell = """
+set -euo pipefail
+wd=$(pwd)
+out_gz="$wd/intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz"
+out_log="$wd/{config.out_dir}/Assembly/MEGAHIT/MEGAHIT-{sample}.log"
+in_reads="$wd/{input[0]}"
+mkdir -p "$(dirname "$out_gz")" "$(dirname "$out_log")"
+rm -f -- "$out_gz" "$out_log"
+[ -f "$in_reads" ] || { echo "megahit_interleaved_bbnorm_sheet: missing input $in_reads" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-megahit-interleaved-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+ln -sf "$in_reads" reads.fastq.gz
+megahit \\
+    -m $(( {effective_memory_mb} * 1048576 )) \\
+    -t {threads} \\
+    --12 reads.fastq.gz \\
+    --out-prefix MEGAHIT-{sample}
+[ -f "megahit_out/MEGAHIT-{sample}.contigs.fa" ] || { echo "megahit_interleaved_bbnorm_sheet: missing contigs fasta for {sample}" 1>&2; exit 1; }
+[ -f "megahit_out/MEGAHIT-{sample}.log" ] || { echo "megahit_interleaved_bbnorm_sheet: missing log for {sample}" 1>&2; exit 1; }
+pigz \\
+    --no-name \\
+    -p {threads} \\
+    megahit_out/*.fa \\
+    megahit_out/intermediate_contigs/*.fa
+[ -s "megahit_out/MEGAHIT-{sample}.contigs.fa.gz" ] || { echo "megahit_interleaved_bbnorm_sheet: missing compressed contigs for {sample}" 1>&2; exit 1; }
+[ -s "megahit_out/MEGAHIT-{sample}.log" ] || { echo "megahit_interleaved_bbnorm_sheet: missing/empty log for {sample}" 1>&2; exit 1; }
+mv "megahit_out/MEGAHIT-{sample}.contigs.fa.gz" "$out_gz"
+mv "megahit_out/MEGAHIT-{sample}.log" "$out_log"
+[ -s "$out_gz" ] && [ -s "$out_log" ] || { echo "megahit_interleaved_bbnorm_sheet: published outputs missing for {sample}" 1>&2; exit 1; }
+"""
+
+[rules.resources]
+threads = 8
+memory = "40G"
+time_limit = "16h"
+
+[rules.environment]
+conda = "envs/megahit.yaml"
+
 # SHEET-MODE MEGAHIT for single-end rows (reads_sheet): upstream MEGAHIT
 # module single-end branch: -r <reads>.
 [[rules]]
 name = "megahit_single_sheet"
-when = "config.reads_sheet != '' && {meta.reads_layout} == 'single' && {meta.lane_base} == ''"
+when = "config.reads_sheet != '' && {meta.reads_layout} == 'single' && {meta.lane_base} == '' && !config.bbnorm"
 
 input = [
     "intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz",
@@ -429,6 +540,60 @@ pigz \\
 mv "megahit_out/MEGAHIT-{sample}.contigs.fa.gz" "$out_gz"
 mv "megahit_out/MEGAHIT-{sample}.log" "$out_log"
 [ -s "$out_gz" ] && [ -s "$out_log" ] || { echo "megahit_single_sheet: published outputs missing for {sample}" 1>&2; exit 1; }
+"""
+
+[rules.resources]
+threads = 8
+memory = "40G"
+time_limit = "16h"
+
+[rules.environment]
+conda = "envs/megahit.yaml"
+
+[[rules]]
+name = "megahit_single_bbnorm_sheet"
+when = "config.reads_sheet != '' && {meta.reads_layout} == 'single' && {meta.lane_base} == '' && config.bbnorm"
+
+input = [
+    "intermediates/QC_shortreads/bbnorm/{sample}.fastq.gz",
+]
+output = [
+    "intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz",
+    "{config.out_dir}/Assembly/MEGAHIT/MEGAHIT-{sample}.log",
+]
+description = "Metagenomic assembly with MEGAHIT from the reads sheet on bbnorm-normalized single-end reads (upstream MEGAHIT single-end branch; --bbnorm)"
+depends_on = ["bbnorm_single_sheet"]
+shell = """
+set -euo pipefail
+wd=$(pwd)
+out_gz="$wd/intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz"
+out_log="$wd/{config.out_dir}/Assembly/MEGAHIT/MEGAHIT-{sample}.log"
+in_reads="$wd/{input[0]}"
+mkdir -p "$(dirname "$out_gz")" "$(dirname "$out_log")"
+rm -f -- "$out_gz" "$out_log"
+[ -f "$in_reads" ] || { echo "megahit_single_bbnorm_sheet: missing input $in_reads" 1>&2; exit 1; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-megahit-single-{sample}-XXXXXX")
+cleanup_scratch() { rm -rf -- "$scratch"; }
+trap cleanup_scratch EXIT
+cd "$scratch"
+ln -sf "$in_reads" reads.fastq.gz
+megahit \\
+    -m $(( {effective_memory_mb} * 1048576 )) \\
+    -t {threads} \\
+    -r reads.fastq.gz \\
+    --out-prefix MEGAHIT-{sample}
+[ -f "megahit_out/MEGAHIT-{sample}.contigs.fa" ] || { echo "megahit_single_bbnorm_sheet: missing contigs fasta for {sample}" 1>&2; exit 1; }
+[ -f "megahit_out/MEGAHIT-{sample}.log" ] || { echo "megahit_single_bbnorm_sheet: missing log for {sample}" 1>&2; exit 1; }
+pigz \\
+    --no-name \\
+    -p {threads} \\
+    megahit_out/*.fa \\
+    megahit_out/intermediate_contigs/*.fa
+[ -s "megahit_out/MEGAHIT-{sample}.contigs.fa.gz" ] || { echo "megahit_single_bbnorm_sheet: missing compressed contigs for {sample}" 1>&2; exit 1; }
+[ -s "megahit_out/MEGAHIT-{sample}.log" ] || { echo "megahit_single_bbnorm_sheet: missing/empty log for {sample}" 1>&2; exit 1; }
+mv "megahit_out/MEGAHIT-{sample}.contigs.fa.gz" "$out_gz"
+mv "megahit_out/MEGAHIT-{sample}.log" "$out_log"
+[ -s "$out_gz" ] && [ -s "$out_log" ] || { echo "megahit_single_bbnorm_sheet: published outputs missing for {sample}" 1>&2; exit 1; }
 """
 
 [rules.resources]
@@ -556,10 +721,18 @@ meta_in="$wd/intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta
 r1="$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_1.unmapped.fastq.gz"
 r2="$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_removed_2.unmapped.fastq.gz"
 [ -s "$r1" ] || { echo "pypolca: missing/empty short reads $r1 for {sample}" 1>&2; exit 1; }
+layout_file="$wd/intermediates/QC_shortreads/remove_phix/{sample}_run1_phix_layout.txt"
+layout=""
+if [ -s "$layout_file" ]; then layout=$(cat "$layout_file"); fi
 reads_paired=0
-if [ -s "$r2" ] && [ "$(gzip -cdf "$r2" | wc -c | tr -d ' ')" -gt 0 ]; then
-    reads_paired=1
-fi
+case "$layout" in
+    single|interleaved) reads_paired=0 ;;
+    pe|"")
+        if [ -s "$r2" ] && [ "$(gzip -cdf "$r2" 2>/dev/null | wc -c | tr -d ' ')" -gt 0 ]; then
+            reads_paired=1
+        fi ;;
+    *) echo "pypolca: unknown read layout '$layout' for {sample}" 1>&2; exit 1 ;;
+esac
 out_flye_i="$wd/intermediates/assembly/pypolca/pypolca-{sample}-flye.fasta"
 out_meta_i="$wd/intermediates/assembly/pypolca/pypolca-{sample}-metamdbg.fasta"
 out_flye_p="$wd/{config.out_dir}/Assembly/FLYE-pypolca/{sample}-pypolca.fasta"
@@ -596,9 +769,9 @@ cp "$out_meta_i" "$out_meta_p"
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "4h"
+threads = 2
+memory = "12G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/pypolca.yaml"

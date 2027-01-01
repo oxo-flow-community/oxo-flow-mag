@@ -354,12 +354,100 @@ def test_longread_qc_branches():
     assert_clean_tmp(root)
 
 
+def test_minimap2_platform_presets():
+    """P1-1: every minimap2 alignment passes -x with the upstream 5.5.0
+    preset mapping (conf/modules.config MINIMAP2_HOST_ALIGN / ASSEMBLY_ALIGN):
+    --nano-raw -> map-ont, --nano-hq -> lr:hq, --pacbio-raw -> map-pb,
+    --pacbio-hifi -> map-hifi. Unknown values fail closed."""
+    mapping = [
+        ("--nano-raw", "map-ont"),
+        ("--nano-hq", "lr:hq"),
+        ("--pacbio-raw", "map-pb"),
+        ("--pacbio-hifi", "map-hifi"),
+    ]
+    fixture_lr = str(REPO / "test/fixtures/longreads_IL1.fastq.gz")
+    host_fasta = str(REPO / "test/fixtures/marker_genes.fasta")
+    base_lr = [('long_reads = ""', f'long_reads = "{fixture_lr}"')]
+
+    def align_presets(root):
+        lines = [ln for ln in (root / "stub_args.txt").read_text().splitlines()
+                 if ln.startswith("minimap2 ") and " -a " in ln]
+        check(lines, f"minimap2 alignment not invoked: {(root / 'stub_args.txt').read_text()}")
+        toks = lines[-1].split()
+        return toks[toks.index("-x") + 1] if "-x" in toks else None, toks
+
+    # host_removal_lr (13_longread_qc)
+    for platform, preset in mapping:
+        repl = base_lr + [
+            ("long_reads_qc = false", "long_reads_qc = true"),
+            ('host_fasta = ""', f'host_fasta = "{host_fasta}"'),
+            ('long_reads_platform = "--nano-raw"',
+             f'long_reads_platform = "{platform}"'),
+        ]
+        shell, _ = g2.shell_variant("host_removal_lr", repl)
+        root = fresh(f"g2-host-preset-{platform.strip('-')}-")
+        g2.write_file(root, "intermediates/longread_qc/host_index/mm", "MMI2")
+        got, _ = None, None
+        p = run_shell(shell, root)
+        check(p.returncode == 0, f"host_removal_lr {platform} failed: {p.stderr}")
+        got, _ = align_presets(root)
+        check(got == preset, f"host_removal_lr {platform}: -x {got!r}, want {preset!r}")
+        assert_clean_tmp(root)
+
+    # minimap2_align_lr_flye / minimap2_align_lr_metamdbg (12_longreads)
+    for rule in ("minimap2_align_lr_flye", "minimap2_align_lr_metamdbg"):
+        for platform, preset in mapping:
+            repl = base_lr + [
+                ('long_reads_platform = "--nano-raw"',
+                 f'long_reads_platform = "{platform}"'),
+            ]
+            shell, _ = g2.shell_variant(rule, repl)
+            root = fresh(f"g2-{rule}-{platform.strip('-')}-")
+            seed_assembly(root, "FLYE" if rule.endswith("flye") else "METAMDBG")
+            p = run_shell(shell, root)
+            check(p.returncode == 0, f"{rule} {platform} failed: {p.stderr}")
+            got, _ = align_presets(root)
+            check(got == preset, f"{rule} {platform}: -x {got!r}, want {preset!r}")
+            assert_clean_tmp(root)
+
+    # pypolca_minimap2_flye / pypolca_minimap2_metamdbg (15_pypolca)
+    for rule, asm_rel in (
+            ("pypolca_minimap2_flye",
+             "intermediates/assembly/pypolca/pypolca-S1-flye.fasta"),
+            ("pypolca_minimap2_metamdbg",
+             "intermediates/assembly/pypolca/pypolca-S1-metamdbg.fasta")):
+        for platform, preset in mapping:
+            repl = base_lr + [
+                ("run_pypolca = false", "run_pypolca = true"),
+                ('long_reads_platform = "--nano-raw"',
+                 f'long_reads_platform = "{platform}"'),
+            ]
+            shell, _ = g2.shell_variant(rule, repl)
+            root = fresh(f"g2-{rule}-{platform.strip('-')}-")
+            g2.write_file(root, asm_rel, ">c1\nACGTACGT\n")
+            p = run_shell(shell, root)
+            check(p.returncode == 0, f"{rule} {platform} failed: {p.stderr}")
+            got, _ = align_presets(root)
+            check(got == preset, f"{rule} {platform}: -x {got!r}, want {preset!r}")
+            assert_clean_tmp(root)
+
+    # Unknown platform refuses to run rather than silently defaulting.
+    repl = base_lr + [('long_reads_platform = "--nano-raw"',
+                       'long_reads_platform = "--bogus"')]
+    shell, _ = g2.shell_variant("minimap2_align_lr_flye", repl)
+    root = fresh("g2-mm2-bogus-")
+    seed_assembly(root, "FLYE")
+    p = run_shell(shell, root)
+    check(p.returncode != 0, "minimap2 accepted unsupported long_reads_platform")
+
+
 def main():
     tests = [
         test_longread_assemblies_and_alignment,
         test_longread_binning_branches,
         test_concoct_longread_config_knobs,
         test_longread_qc_branches,
+        test_minimap2_platform_presets,
     ]
     for fn in tests:
         fn()

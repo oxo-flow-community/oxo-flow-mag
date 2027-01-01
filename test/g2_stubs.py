@@ -17,6 +17,9 @@ outdir = args[args.index("--out-dir") + 1] if "--out-dir" in args else "."
 os.makedirs(outdir, exist_ok=True)
 open(os.path.join(outdir, "assembly.fasta"), "w").write(">c1\nACGTACGTACGT\n>c2\nTTTTTTTT\n")
 open(os.path.join(outdir, "assembly_info.txt"), "w").write("contig\tlength\nc1\t12\n")
+open(os.path.join(outdir, "assembly_graph.gfa"), "w").write("H\tVN:Z:1.0\nS\t1\tACGT\n")
+open(os.path.join(outdir, "assembly_graph.gv"), "w").write("graph { 1 -- 2 }\n")
+open(os.path.join(outdir, "params.json"), "w").write("{\"stub\": true}\n")
 open(os.path.join(outdir, "flye.log"), "w").write("flye stub log\n")
 if mode == "fail_after_output":
     sys.exit(1)
@@ -338,29 +341,45 @@ if mode == "fail_after_output":
     sys.exit(1)
 """)
     write_stub(bindir, "genomad", r"""
-import gzip, os, sys
+import os, sys
 args = sys.argv[1:]
 with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
     fh.write("genomad " + " ".join(args) + "\n")
 mode = os.environ.get("GENOMAD_STUB_MODE", "success")
 if mode == "fail_no_output":
     sys.exit(1)
+if len(args) < 4 or args[0] != "end-to-end":
+    sys.stderr.write("genomad stub: unexpected invocation: %r\n" % (args,))
+    sys.exit(7)
+db_dir = args[3]
+if not (os.path.isfile(os.path.join(db_dir, "version.txt"))
+        and os.path.isfile(os.path.join(db_dir, "genomad_db"))):
+    sys.stderr.write("genomad stub: expected flat download-database dir, got %s\n" % db_dir)
+    sys.exit(7)
 fasta = args[1]
 prefix = os.path.basename(fasta).rsplit(".fa", 1)[0]
 summary_dir = prefix + "_summary"
 if mode == "missing_summary":
     sys.exit(0)
 os.makedirs(summary_dir, exist_ok=True)
-rows = "virus_id\tscore\n" if mode == "zero" else "virus_id\tscore\nv1\t0.9\n"
+os.makedirs(prefix + "_annotate", exist_ok=True)
+open(os.path.join(prefix + "_annotate", prefix + "_annotations.tsv"), "w").write("seq\ttype\n")
+rows = "virus_id\tscore\n" if mode.startswith("zero") else "virus_id\tscore\nv1\t0.9\n"
 open(os.path.join(summary_dir, prefix + "_virus_summary.tsv"), "w").write(rows)
 if mode == "empty_gzip":
+    # Simulates a non-conforming producer writing 0-byte .gz placeholders.
     open(os.path.join(summary_dir, prefix + "_virus.fna.gz"), "wb").close()
     open(os.path.join(summary_dir, prefix + "_virus_proteins.faa.gz"), "wb").close()
-elif mode != "zero":
-    open(os.path.join(summary_dir, prefix + "_virus.fna.gz"), "wb").write(
-        gzip.compress(b">v1\nACGT\n", mtime=0))
-    open(os.path.join(summary_dir, prefix + "_virus_proteins.faa.gz"), "wb").write(
-        gzip.compress(b">v1\nMKK\n", mtime=0))
+elif mode == "zero":
+    # Real geNomad 1.11.2 writes uncompressed FASTAs (empty for zero viruses);
+    # the rule is responsible for gzipping them.
+    open(os.path.join(summary_dir, prefix + "_virus.fna"), "w").close()
+    open(os.path.join(summary_dir, prefix + "_virus_proteins.faa"), "w").close()
+elif mode == "success":
+    # Real geNomad 1.11.2 output: uncompressed .fna/.faa. Upstream
+    # GENOMAD_ENDTOEND runs `gzip ./**/*.fna` and `gzip ./**/*.faa`.
+    open(os.path.join(summary_dir, prefix + "_virus.fna"), "w").write(">v1\nACGT\n")
+    open(os.path.join(summary_dir, prefix + "_virus_proteins.faa"), "w").write(">v1\nMKK\n")
 if mode == "fail_after_output":
     sys.exit(1)
 """)
@@ -378,12 +397,30 @@ if cmd == "bins":
     open(prefix + ".bin2classification.txt", "w").write("bin\tclassification\n")
     open(prefix + ".ORF2LCA.txt", "w").write("ORF\tLCA\n")
     open(prefix + ".log", "w").write("cat log\n")
+elif cmd == "contigs":
+    prefix = args[args.index("--out_prefix") + 1]
+    fasta = args[args.index("--contigs_fasta") + 1]
+    seqs = [line[1:].split()[0] for line in open(fasta) if line.startswith(">")]
+    open(prefix + ".contig2classification.txt", "w").write(
+        "contig\tclassification\n" + "".join("%s\tBacteria\n" % s for s in seqs))
+    open(prefix + ".ORF2LCA.txt", "w").write("ORF\tLCA\n")
+    open(prefix + ".log", "w").write("cat log\n")
+    open(prefix + ".diamond", "w").write("diamond\n")
 elif cmd == "add_names":
     out = args[args.index("-o") + 1]
-    open(out, "w").write("bin\tclassification\n")
+    infile = args[args.index("-i") + 1]
+    lines = open(infile).read().splitlines()
+    open(out, "w").write("lineage\tclassification\n" + "".join(
+        "%s\t%s\n" % (ln.split("\t", 1)[0], ln.split("\t", 1)[1] if "\t" in ln else "")
+        for ln in lines[1:]))
 elif cmd == "summarise":
     out = args[args.index("-o") + 1]
-    open(out, "w").write("summary\n")
+    data = "summary\n"
+    if "-c" in args:
+        contigs = args[args.index("-c") + 1]
+        ok = os.path.isfile(contigs) and os.path.getsize(contigs) > 0
+        data += "contigs:%s\n" % ("present" if ok else "missing")
+    open(out, "w").write(data)
 if mode == "fail_after_output":
     sys.exit(1)
 """)

@@ -40,8 +40,16 @@ cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
 cd "$scratch"
 cp "$asm" asm.fa
+# minimap2 -x preset mapping mirrors upstream conf/modules.config MINIMAP2_ASSEMBLY_ALIGN.
+case "{config.long_reads_platform}" in
+    --nano-raw) MAPX="map-ont" ;;
+    --nano-hq) MAPX="lr:hq" ;;
+    --pacbio-raw) MAPX="map-pb" ;;
+    --pacbio-hifi) MAPX="map-hifi" ;;
+    *) echo "pypolca_minimap2: unsupported long_reads_platform '{config.long_reads_platform}'" 1>&2; exit 1 ;;
+esac
 minimap2 -t {threads} -d asm.mmi asm.fa
-minimap2 -t {threads} -a asm.mmi "$lr" 2> map.log | samtools sort -@ {threads} -o aln.bam
+minimap2 -x "$MAPX" -t {threads} -a asm.mmi "$lr" 2> map.log | samtools sort -@ {threads} -o aln.bam
 [ -s aln.bam ] || { echo "pypolca_minimap2: missing/empty alignment BAM for FLYE-{sample}" 1>&2; exit 1; }
 samtools quickcheck aln.bam
 samtools index aln.bam
@@ -53,8 +61,8 @@ mv aln.bam.bai "$out_bai"
 
 [rules.resources]
 threads = 8
-memory = "20G"
-time_limit = "24h"
+memory = "32G"
+time_limit = "16h"
 
 [rules.environment]
 conda = "envs/minimap2_samtools.yaml"
@@ -86,9 +94,9 @@ mv depth.txt "$out"
 """
 
 [rules.resources]
-threads = 2
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/mag_depths.yaml"
@@ -120,7 +128,7 @@ bash "$wd/scripts/longread_binning.sh" metabat2 FLYE \
 [rules.resources]
 threads = 8
 memory = "20G"
-time_limit = "24h"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/metabat2.yaml"
@@ -150,9 +158,9 @@ bash "$wd/scripts/longread_binning.sh" maxbin2 FLYE \
 """
 
 [rules.resources]
-threads = 8
-memory = "20G"
-time_limit = "24h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/maxbin2.yaml"
@@ -184,7 +192,7 @@ bash "$wd/scripts/longread_binning.sh" concoct FLYE \
 [rules.resources]
 threads = 12
 memory = "24G"
-time_limit = "24h"
+time_limit = "16h"
 
 [rules.environment]
 conda = "envs/concoct.yaml"
@@ -266,8 +274,16 @@ cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
 cd "$scratch"
 cp "$asm" asm.fa
+# minimap2 -x preset mapping mirrors upstream conf/modules.config MINIMAP2_ASSEMBLY_ALIGN.
+case "{config.long_reads_platform}" in
+    --nano-raw) MAPX="map-ont" ;;
+    --nano-hq) MAPX="lr:hq" ;;
+    --pacbio-raw) MAPX="map-pb" ;;
+    --pacbio-hifi) MAPX="map-hifi" ;;
+    *) echo "pypolca_minimap2: unsupported long_reads_platform '{config.long_reads_platform}'" 1>&2; exit 1 ;;
+esac
 minimap2 -t {threads} -d asm.mmi asm.fa
-minimap2 -t {threads} -a asm.mmi "$lr" 2> map.log | samtools sort -@ {threads} -o aln.bam
+minimap2 -x "$MAPX" -t {threads} -a asm.mmi "$lr" 2> map.log | samtools sort -@ {threads} -o aln.bam
 [ -s aln.bam ] || { echo "pypolca_minimap2: missing/empty alignment BAM for METAMDBG-{sample}" 1>&2; exit 1; }
 samtools quickcheck aln.bam
 samtools index aln.bam
@@ -279,8 +295,8 @@ mv aln.bam.bai "$out_bai"
 
 [rules.resources]
 threads = 8
-memory = "20G"
-time_limit = "24h"
+memory = "32G"
+time_limit = "16h"
 
 [rules.environment]
 conda = "envs/minimap2_samtools.yaml"
@@ -312,9 +328,9 @@ mv depth.txt "$out"
 """
 
 [rules.resources]
-threads = 2
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/mag_depths.yaml"
@@ -346,7 +362,7 @@ bash "$wd/scripts/longread_binning.sh" metabat2 METAMDBG \
 [rules.resources]
 threads = 8
 memory = "20G"
-time_limit = "24h"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/metabat2.yaml"
@@ -376,9 +392,9 @@ bash "$wd/scripts/longread_binning.sh" maxbin2 METAMDBG \
 """
 
 [rules.resources]
-threads = 8
-memory = "20G"
-time_limit = "24h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/maxbin2.yaml"
@@ -410,7 +426,7 @@ bash "$wd/scripts/longread_binning.sh" concoct METAMDBG \
 [rules.resources]
 threads = 12
 memory = "24G"
-time_limit = "24h"
+time_limit = "16h"
 
 [rules.environment]
 conda = "envs/concoct.yaml"

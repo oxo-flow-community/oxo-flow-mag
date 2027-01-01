@@ -47,8 +47,8 @@ def test_tiara_branch():
     # TIARA_TIARA strict success/failure/stale.
     shell, _ = g2.shell_variant("tiara_tiara_spades", repl)
     root = fresh("g2-tiara-", bstubs.install_tiara_stubs)
-    g2.write_gz(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa.gz",
-                ">c1\nACGT\n")
+    g2.write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa",
+                  ">c1\nACGT\n")
     p = run_shell(shell, root)
     check(p.returncode == 0, f"tiara_tiara_spades failed: {p.stderr}")
     out = root / "results/Taxonomy/Tiara/SPAdes-S1.tiara.txt"
@@ -139,35 +139,58 @@ def test_ancient_dna_scripts_and_summary():
               f"ancient DNA rule not strict: {r['name']}")
         check("rm -rf .tmp" not in r["shell"],
               f"ancient DNA rule still uses masking scratch cleanup: {r['name']}")
-    # Strict pydamage analyze/filter.
+    # Strict pydamage analyze/filter (upstream publish tree + -t args).
     shell, _ = g2.shell_variant("pydamage_analyze_spades", repl)
     root = fresh("g2-anc-analyze-", bstubs.install_ancient_stubs)
     g2.write_file(root, "intermediates/binning/alignments/SPAdes/SPAdes-S1-S1.bam",
                   "@HD\tVN:1.6\n")
     g2.write_file(root, "intermediates/binning/alignments/SPAdes/SPAdes-S1-S1.bam.bai", "BAI")
-    p = run_shell(shell, root)
+    args_log = root / "stub_args.txt"
+    p = run_shell(shell, root, {"STUB_ARGS": str(args_log)})
     check(p.returncode == 0, f"pydamage_analyze_spades failed: {p.stderr}")
     out = root / "intermediates/ancient_dna/SPAdes/SPAdes-S1_pydamage_results.csv"
+    pub = root / "results/Ancient_DNA/pydamage/analyze/SPAdes-S1/SPAdes-S1_pydamage_results.csv"
     check(out.exists() and out.stat().st_size > 0, "pydamage analyze output missing")
+    check(pub.exists() and pub.read_text() == out.read_text(),
+          "pydamage analyze publish path missing/divergent")
     p = run_shell(shell, root, {"PYDAMAGE_STUB_MODE": "fail_after_output"})
     check(p.returncode != 0, "pydamage analyze failure masked")
-    check(not out.exists(), "pydamage analyze failed rerun left stale output")
+    check(not out.exists() and not pub.exists(),
+          "pydamage analyze failed rerun left stale output")
     assert_clean_tmp(root)
 
     shell, _ = g2.shell_variant("pydamage_filter_spades", repl)
     root = fresh("g2-anc-filter-", bstubs.install_ancient_stubs)
     g2.write_file(root, "intermediates/ancient_dna/SPAdes/SPAdes-S1_pydamage_results.csv",
                   "reference,mean,std\nc1,1.0,0.2\n")
-    p = run_shell(shell, root)
+    args_log = root / "stub_args.txt"
+    p = run_shell(shell, root, {"STUB_ARGS": str(args_log)})
     check(p.returncode == 0, f"pydamage_filter_spades failed: {p.stderr}")
     out = root / "intermediates/ancient_dna/SPAdes/SPAdes-S1_pydamage_filtered_results.csv"
+    pub = root / "results/Ancient_DNA/pydamage/filter/SPAdes-S1/SPAdes-S1_pydamage_filtered_results.csv"
     check(out.exists() and out.stat().st_size > 0, "pydamage filter output missing")
+    check(pub.exists() and pub.read_text() == out.read_text(),
+          "pydamage filter publish path missing/divergent")
+    slog = args_log.read_text()
+    check("pydamage -t 0.5 filter SPAdes-S1_pydamage_results.csv" in slog,
+          f"pydamage filter missing upstream -t threshold: {slog}")
+    # Non-default pydamage_accuracy must reach argv.
+    acc_shell, _ = g2.shell_variant(
+        "pydamage_filter_spades",
+        repl + [("pydamage_accuracy = 0.5", "pydamage_accuracy = 0.75")])
+    args_log2 = root / "stub_args2.txt"
+    p = run_shell(acc_shell, root, {"STUB_ARGS": str(args_log2)})
+    check(p.returncode == 0, f"pydamage_filter_spades accuracy run failed: {p.stderr}")
+    check("pydamage -t 0.75 filter" in args_log2.read_text(),
+          f"pydamage_accuracy not wired: {args_log2.read_text()}")
     p = run_shell(shell, root, {"PYDAMAGE_STUB_MODE": "fail_after_output"})
     check(p.returncode != 0, "pydamage filter failure masked")
-    check(not out.exists(), "pydamage filter failed rerun left stale output")
+    check(not out.exists() and not pub.exists(),
+          "pydamage filter failed rerun left stale output")
     assert_clean_tmp(root)
 
-    # Strict consensus chain.
+    # Strict consensus chain: freebayes args -> bgzip/index -> bcftools view
+    # filter -> bcftools consensus, with upstream publish tree.
     shell, _ = g2.shell_variant("ancient_consensus_spades", repl)
     root = fresh("g2-anc-consensus-", bstubs.install_ancient_stubs,
                  gstubs.install_lr_binning_stubs)
@@ -176,20 +199,61 @@ def test_ancient_dna_scripts_and_summary():
     g2.write_file(root, "intermediates/binning/alignments/SPAdes/SPAdes-S1-S1.bam",
                   "@HD\tVN:1.6\n")
     g2.write_file(root, "intermediates/binning/alignments/SPAdes/SPAdes-S1-S1.bam.bai", "BAI")
-    g2.write_file(root, "intermediates/ancient_dna/SPAdes/SPAdes-S1_pydamage_filtered_results.csv",
-                  "reference,mean,std\nc1,1.0,0.2\n")
-    p = run_shell(shell, root)
+    args_log = root / "stub_args.txt"
+    p = run_shell(shell, root, {"STUB_ARGS": str(args_log)})
     check(p.returncode == 0, f"ancient_consensus_spades failed: {p.stderr}")
     corr = root / "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.corrected.fa"
-    vcf = root / "intermediates/ancient_dna/SPAdes/SPAdes-S1_recalibrated.vcf.gz"
-    check(corr.exists() and corr.stat().st_size > 0, "ancient consensus FASTA missing")
-    check(vcf.exists() and vcf.stat().st_size > 0, "ancient consensus VCF missing")
+    raw_vcf = root / "intermediates/ancient_dna/SPAdes/SPAdes-S1.vcf.gz"
+    raw_tbi = root / "intermediates/ancient_dna/SPAdes/SPAdes-S1.vcf.gz.tbi"
+    filt_vcf = root / "intermediates/ancient_dna/SPAdes/SPAdes-S1.filtered.vcf.gz"
+    filt_tbi = root / "intermediates/ancient_dna/SPAdes/SPAdes-S1.filtered.vcf.gz.tbi"
+    pub_fb = root / "results/Ancient_DNA/variant_calling/freebayes/SPAdes-S1.vcf.gz"
+    pub_filt = root / "results/Ancient_DNA/variant_calling/filtered/SPAdes-S1.filtered.vcf.gz"
+    pub_cons = root / "results/Ancient_DNA/variant_calling/consensus/SPAdes-S1.fa"
+    for f in (corr, raw_vcf, raw_tbi, filt_vcf, filt_tbi, pub_fb, pub_filt, pub_cons):
+        check(f.exists() and f.stat().st_size > 0,
+              f"ancient consensus output missing: {f.relative_to(root)}")
+    check(corr.read_text() == pub_cons.read_text(), "published consensus diverges from corrected")
+    check(raw_vcf.read_bytes() == pub_fb.read_bytes(), "published freebayes VCF diverges")
+    check(filt_vcf.read_bytes() == pub_filt.read_bytes(), "published filtered VCF diverges")
+    slog = args_log.read_text()
+    for needle in (
+        "freebayes -f ref.fa -p 1 -q 20 -F 0.33 SPAdes-S1-S1.bam",
+        "bgzip -c raw.vcf",
+        # The composite rule uses the maximum component threads (upstream
+        # BCFTOOLS_VIEW/CONSENSUS = 6), so index and view both see --threads 6.
+        "bcftools index -t --threads 6 raw.vcf.gz",
+        "bcftools view --output filtered.vcf.gz -Oz -W=tbi -v snps,mnps "
+        "-i QUAL>=30 || (QUAL>=20 && FORMAT/AO>=3) --threads 6 raw.vcf.gz",
+        "bcftools consensus filtered.vcf.gz",
+    ):
+        check(needle in slog, f"ancient consensus argv missing {needle!r}: {slog}")
+    # Non-default freebayes/bcftools params must reach argv.
+    knob_shell, _ = g2.shell_variant(
+        "ancient_consensus_spades",
+        repl + [("freebayes_ploidy = 1", "freebayes_ploidy = 2"),
+                ("freebayes_min_basequality = 20", "freebayes_min_basequality = 25"),
+                ("freebayes_minallelefreq = 0.33", "freebayes_minallelefreq = 0.4"),
+                ("bcftools_view_high_variant_quality = 30", "bcftools_view_high_variant_quality = 31"),
+                ("bcftools_view_medium_variant_quality = 20", "bcftools_view_medium_variant_quality = 21"),
+                ("bcftools_view_minimal_allelesupport = 3", "bcftools_view_minimal_allelesupport = 4")])
+    args_log2 = root / "stub_args2.txt"
+    p = run_shell(knob_shell, root, {"STUB_ARGS": str(args_log2)})
+    check(p.returncode == 0, f"ancient_consensus_spades knob run failed: {p.stderr}")
+    slog2 = args_log2.read_text()
+    check("freebayes -f ref.fa -p 2 -q 25 -F 0.4 " in slog2,
+          f"freebayes params not wired: {slog2}")
+    check("QUAL>=31 || (QUAL>=21 && FORMAT/AO>=4)" in slog2,
+          f"bcftools view params not wired: {slog2}")
     for env in ({"FREEBAYES_STUB_MODE": "fail_no_output"},
-                {"BCFTOOLS_STUB_MODE": "fail_after_output"}):
+                {"BCFTOOLS_STUB_MODE": "fail_no_output"},
+                {"BCFTOOLS_STUB_MODE": "fail_after_output"},
+                {"BGZIP_STUB_MODE": "fail_after_output"}):
         p = run_shell(shell, root, env)
         check(p.returncode != 0, f"ancient consensus failure not masked {env}")
-        check(not corr.exists() and not vcf.exists(),
-              f"ancient consensus failure left stale outputs {env}")
+        for f in (corr, raw_vcf, raw_tbi, filt_vcf, filt_tbi, pub_fb, pub_filt, pub_cons):
+            check(not f.exists(),
+                  f"ancient consensus failure left stale output {f.relative_to(root)} {env}")
     assert_clean_tmp(root)
 
     # Two-sample summary over raw bins only, with DASTool refined bins present.
@@ -229,6 +293,32 @@ def test_ancient_dna_scripts_and_summary():
     for bad in ("DASTool", "Refined", "MetaBinner", "SemiBin2"):
         check(bad not in summary,
               f"pydamage summary included non-depth bin source {bad}: {summary}")
+    map_path = root / "results/GenomeBinning/contig_to_bin/contig_to_bin_map.tsv"
+    check(map_path.exists() and map_path.stat().st_size > 0,
+          "contig_to_bin_map.tsv not published")
+    map_text = map_path.read_text()
+    map_lines = map_text.splitlines()
+    check(map_lines[0] == "assembly_id\tcontig_id\tbinner\tbin_id",
+          f"unexpected contig_to_bin_map header: {map_lines[:1]}")
+    check(map_lines[1:] == sorted(map_lines[1:]), "contig_to_bin_map rows not sorted")
+    check("SPAdes-S1\tc1\tMetaBAT2\tSPAdes-MetaBAT2-S1.1.fa" in map_lines,
+          f"map missing S1 bin row: {map_lines}")
+    check("SPAdes-S1\tc3\tMetaBAT2\tSPAdes-MetaBAT2-S1.unbinned.1.fa" in map_lines,
+          f"map missing numeric unbinned row: {map_lines}")
+    for bad in ("DASTool", "Refined", "MetaBinner", "SemiBin2"):
+        check(bad not in map_text, f"map included non-depth bin source {bad}: {map_text}")
+    pbin_dir = root / "results/GenomeBinning/QC/summarise_pydamagebins"
+    pbin = sorted(pbin_dir.glob("*_pydamage_bin_results.tsv"))
+    pbin_names = [x.name for x in pbin]
+    check("SPAdes-MetaBAT2-S1.1_pydamage_bin_results.tsv" in pbin_names
+          and "SPAdes-MetaBAT2-S2.1_pydamage_bin_results.tsv" in pbin_names
+          and "SPAdes-MetaBAT2-S1.unbinned.1_pydamage_bin_results.tsv" in pbin_names,
+          f"per-bin pydamage tables not published: {pbin_names}")
+    for f in pbin:
+        check(f.stat().st_size > 0, f"empty published per-bin table {f.name}")
+    s1_bin = (pbin_dir / "SPAdes-MetaBAT2-S1.1_pydamage_bin_results.tsv").read_text()
+    check("c1" in s1_bin and "c2" in s1_bin,
+          f"per-bin table missing contigs: {s1_bin}")
     assert_clean_tmp(root)
 
     # Single-instance summary on a two-sample plan, even with DAS Tool on.
@@ -258,6 +348,183 @@ def test_ancient_dna_scripts_and_summary():
           "single-end SE1 should not schedule SPAdes ancient analyze")
     check(sum(1 for n in run if n.startswith("pydamage_bins_summary")) == 1,
           "sheet-mode pydamage_bins_summary should be a single instance")
+
+
+def test_ancient_damage_correction_wiring():
+    # Static contract: upstream freebayes/bcftools/pydamage knobs exposed,
+    # filtered CSV is not a false consensus dependency, and the corrected
+    # contig selector replaces assembly inputs for binning/domain/refinement.
+    main = (REPO / "main.oxoflow").read_text()
+    for key in ("pydamage_accuracy", "skip_ancient_damagecorrection",
+                "freebayes_ploidy", "freebayes_min_basequality",
+                "freebayes_minallelefreq",
+                "bcftools_view_high_variant_quality",
+                "bcftools_view_medium_variant_quality",
+                "bcftools_view_minimal_allelesupport"):
+        check(f"\n{key} = " in main, f"main.oxoflow missing ancient-DNA config {key}")
+    env = (REPO / "envs/freebayes.yaml").read_text()
+    check("bioconda::samtools=1.22.1" in env,
+          "envs/freebayes.yaml must pin samtools=1.22.1 explicitly")
+    ad = tomllib.loads((REPO / "modules/11_ancient_dna.oxoflow").read_text())
+    rules = {r["name"]: r for r in ad["rules"]}
+    for name in ("ancient_consensus_spades", "ancient_consensus_megahit"):
+        r = rules[name]
+        check(any("pydamage_filtered_results.csv" in x for x in r["input"]) is False,
+              f"{name} still declares the unread filtered CSV input")
+        check("skip_ancient_damagecorrection" in r["when"],
+              f"{name} not gated on skip_ancient_damagecorrection")
+        for needle in ("-p {config.freebayes_ploidy}",
+                       "-q {config.freebayes_min_basequality}",
+                       "-F {config.freebayes_minallelefreq}",
+                       "-Oz -W=tbi -v snps,mnps",
+                       "QUAL>={config.bcftools_view_high_variant_quality}",
+                       "FORMAT/AO>={config.bcftools_view_minimal_allelesupport}",
+                       "bcftools index -t",
+                       "bcftools consensus"):
+            check(needle in r["shell"], f"{name} shell missing {needle!r}")
+        check("Ancient_DNA/variant_calling/freebayes/" in r["shell"]
+              and "Ancient_DNA/variant_calling/filtered/" in r["shell"]
+              and "Ancient_DNA/variant_calling/consensus/" in r["shell"],
+              f"{name} missing upstream publish paths")
+    for name in ("pydamage_filter_spades", "pydamage_filter_megahit"):
+        r = rules[name]
+        check("pydamage -t {config.pydamage_accuracy} filter" in r["shell"],
+              f"{name} missing -t pydamage_accuracy")
+        check("Ancient_DNA/pydamage/filter/" in r["shell"],
+              f"{name} missing filter publish path")
+    for name in ("pydamage_analyze_spades", "pydamage_analyze_megahit"):
+        check("Ancient_DNA/pydamage/analyze/" in rules[name]["shell"],
+              f"{name} missing analyze publish path")
+    for name in ("pydamage_bins_summary",):
+        r = rules[name]
+        check("GenomeBinning/contig_to_bin/contig_to_bin_map.tsv" in r["shell"],
+              "summary rule missing contig_to_bin_map publish")
+        check("GenomeBinning/QC/summarise_pydamagebins" in r["shell"],
+              "summary rule missing per-bin publish dir")
+    # Selected assembly replaces the original in binning/refinement/domain.
+    for rel in ("modules/04_binning.oxoflow", "modules/07_refinement.oxoflow"):
+        text = (REPO / rel).read_text()
+        check("intermediates/assembly/selected/SPAdes-{sample}.fa" in text
+              and "intermediates/assembly/selected/MEGAHIT-{sample}.fa" in text,
+              f"{rel} does not consume selected assembly")
+        check("intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa" not in text,
+              f"{rel} still consumes original SPAdes assembly")
+        check("intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa" not in text,
+              f"{rel} still consumes original MEGAHIT assembly")
+    dom = (REPO / "modules/08_domain.oxoflow").read_text()
+    check("intermediates/assembly/selected/SPAdes-{sample}.fa" in dom
+          and "intermediates/assembly/selected/MEGAHIT-{sample}.fa" in dom,
+          "domain module does not consume selected assembly")
+
+    # Executed selector rule: default -> original, ancient -> corrected,
+    # ancient+skip -> original, missing corrected fails closed and clears stale.
+    def selector_root(prefix):
+        root = fresh(prefix)
+        g2.write_file(root, "scripts/select_assembly.sh",
+                      (REPO / "scripts/select_assembly.sh").read_text())
+        g2.write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+                      ">orig\nAAAA\n")
+        g2.write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.corrected.fa",
+                      ">corr\nCCCC\n")
+        return root
+
+    default_shell, _ = g2.shell_variant("assembly_select_spades", [])
+    root = selector_root("g2-anc-select-default-")
+    p = run_shell(default_shell, root)
+    check(p.returncode == 0, f"assembly_select_spades default failed: {p.stderr}")
+    out = root / "intermediates/assembly/selected/SPAdes-S1.fa"
+    check(out.exists() and out.read_text() == ">orig\nAAAA\n",
+          f"default selector did not select original: {out}")
+    # Stale selection is replaced on rerun.
+    out.write_text(">stale\nGGGG\n")
+    p = run_shell(default_shell, root)
+    check(p.returncode == 0 and out.read_text() == ">orig\nAAAA\n",
+          "selector rerun left stale selected assembly")
+    assert_clean_tmp(root)
+
+    ancient_repl = [("ancient_dna = false", "ancient_dna = true")]
+    ancient_shell, _ = g2.shell_variant("assembly_select_spades", ancient_repl)
+    root = selector_root("g2-anc-select-ancient-")
+    out = root / "intermediates/assembly/selected/SPAdes-S1.fa"
+    p = run_shell(ancient_shell, root)
+    check(p.returncode == 0, f"assembly_select_spades ancient failed: {p.stderr}")
+    check(out.exists() and out.read_text() == ">corr\nCCCC\n",
+          "ancient selector did not select damage-corrected contigs")
+    # Missing corrected contigs with ancient_dna on: fail closed, no stale output.
+    (root / "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.corrected.fa").unlink()
+    p = run_shell(ancient_shell, root)
+    check(p.returncode != 0, "ancient selector accepted missing corrected contigs")
+    check(not out.exists(), "ancient selector left stale selected assembly on failure")
+    assert_clean_tmp(root)
+
+    skip_shell, _ = g2.shell_variant(
+        "assembly_select_spades",
+        ancient_repl + [("skip_ancient_damagecorrection = false",
+                         "skip_ancient_damagecorrection = true")])
+    root = selector_root("g2-anc-select-skip-")
+    out = root / "intermediates/assembly/selected/SPAdes-S1.fa"
+    p = run_shell(skip_shell, root)
+    check(p.returncode == 0, f"assembly_select_spades skip failed: {p.stderr}")
+    check(out.exists() and out.read_text() == ">orig\nAAAA\n",
+          "skip_ancient_damagecorrection selector did not use original assembly")
+    assert_clean_tmp(root)
+
+    # Script rejects invalid flags and non-FASTA input.
+    root = selector_root("g2-anc-select-invalid-")
+    script = root / "scripts/select_assembly.sh"
+    p = subprocess.run(["bash", str(script), "yes", "false",
+                        str(root / "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa"),
+                        str(root / "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.corrected.fa"),
+                        str(root / "bad.fa")],
+                       cwd=str(root), text=True, capture_output=True)
+    check(p.returncode != 0 and not (root / "bad.fa").exists(),
+          "select_assembly accepted invalid ancient flag")
+    g2.write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.corrected.fa",
+                  "not a fasta\n")
+    p = subprocess.run(["bash", str(script), "true", "false",
+                        str(root / "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa"),
+                        str(root / "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.corrected.fa"),
+                        str(root / "bad.fa")],
+                       cwd=str(root), text=True, capture_output=True)
+    check(p.returncode != 0 and not (root / "bad.fa").exists(),
+          "select_assembly accepted non-FASTA corrected input")
+    assert_clean_tmp(root)
+
+    # Plan wiring: selectors stay planned in all modes (optional="any" anchor),
+    # consensus is pruned by skip_ancient_damagecorrection, and binning runs.
+    vroot = g2.make_variant(g2.temp_dir("g2-anc-wire-default-"), [])
+    plan = g2.dryrun_plan(vroot, samples="S1")
+    status = {p["name"]: p["status"] for p in plan["plan"]}
+    for n in ("assembly_select_spades_cohort_S1",
+              "assembly_select_megahit_cohort_S1",
+              "metabat2_spades_cohort_S1"):
+        check(status.get(n) == "run", f"default plan missing {n}: {status.get(n)}")
+    check(status.get("ancient_consensus_spades_cohort_S1") != "run",
+          "default plan scheduled ancient consensus")
+
+    vroot = g2.make_variant(g2.temp_dir("g2-anc-wire-ancient-"), ancient_repl)
+    plan = g2.dryrun_plan(vroot, samples="S1")
+    status = {p["name"]: p["status"] for p in plan["plan"]}
+    for n in ("ancient_consensus_spades_cohort_S1",
+              "ancient_consensus_megahit_cohort_S1",
+              "pydamage_filter_spades_cohort_S1",
+              "assembly_select_spades_cohort_S1",
+              "assembly_select_megahit_cohort_S1",
+              "metabat2_spades_cohort_S1"):
+        check(status.get(n) == "run", f"ancient plan missing {n}: {status.get(n)}")
+
+    vroot = g2.make_variant(g2.temp_dir("g2-anc-wire-skip-"), ancient_repl + [
+        ("skip_ancient_damagecorrection = false",
+         "skip_ancient_damagecorrection = true")])
+    plan = g2.dryrun_plan(vroot, samples="S1")
+    status = {p["name"]: p["status"] for p in plan["plan"]}
+    for n in ("pydamage_filter_spades_cohort_S1",
+              "assembly_select_spades_cohort_S1",
+              "metabat2_spades_cohort_S1"):
+        check(status.get(n) == "run", f"ancient skip plan missing {n}: {status.get(n)}")
+    for n in ("ancient_consensus_spades_cohort_S1",
+              "ancient_consensus_megahit_cohort_S1"):
+        check(status.get(n) != "run", f"skip plan scheduled {n}")
 
 
 def test_hybrid_pypolca_wiring():
@@ -473,6 +740,7 @@ def main():
     tests = [
         test_tiara_branch,
         test_ancient_dna_scripts_and_summary,
+        test_ancient_damage_correction_wiring,
         test_hybrid_pypolca_wiring,
         test_pypolca_longread_qc_stream,
     ]

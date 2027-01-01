@@ -194,8 +194,21 @@ generate_bigmag_file = false
 # damage assessment on the binning-prep alignments, freebayes/bcftools
 # consensus recall of the contigs, and a per-bin pydamage summary column
 # in bin_summary.tsv. Off by default — every ancient_dna rule prunes at
-# plan time and the default plan is byte-identical.
+# plan time; the always-on assembly_select_* rules then forward the
+# original assembly unchanged. Skip the damage correction while keeping
+# pydamage analyze/filter by setting skip_ancient_damagecorrection = true.
+# Upstream nextflow.config:88-98 defaults (pydamage_accuracy=0.5;
+# freebayes ploidy/base quality/allele frequency; bcftools view QUAL/AO
+# thresholds) are exposed below.
 ancient_dna = false
+pydamage_accuracy = 0.5
+skip_ancient_damagecorrection = false
+freebayes_ploidy = 1
+freebayes_min_basequality = 20
+freebayes_minallelefreq = 0.33
+bcftools_view_high_variant_quality = 30
+bcftools_view_medium_variant_quality = 20
+bcftools_view_minimal_allelesupport = 3
 # Long-read branch (upstream longreads subworkflows, off by default):
 # config.long_reads points at ONE long-read FASTQ[.gz] (the common
 # single-LR-library run shape); the platform follows
@@ -229,9 +242,11 @@ longreads_min_quality = ""
 skip_spadeshybrid = true
 run_pypolca = false
 # Unbinned-contigs classification (upstream --cat_classify_unbinned, default
-# false): a second CAT_pack bins pass over the SPLIT_FASTA unbinned chunks of
-# every binner. Off by default — the binned-contigs column is the analysis
-# surface, matching upstream.
+# false): CONCAT_UNBINS + CATPACK_UNBINS (CAT_pack contigs) followed by
+# CATPACK_ADDNAMES_UNBINS (--only_official unless cat_allow_unofficial_lineages)
+# and CATPACK_SUMMARISE_UNBINS (skipped when cat_allow_unofficial_lineages=true)
+# over the concatenated SPLIT_FASTA unbinned chunks of each binner group.
+# Off by default — the binned-contigs column is the analysis surface.
 cat_classify_unbinned = false
 # Virus identification (upstream --run_virus_identification; the geNomad
 # database is user-provided — genomad download-database; fails fast when empty)
