@@ -84,9 +84,9 @@ mv trimmed.fastq.gz "$out"
 """
 
 [rules.resources]
-threads = 6
-memory = "12G"
-
+threads = 4
+memory = "30G"
+time_limit = "4h"
 [rules.environment]
 conda = "envs/porechop.yaml"
 
@@ -116,9 +116,9 @@ mv trimmed.fastq.gz "$out"
 """
 
 [rules.resources]
-threads = 6
-memory = "12G"
-
+threads = 4
+memory = "64G"
+time_limit = "8h"
 [rules.environment]
 conda = "envs/porechop_abi.yaml"
 
@@ -165,8 +165,8 @@ mv NanoLyse.log "$wd/intermediates/longread_qc/nanolyse.log"
 
 [rules.resources]
 threads = 2
-memory = "6G"
-
+memory = "10G"
+time_limit = "3h"
 [rules.environment]
 conda = "envs/nanolyse.yaml"
 
@@ -205,9 +205,9 @@ mv filtered.fastq.gz "$out"
 """
 
 [rules.resources]
-threads = 2
-memory = "6G"
-
+threads = 8
+memory = "64G"
+time_limit = "24h"
 [rules.environment]
 conda = "envs/filtlong.yaml"
 
@@ -353,17 +353,21 @@ done
 [ -s "$LR" ] || { echo "host_removal_lr: missing/empty long-read input $LR" 1>&2; exit 1; }
 idx="$wd/intermediates/longread_qc/host_index/mm"
 [ -s "$idx" ] || { echo "host_removal_lr: missing host index $idx" 1>&2; exit 1; }
+# minimap2 -x preset mapping mirrors upstream conf/modules.config MINIMAP2_HOST_ALIGN
+# (OXFORD_NANOPORE -> map-ont, OXFORD_NANOPORE_HQ -> lr:hq, PACBIO_CLR -> map-pb,
+# PACBIO_HIFI -> map-hifi).
 case "{config.long_reads_platform}" in
-    --nano-raw|--nano-hq) MAPX="map-ont" ;;
+    --nano-raw) MAPX="map-ont" ;;
+    --nano-hq) MAPX="lr:hq" ;;
     --pacbio-raw) MAPX="map-pb" ;;
     --pacbio-hifi) MAPX="map-hifi" ;;
-    *) MAPX="map-ont" ;;
+    *) echo "host_removal_lr: unsupported long_reads_platform '{config.long_reads_platform}'" 1>&2; exit 1 ;;
 esac
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-host-lr-XXXXXX")
 cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
 cd "$scratch"
-minimap2 $MAPX -t {threads} -a "$idx" "$LR" 2> map.log | samtools view -b -o host.bam -
+minimap2 -x "$MAPX" -t {threads} -a "$idx" "$LR" 2> map.log | samtools view -b -o host.bam -
 [ -s host.bam ] || { echo "host_removal_lr: missing/empty host alignment BAM" 1>&2; exit 1; }
 samtools quickcheck host.bam
 samtools stats host.bam > host_stats.txt

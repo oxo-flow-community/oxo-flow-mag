@@ -351,9 +351,25 @@ for r in {config.cohort_samples}; do
     name="SPAdes-{sample}-$r"
     r1="$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_1.unmapped.fastq.gz"
     r2="$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_2.unmapped.fastq.gz"
+    layout_file="$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_layout.txt"
+    layout=""
+    if [ -s "$layout_file" ]; then layout=$(cat "$layout_file"); fi
+    paired=0
+    case "$layout" in
+        single|interleaved) paired=0 ;;
+        pe|"")
+            if [ -s "$r2" ] && [ "$(gzip -cdf "$r2" 2>/dev/null | wc -c | tr -d ' ')" -gt 0 ]; then
+                paired=1
+            fi ;;
+        *) echo "bowtie2: unknown read layout '$layout' for $r" 1>&2; exit 1 ;;
+    esac
     [ -s "$r1" ] || { echo "bowtie2: missing reads $r1" 1>&2; exit 1; }
-    if [ -s "$r2" ]; then
-        # pe row: concordant -1/-2 (upstream paired branch)
+    if [ "$paired" -eq 1 ]; then
+        # pe row (or merged PE base without layout marker): concordant -1/-2
+        [ -s "$r2" ] || { echo "bowtie2: missing paired R2 $r2" 1>&2; exit 1; }
+        [ "$(gzip -cdf "$r2" 2>/dev/null | wc -c | tr -d ' ')" -gt 0 ] || {
+            echo "bowtie2: paired R2 has no reads $r2 for $r" 1>&2; exit 1;
+        }
         bowtie2 -p {threads} \\
             -x "$INDEX" \\
             -1 "$r1" \\
@@ -362,7 +378,8 @@ for r in {config.cohort_samples}; do
             samtools view -@ {threads} -bS | \\
             samtools sort -@ {threads} -o "${name}.bam"
     else
-        # single/interleaved row: single-read mapping (upstream -U branch)
+        # single/interleaved row: single-read mapping (upstream -U branch);
+        # the interleaved stream is mapped as single-end reads, never -2
         bowtie2 -p {threads} \\
             -x "$INDEX" \\
             -U "$r1" \\
@@ -450,9 +467,25 @@ for r in {config.cohort_samples}; do
     name="MEGAHIT-{sample}-$r"
     r1="$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_1.unmapped.fastq.gz"
     r2="$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_removed_2.unmapped.fastq.gz"
+    layout_file="$wd/intermediates/QC_shortreads/remove_phix/${r}_run1_phix_layout.txt"
+    layout=""
+    if [ -s "$layout_file" ]; then layout=$(cat "$layout_file"); fi
+    paired=0
+    case "$layout" in
+        single|interleaved) paired=0 ;;
+        pe|"")
+            if [ -s "$r2" ] && [ "$(gzip -cdf "$r2" 2>/dev/null | wc -c | tr -d ' ')" -gt 0 ]; then
+                paired=1
+            fi ;;
+        *) echo "bowtie2: unknown read layout '$layout' for $r" 1>&2; exit 1 ;;
+    esac
     [ -s "$r1" ] || { echo "bowtie2: missing reads $r1" 1>&2; exit 1; }
-    if [ -s "$r2" ]; then
-        # pe row: concordant -1/-2 (upstream paired branch)
+    if [ "$paired" -eq 1 ]; then
+        # pe row (or merged PE base without layout marker): concordant -1/-2
+        [ -s "$r2" ] || { echo "bowtie2: missing paired R2 $r2" 1>&2; exit 1; }
+        [ "$(gzip -cdf "$r2" 2>/dev/null | wc -c | tr -d ' ')" -gt 0 ] || {
+            echo "bowtie2: paired R2 has no reads $r2 for $r" 1>&2; exit 1;
+        }
         bowtie2 -p {threads} \\
             -x "$INDEX" \\
             -1 "$r1" \\
@@ -461,7 +494,8 @@ for r in {config.cohort_samples}; do
             samtools view -@ {threads} -bS | \\
             samtools sort -@ {threads} -o "${name}.bam"
     else
-        # single/interleaved row: single-read mapping (upstream -U branch)
+        # single/interleaved row: single-read mapping (upstream -U branch);
+        # the interleaved stream is mapped as single-end reads, never -2
         bowtie2 -p {threads} \\
             -x "$INDEX" \\
             -U "$r1" \\

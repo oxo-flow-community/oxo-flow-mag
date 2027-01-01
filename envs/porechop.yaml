@@ -1,6 +1,7 @@
 ---
 # Environment for Porechop — the upstream nf-core/mag 5.5.0 pin
-# (modules/nf-core/porechop/environment.yml: bioconda::porechop=0.2.4).
+# (modules/nf-core/porechop/porechop/environment.yml: bioconda::porechop=0.2.4
+# + conda-forge::pigz=2.8). python=3.10 keeps the runtime closure explicit.
 name: porechop
 channels:
   - conda-forge
@@ -8,3 +9,4 @@ channels:
 dependencies:
   - python=3.10
   - bioconda::porechop=0.2.4
+  - conda-forge::pigz=2.8

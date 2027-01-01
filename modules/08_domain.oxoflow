@@ -26,14 +26,14 @@ description = "nf-core/mag 5.5.0 tiara fragment (--bin_domain_classification; of
 name = "tiara_tiara_spades"
 when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved') && {meta.lane_base} == ''"
 
-input = ["intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz"]
+input = ["intermediates/assembly/selected/SPAdes-{sample}.fa"]
 output = ["{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt"]
 depends_on = ["spades", "spades_bbnorm"]
 description = "Per-contig domain classification of the SPAdes assembly (upstream TIARA_TIARA)"
 shell = """
 set -euo pipefail
 wd=$(pwd)
-in="$wd/intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa.gz"
+in="$wd/intermediates/assembly/selected/SPAdes-{sample}.fa"
 out="$wd/{config.out_dir}/Taxonomy/Tiara/SPAdes-{sample}.tiara.txt"
 [ -s "$in" ] || { echo "tiara: missing/empty assembly input $in for SPAdes-{sample}" 1>&2; exit 1; }
 rm -f "$out"
@@ -41,8 +41,8 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-SPAdes-{sample}-XXXXXX")
 cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
 cd "$scratch"
-ln -sf "$in" assembly.fa.gz
-tiara -i assembly.fa.gz -o "SPAdes-{sample}.tiara.txt" --threads {threads} --min_len {config.tiara_min_length} --probabilities
+ln -sf "$in" assembly.fa
+tiara -i assembly.fa -o "SPAdes-{sample}.tiara.txt" --threads {threads} --min_len {config.tiara_min_length} --probabilities
 [ -s "SPAdes-{sample}.tiara.txt" ] || { echo "tiara: missing/empty classification output for SPAdes-{sample}" 1>&2; exit 1; }
 mkdir -p "$(dirname "$out")"
 mv "SPAdes-{sample}.tiara.txt" "$out"
@@ -61,14 +61,14 @@ conda = "envs/tiara.yaml"
 name = "tiara_tiara_megahit"
 when = "(config.bin_domain_classification) && (config.reads_sheet == '' || {meta.reads_1} == '' || {meta.reads_2} != '' || {meta.reads_layout} == 'interleaved' || {meta.reads_layout} == 'single') && {meta.lane_base} == ''"
 
-input = ["intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz"]
+input = ["intermediates/assembly/selected/MEGAHIT-{sample}.fa"]
 output = ["{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt"]
 depends_on = ["megahit", "megahit_bbnorm"]
 description = "Per-contig domain classification of the MEGAHIT assembly (upstream TIARA_TIARA)"
 shell = """
 set -euo pipefail
 wd=$(pwd)
-in="$wd/intermediates/assembly/MEGAHIT/MEGAHIT-{sample}.contigs.fa.gz"
+in="$wd/intermediates/assembly/selected/MEGAHIT-{sample}.fa"
 out="$wd/{config.out_dir}/Taxonomy/Tiara/MEGAHIT-{sample}.tiara.txt"
 [ -s "$in" ] || { echo "tiara: missing/empty assembly input $in for MEGAHIT-{sample}" 1>&2; exit 1; }
 rm -f "$out"
@@ -76,8 +76,8 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-tiara-MEGAHIT-{sample}-XXXXXX")
 cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
 cd "$scratch"
-ln -sf "$in" assembly.fa.gz
-tiara -i assembly.fa.gz -o "MEGAHIT-{sample}.tiara.txt" --threads {threads} --min_len {config.tiara_min_length} --probabilities
+ln -sf "$in" assembly.fa
+tiara -i assembly.fa -o "MEGAHIT-{sample}.tiara.txt" --threads {threads} --min_len {config.tiara_min_length} --probabilities
 [ -s "MEGAHIT-{sample}.tiara.txt" ] || { echo "tiara: missing/empty classification output for MEGAHIT-{sample}" 1>&2; exit 1; }
 mkdir -p "$(dirname "$out")"
 mv "MEGAHIT-{sample}.tiara.txt" "$out"

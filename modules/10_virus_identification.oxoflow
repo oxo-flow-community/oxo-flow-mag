@@ -5,21 +5,24 @@ description = "nf-core/mag 5.5.0 10_virus_identification fragment"
 # oxo-flow port of nf-core/mag 5.5.0 virus identification
 # (upstream subworkflows/local/virus_identification/main.nf +
 # GENOMAD_ENDTOEND). Gated on config.run_virus_identification. Needs a local
-# geNomad database (config.genomad_db = database .tar.gz archive or unpacked
-# directory with markers/ and trained_models/). Default args --cleanup
-# --min-score 0.7 --splits 1 are baked in.
+# geNomad database produced by `genomad download-database` (a flat directory
+# containing version.txt, the MMseqs2 DB files genomad_db/genomad_mini_db/
+# genomad_integrase_db, genomad_marker_metadata.tsv, nodes.dmp/names.dmp and
+# the hallmark annotation tables; pass the unpacked directory or the
+# downloaded .tar.gz archive). Default args --cleanup --min-score 0.7
+# --splits 1 are baked in.
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "genomad_db_preparation"
 when = "config.run_virus_identification"
 input = ["{config.genomad_db}"]
 output = ["intermediates/genomad_db/db"]
-description = "Unpack or copy the local geNomad database (upstream GENOMAD_UNTAR / fromPath)"
+description = "Unpack or copy the local flat geNomad database (upstream GENOMAD_UNTAR / fromPath)"
 shell = """
 set -euo pipefail
 wd=$(pwd)
 if [ -z "{config.genomad_db}" ]; then
-    echo "genomad_db is empty: set config.genomad_db to a local unpacked geNomad database directory or .tar.gz archive, or run with run_virus_identification=false" 1>&2
+    echo "genomad_db is empty: set config.genomad_db to a local flat geNomad database directory (genomad download-database output, containing version.txt) or its .tar.gz archive, or run with run_virus_identification=false" 1>&2
     exit 1
 fi
 src="{config.genomad_db}"
@@ -30,23 +33,48 @@ rm -rf "$out"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-genomad-db-XXXXXX")
 cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
-mkdir -p "$scratch/db"
+db_src=""
 if [ -d "$src" ]; then
-    cp -a "$src"/. "$scratch/db/"
+    if [ -f "$src/version.txt" ]; then
+        db_src="$src"
+    else
+        echo "genomad_db: directory is not a flat geNomad database (missing version.txt): $src (pass the genomad_db directory produced by genomad download-database)" 1>&2
+        exit 1
+    fi
 else
-    tar -xzf "$src" -C "$scratch/db"
+    mkdir -p "$scratch/extract"
+    tar -xzf "$src" -C "$scratch/extract"
+    n_roots=0
+    db_root=""
+    for cand in "$scratch/extract/version.txt" \\
+                "$scratch/extract"/*/version.txt \\
+                "$scratch/extract"/*/*/version.txt \\
+                "$scratch/extract"/*/*/*/version.txt; do
+        if [ -f "$cand" ]; then
+            n_roots=$((n_roots + 1))
+            db_root=$(dirname "$cand")
+        fi
+    done
+    if [ "$n_roots" -ne 1 ]; then
+        echo "genomad_db: archive must contain exactly one flat geNomad database root with version.txt (found $n_roots): $src" 1>&2
+        exit 1
+    fi
+    db_src="$db_root"
 fi
-for sub in markers trained_models; do
-    found=$(find "$scratch/db" -maxdepth 3 -type d -name "$sub" -print -quit)
-    if [ -z "$found" ]; then
-        echo "genomad_db: unpacked database lacks a $sub/ directory: $src" 1>&2
-        exit 1
-    fi
-    if [ -z "$(find "$found" -mindepth 1 -print -quit)" ]; then
-        echo "genomad_db: unpacked database $sub/ directory is empty: $src" 1>&2
-        exit 1
-    fi
+mkdir -p "$scratch/db"
+cp -a "$db_src"/. "$scratch/db/"
+required="version.txt genomad_db genomad_db.dbtype genomad_db.index genomad_db.lookup genomad_db.source genomad_db_h genomad_db_h.dbtype genomad_db_h.index genomad_db_mapping genomad_db_taxonomy genomad_integrase_db genomad_integrase_db.dbtype genomad_integrase_db.index genomad_integrase_db.lookup genomad_integrase_db.source genomad_integrase_db_h genomad_integrase_db_h.dbtype genomad_integrase_db_h.index genomad_marker_metadata.tsv genomad_mini_db genomad_mini_db.dbtype genomad_mini_db.index genomad_mini_db.lookup genomad_mini_db.source genomad_mini_db_h genomad_mini_db_h.dbtype genomad_mini_db_h.index genomad_mini_db_mapping genomad_mini_db_taxonomy mini_set_ids names.dmp nodes.dmp plasmid_hallmark_annotation.txt virus_hallmark_annotation.txt"
+for f in $required; do
+    [ -s "$scratch/db/$f" ] || { echo "genomad_db: flat geNomad database missing required file $f in $src" 1>&2; exit 1; }
 done
+if [ -d "$scratch/db/markers" ] || [ -d "$scratch/db/trained_models" ]; then
+    echo "genomad_db: legacy synthetic markers/trained_models layout is not a geNomad download-database root: $src" 1>&2
+    exit 1
+fi
+v=$(tr -d '[:space:]' < "$scratch/db/version.txt")
+printf '%s' "$v" | grep -Eq '^[0-9]+(\\.[0-9]+)?$' || {
+    echo "genomad_db: version.txt is not a numeric geNomad database version: $v" 1>&2; exit 1;
+}
 mkdir -p "$wd/intermediates/genomad_db"
 mv "$scratch/db" "$out"
 """
@@ -83,17 +111,29 @@ description = "geNomad end-to-end virus identification of the SPAdes assembly (u
 shell = """
 set -euo pipefail
 wd=$(pwd)
-rm -rf "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}"
+outdir="$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}"
+prefix="SPAdes-{sample}.scaffolds"
+# clear only this rule's own SPAdes-prefixed outputs; the sibling
+# genomad_megahit rule's MEGAHIT-* outputs in the same sample dir coexist
+for f in "$outdir/${prefix}"_*; do
+    if [ -e "$f" ]; then rm -rf -- "$f"; fi
+done
+rmdir "$outdir" 2>/dev/null || true
 [ -s "$wd/{input[0]}" ] || { echo "genomad: missing/empty SPAdes assembly for {sample}" 1>&2; exit 1; }
-db_path=$(find -L "$wd/intermediates/genomad_db" -maxdepth 4 -type d -name markers -exec dirname {} \\; | LC_ALL=C sort | head -1)
-[ -n "$db_path" ] || { echo "genomad: no database markers/ found under intermediates/genomad_db" 1>&2; exit 1; }
+db_path="$wd/intermediates/genomad_db/db"
+[ -d "$db_path" ] || { echo "genomad: database directory not found: $db_path" 1>&2; exit 1; }
+for f in version.txt genomad_db genomad_db.dbtype genomad_db.index genomad_mini_db genomad_integrase_db genomad_marker_metadata.tsv nodes.dmp names.dmp plasmid_hallmark_annotation.txt virus_hallmark_annotation.txt; do
+    [ -s "$db_path/$f" ] || { echo "genomad: flat database missing required file $f in $db_path" 1>&2; exit 1; }
+done
+if [ -d "$db_path/markers" ] || [ -d "$db_path/trained_models" ]; then
+    echo "genomad: legacy synthetic markers/trained_models layout is not a geNomad database: $db_path" 1>&2; exit 1;
+fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-genomad-spades-{sample}-XXXXXX")
 cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$wd/{input[0]}" SPAdes-{sample}.scaffolds.fa
 genomad end-to-end SPAdes-{sample}.scaffolds.fa ./ "$db_path" --threads {threads} --cleanup --min-score 0.7 --splits 1
-prefix="SPAdes-{sample}.scaffolds"
 summary_dir="${prefix}_summary"
 [ -d "$summary_dir" ] || { echo "genomad: missing summary output directory for {sample}" 1>&2; exit 1; }
 summary="$summary_dir/${prefix}_virus_summary.tsv"
@@ -128,8 +168,8 @@ gzip -t "$outdir/$summary_dir/${prefix}_virus_proteins.faa.gz"
 """
 
 [rules.resources]
-threads = 8
-memory = "32G"
+threads = 12
+memory = "72G"
 time_limit = "16h"
 
 [rules.environment]
@@ -152,17 +192,29 @@ description = "geNomad end-to-end virus identification of the MEGAHIT assembly (
 shell = """
 set -euo pipefail
 wd=$(pwd)
-rm -rf "$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}"
+outdir="$wd/{config.out_dir}/VirusIdentification/geNomad/{sample}"
+prefix="MEGAHIT-{sample}.contigs"
+# clear only this rule's own MEGAHIT-prefixed outputs; the sibling
+# genomad_spades rule's SPAdes-* outputs in the same sample dir coexist
+for f in "$outdir/${prefix}"_*; do
+    if [ -e "$f" ]; then rm -rf -- "$f"; fi
+done
+rmdir "$outdir" 2>/dev/null || true
 [ -s "$wd/{input[0]}" ] || { echo "genomad: missing/empty MEGAHIT assembly for {sample}" 1>&2; exit 1; }
-db_path=$(find -L "$wd/intermediates/genomad_db" -maxdepth 4 -type d -name markers -exec dirname {} \\; | LC_ALL=C sort | head -1)
-[ -n "$db_path" ] || { echo "genomad: no database markers/ found under intermediates/genomad_db" 1>&2; exit 1; }
+db_path="$wd/intermediates/genomad_db/db"
+[ -d "$db_path" ] || { echo "genomad: database directory not found: $db_path" 1>&2; exit 1; }
+for f in version.txt genomad_db genomad_db.dbtype genomad_db.index genomad_mini_db genomad_integrase_db genomad_marker_metadata.tsv nodes.dmp names.dmp plasmid_hallmark_annotation.txt virus_hallmark_annotation.txt; do
+    [ -s "$db_path/$f" ] || { echo "genomad: flat database missing required file $f in $db_path" 1>&2; exit 1; }
+done
+if [ -d "$db_path/markers" ] || [ -d "$db_path/trained_models" ]; then
+    echo "genomad: legacy synthetic markers/trained_models layout is not a geNomad database: $db_path" 1>&2; exit 1;
+fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/oxo-mag-genomad-megahit-{sample}-XXXXXX")
 cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$wd/{input[0]}" MEGAHIT-{sample}.contigs.fa
 genomad end-to-end MEGAHIT-{sample}.contigs.fa ./ "$db_path" --threads {threads} --cleanup --min-score 0.7 --splits 1
-prefix="MEGAHIT-{sample}.contigs"
 summary_dir="${prefix}_summary"
 [ -d "$summary_dir" ] || { echo "genomad: missing summary output directory for {sample}" 1>&2; exit 1; }
 summary="$summary_dir/${prefix}_virus_summary.tsv"
@@ -197,8 +249,8 @@ gzip -t "$outdir/$summary_dir/${prefix}_virus_proteins.faa.gz"
 """
 
 [rules.resources]
-threads = 8
-memory = "32G"
+threads = 12
+memory = "72G"
 time_limit = "16h"
 
 [rules.environment]

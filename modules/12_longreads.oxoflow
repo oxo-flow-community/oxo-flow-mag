@@ -24,18 +24,34 @@ input = ["{config.long_reads}"]
 output = [
     "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz",
     "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly_info.txt",
+    "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly_graph.gfa.gz",
+    "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly_graph.gv.gz",
+    "intermediates/assembly_lr/FLYE/FLYE-longreads.params.json",
+    # upstream FLYE publishDir Assembly/FLYE pattern *.{fasta.gz,gfa.gz,log,txt}
+    # (prefix FLYE-${meta.id}, GUNZIP/assembly channels consume intermediates)
+    "{config.out_dir}/Assembly/FLYE/FLYE-longreads.assembly.fasta.gz",
+    "{config.out_dir}/Assembly/FLYE/FLYE-longreads.assembly_graph.gfa.gz",
+    "{config.out_dir}/Assembly/FLYE/FLYE-longreads.assembly_info.txt",
     "{config.out_dir}/Assembly/FLYE/FLYE-longreads.flye.log",
 ]
 depends_on = ["nanoplot_filtered_lr", "host_removal_lr", "filtlong_lr", "nanoq_lr", "chopper_lr", "nanolyse_lr", "porechop_lr", "porechop_abi_lr"]
-description = "Long-read assembly with Flye (upstream FLYE; mode from config.long_reads_platform)"
+description = "Long-read assembly with Flye (upstream FLYE; --meta, mode from config.long_reads_platform)"
 shell = """
 set -euo pipefail
 wd=$(pwd)
 mode="{config.long_reads_platform}"
-rm -f "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz" \\
-      "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly_info.txt" \\
-      "$wd/{config.out_dir}/Assembly/FLYE/FLYE-longreads.flye.log"
-mkdir -p "$wd/intermediates/assembly_lr/FLYE" "$wd/{config.out_dir}/Assembly/FLYE"
+outdir="$wd/intermediates/assembly_lr/FLYE"
+pub="$wd/{config.out_dir}/Assembly/FLYE"
+rm -f "$outdir/FLYE-longreads.assembly.fasta.gz" \\
+      "$outdir/FLYE-longreads.assembly_info.txt" \\
+      "$outdir/FLYE-longreads.assembly_graph.gfa.gz" \\
+      "$outdir/FLYE-longreads.assembly_graph.gv.gz" \\
+      "$outdir/FLYE-longreads.params.json" \\
+      "$pub/FLYE-longreads.assembly.fasta.gz" \\
+      "$pub/FLYE-longreads.assembly_graph.gfa.gz" \\
+      "$pub/FLYE-longreads.assembly_info.txt" \\
+      "$pub/FLYE-longreads.flye.log"
+mkdir -p "$outdir" "$pub"
 LR=""
 for cand in hostremoved filtered nanolyse trimmed; do
     if [ -s "$wd/intermediates/longread_qc/${cand}.fastq.gz" ]; then LR="$wd/intermediates/longread_qc/${cand}.fastq.gz"; break; fi
@@ -52,20 +68,41 @@ cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
 cd "$scratch"
 ln -sf "$LR" reads.fastq
-flye $mode reads.fastq --out-dir . --threads {threads}
-[ -s assembly.fasta ] || { echo "flye: missing/empty assembly.fasta" 1>&2; exit 1; }
-[ -s assembly_info.txt ] || { echo "flye: missing/empty assembly_info.txt" 1>&2; exit 1; }
-[ -s flye.log ] || { echo "flye: missing/empty flye.log" 1>&2; exit 1; }
-gzip -n -c assembly.fasta > "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz"
-mv assembly_info.txt "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly_info.txt"
-mv flye.log "$wd/{config.out_dir}/Assembly/FLYE/FLYE-longreads.flye.log"
-gzip -t "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz"
+flye $mode reads.fastq --out-dir . --threads {threads} --meta
+for f in assembly.fasta assembly_info.txt assembly_graph.gfa assembly_graph.gv flye.log params.json; do
+    [ -s "$f" ] || { echo "flye: missing/empty $f" 1>&2; exit 1; }
+done
+gzip -n -c assembly.fasta > "$outdir/FLYE-longreads.assembly.fasta.gz"
+gzip -n -c assembly_graph.gfa > "$outdir/FLYE-longreads.assembly_graph.gfa.gz"
+gzip -n -c assembly_graph.gv > "$outdir/FLYE-longreads.assembly_graph.gv.gz"
+for f in "$outdir/FLYE-longreads.assembly.fasta.gz" \\
+         "$outdir/FLYE-longreads.assembly_graph.gfa.gz" \\
+         "$outdir/FLYE-longreads.assembly_graph.gv.gz"; do
+    gzip -t "$f"
+done
+mv assembly_info.txt "$outdir/FLYE-longreads.assembly_info.txt"
+mv params.json "$outdir/FLYE-longreads.params.json"
+mv flye.log "$pub/FLYE-longreads.flye.log"
+cp "$outdir/FLYE-longreads.assembly.fasta.gz" "$pub/FLYE-longreads.assembly.fasta.gz"
+cp "$outdir/FLYE-longreads.assembly_graph.gfa.gz" "$pub/FLYE-longreads.assembly_graph.gfa.gz"
+cp "$outdir/FLYE-longreads.assembly_info.txt" "$pub/FLYE-longreads.assembly_info.txt"
+for f in "$outdir/FLYE-longreads.assembly.fasta.gz" \\
+         "$outdir/FLYE-longreads.assembly_info.txt" \\
+         "$outdir/FLYE-longreads.assembly_graph.gfa.gz" \\
+         "$outdir/FLYE-longreads.assembly_graph.gv.gz" \\
+         "$outdir/FLYE-longreads.params.json" \\
+         "$pub/FLYE-longreads.assembly.fasta.gz" \\
+         "$pub/FLYE-longreads.assembly_graph.gfa.gz" \\
+         "$pub/FLYE-longreads.assembly_info.txt" \\
+         "$pub/FLYE-longreads.flye.log"; do
+    [ -s "$f" ] || { echo "flye: missing published output $f" 1>&2; exit 1; }
+done
 """
 
 [rules.resources]
-threads = 8
-memory = "40G"
-time_limit = "48h"
+threads = 12
+memory = "72G"
+time_limit = "24h"
 
 [rules.environment]
 conda = "envs/flye.yaml"
@@ -115,9 +152,9 @@ mv metaMDBG.log "$wd/{config.out_dir}/Assembly/METAMDBG/METAMDBG-longreads.metaM
 """
 
 [rules.resources]
-threads = 8
-memory = "40G"
-time_limit = "48h"
+threads = 12
+memory = "64G"
+time_limit = "24h"
 
 [rules.environment]
 conda = "envs/metamdbg.yaml"
@@ -158,8 +195,16 @@ trap cleanup_scratch EXIT
 cd "$scratch"
 gzip -cdf "$wd/intermediates/assembly_lr/FLYE/FLYE-longreads.assembly.fasta.gz" > asm.fa
 [ -s asm.fa ] || { echo "minimap2: empty FLYE assembly" 1>&2; exit 1; }
+# minimap2 -x preset mapping mirrors upstream conf/modules.config MINIMAP2_ASSEMBLY_ALIGN.
+case "{config.long_reads_platform}" in
+    --nano-raw) MAPX="map-ont" ;;
+    --nano-hq) MAPX="lr:hq" ;;
+    --pacbio-raw) MAPX="map-pb" ;;
+    --pacbio-hifi) MAPX="map-hifi" ;;
+    *) echo "minimap2: unsupported long_reads_platform '{config.long_reads_platform}'" 1>&2; exit 1 ;;
+esac
 minimap2 -t {threads} -d asm.mmi asm.fa
-minimap2 -t {threads} -a asm.mmi "$LR" 2> map.log | samtools sort -@ {threads} -o aln.bam
+minimap2 -x "$MAPX" -t {threads} -a asm.mmi "$LR" 2> map.log | samtools sort -@ {threads} -o aln.bam
 [ -s aln.bam ] || { echo "minimap2: missing/empty alignment BAM" 1>&2; exit 1; }
 samtools quickcheck aln.bam
 samtools index aln.bam
@@ -212,8 +257,16 @@ trap cleanup_scratch EXIT
 cd "$scratch"
 gzip -cdf "$wd/intermediates/assembly_lr/METAMDBG/METAMDBG-longreads.contigs.fasta.gz" > asm.fa
 [ -s asm.fa ] || { echo "minimap2: empty METAMDBG assembly" 1>&2; exit 1; }
+# minimap2 -x preset mapping mirrors upstream conf/modules.config MINIMAP2_ASSEMBLY_ALIGN.
+case "{config.long_reads_platform}" in
+    --nano-raw) MAPX="map-ont" ;;
+    --nano-hq) MAPX="lr:hq" ;;
+    --pacbio-raw) MAPX="map-pb" ;;
+    --pacbio-hifi) MAPX="map-hifi" ;;
+    *) echo "minimap2: unsupported long_reads_platform '{config.long_reads_platform}'" 1>&2; exit 1 ;;
+esac
 minimap2 -t {threads} -d asm.mmi asm.fa
-minimap2 -t {threads} -a asm.mmi "$LR" 2> map.log | samtools sort -@ {threads} -o aln.bam
+minimap2 -x "$MAPX" -t {threads} -a asm.mmi "$LR" 2> map.log | samtools sort -@ {threads} -o aln.bam
 [ -s aln.bam ] || { echo "minimap2: missing/empty alignment BAM" 1>&2; exit 1; }
 samtools quickcheck aln.bam
 samtools index aln.bam

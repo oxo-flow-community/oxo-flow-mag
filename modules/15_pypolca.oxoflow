@@ -40,8 +40,16 @@ cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
 cd "$scratch"
 cp "$asm" asm.fa
+# minimap2 -x preset mapping mirrors upstream conf/modules.config MINIMAP2_ASSEMBLY_ALIGN.
+case "{config.long_reads_platform}" in
+    --nano-raw) MAPX="map-ont" ;;
+    --nano-hq) MAPX="lr:hq" ;;
+    --pacbio-raw) MAPX="map-pb" ;;
+    --pacbio-hifi) MAPX="map-hifi" ;;
+    *) echo "pypolca_minimap2: unsupported long_reads_platform '{config.long_reads_platform}'" 1>&2; exit 1 ;;
+esac
 minimap2 -t {threads} -d asm.mmi asm.fa
-minimap2 -t {threads} -a asm.mmi "$lr" 2> map.log | samtools sort -@ {threads} -o aln.bam
+minimap2 -x "$MAPX" -t {threads} -a asm.mmi "$lr" 2> map.log | samtools sort -@ {threads} -o aln.bam
 [ -s aln.bam ] || { echo "pypolca_minimap2: missing/empty alignment BAM for FLYE-{sample}" 1>&2; exit 1; }
 samtools quickcheck aln.bam
 samtools index aln.bam
@@ -266,8 +274,16 @@ cleanup_scratch() { rm -rf -- "$scratch"; }
 trap cleanup_scratch EXIT
 cd "$scratch"
 cp "$asm" asm.fa
+# minimap2 -x preset mapping mirrors upstream conf/modules.config MINIMAP2_ASSEMBLY_ALIGN.
+case "{config.long_reads_platform}" in
+    --nano-raw) MAPX="map-ont" ;;
+    --nano-hq) MAPX="lr:hq" ;;
+    --pacbio-raw) MAPX="map-pb" ;;
+    --pacbio-hifi) MAPX="map-hifi" ;;
+    *) echo "pypolca_minimap2: unsupported long_reads_platform '{config.long_reads_platform}'" 1>&2; exit 1 ;;
+esac
 minimap2 -t {threads} -d asm.mmi asm.fa
-minimap2 -t {threads} -a asm.mmi "$lr" 2> map.log | samtools sort -@ {threads} -o aln.bam
+minimap2 -x "$MAPX" -t {threads} -a asm.mmi "$lr" 2> map.log | samtools sort -@ {threads} -o aln.bam
 [ -s aln.bam ] || { echo "pypolca_minimap2: missing/empty alignment BAM for METAMDBG-{sample}" 1>&2; exit 1; }
 samtools quickcheck aln.bam
 samtools index aln.bam

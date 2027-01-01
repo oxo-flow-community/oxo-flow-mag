@@ -26,7 +26,7 @@ import g2_stubs as gstubs
 from audit_testlib import (
     OXO, REPO, TestFailure, assert_clean_tmp, check, clone_repo,
     make_variant, make_workdir, mutate_rule_shell, read_gz,
-    render_shells, run_shell, shell_for,
+    render_shells, run_shell, shell_for, write_genomad_flat_db,
 )
 
 TEMP_ROOTS = []
@@ -141,7 +141,7 @@ def test_prefix_globs():
     root = make_workdir(tmp)
     bstubs.install_timeout_and_bgzip(root / "stubs")
     bstubs.install_metabat2(root / "stubs")
-    write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+    write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa",
                ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n")
     write_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
              "contigName\tcontigLen\ttotalAvgDepth\nc1\t2400\t5\nc2\t2400\t5\n")
@@ -288,9 +288,25 @@ def test_longread_branch_and_qc():
             check(out.exists() and read_gz(out), "flye gzip assembly missing/empty")
             check((root / "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly_info.txt").exists(),
                   "flye assembly_info missing")
+            for rel in (
+                    "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly_graph.gfa.gz",
+                    "intermediates/assembly_lr/FLYE/FLYE-longreads.assembly_graph.gv.gz",
+                    "intermediates/assembly_lr/FLYE/FLYE-longreads.params.json",
+                    "results/Assembly/FLYE/FLYE-longreads.assembly.fasta.gz",
+                    "results/Assembly/FLYE/FLYE-longreads.assembly_graph.gfa.gz",
+                    "results/Assembly/FLYE/FLYE-longreads.assembly_info.txt",
+                    "results/Assembly/FLYE/FLYE-longreads.flye.log"):
+                f = root / rel
+                check(f.exists() and f.stat().st_size > 0, f"flye upstream output missing: {rel}")
+            args = (root / "stub_args.txt").read_text()
+            flye_lines = [ln for ln in args.splitlines() if ln.startswith("flye ")]
+            check(flye_lines and "--meta" in flye_lines[-1].split(),
+                  f"flye metagenome flag --meta missing: {flye_lines}")
         else:
             check(p.returncode != 0, "flye failure masked")
             check(not out.exists(), "flye failure published output")
+            check(not (root / "results/Assembly/FLYE/FLYE-longreads.assembly.fasta.gz").exists(),
+                  "flye failure published upstream assembly copy")
         assert_clean_tmp(root)
     # Mutation: removing strict mode masks a tool that wrote outputs then failed.
     mut_flye = flye_shell.replace("set -euo pipefail", "set +e", 1)
@@ -503,10 +519,12 @@ def test_metaeuk_genomad_cat():
           "MetaEuk zero-bin marker missing")
     assert_clean_tmp(root)
 
-    # geNomad: failure must not publish 0-byte gzip placeholders; zero-virus path
-    # publishes a header-only summary plus valid empty gzip archives.
+    # geNomad: flat download-database layout (version.txt, MMseqs DB files,
+    # taxonomy) passed directly; failure must not publish 0-byte gzip
+    # placeholders; zero-virus path publishes a header-only summary plus
+    # valid empty gzip archives.
     db = str(temp_dir("g2-genomad-db-"))
-    g = Path(db); (g / "markers").mkdir(parents=True); (g / "trained_models").mkdir()
+    g = write_genomad_flat_db(db)
     virus_repl = [("run_virus_identification = false", "run_virus_identification = true"),
                   ('genomad_db = ""', f'genomad_db = "{db}"')]
     shell, _ = shell_variant("genomad_spades", virus_repl)
@@ -518,9 +536,8 @@ def test_metaeuk_genomad_cat():
         root = make_workdir(tmp)
         gstubs.install_annotation_stubs(root / "stubs")
         write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n")
-        os.symlink(g, root / "intermediates_genomad_db_src") if False else None
-        # The rule's input is intermediates/genomad_db/db; provide markers.
-        (root / "intermediates/genomad_db/db/markers").mkdir(parents=True, exist_ok=True)
+        # The rule input is intermediates/genomad_db/db (flat download-database layout).
+        write_genomad_flat_db(root / "intermediates/genomad_db/db")
         p = run_shell(shell, root, {"GENOMAD_STUB_MODE": mode})
         outdir = root / "results/VirusIdentification/geNomad/S1"
         if expect_ok:
@@ -532,6 +549,12 @@ def test_metaeuk_genomad_cat():
                 check(gz.stat().st_size > 0, f"geNomad {label} 0-byte gzip {gz}")
                 with gzip.open(gz, "rb") as fh:
                     fh.read()
+            args = (root / "stub_args.txt").read_text()
+            db_path = str((root / "intermediates/genomad_db/db").resolve())
+            check(f"genomad end-to-end SPAdes-S1.scaffolds.fa ./ {db_path} " in args,
+                  f"geNomad {label} did not pass flat DB dir directly: {args}")
+            check("--cleanup" in args and "--min-score 0.7" in args and "--splits 1" in args,
+                  f"geNomad {label} argv missing upstream end-to-end flags: {args}")
         else:
             check(p.returncode != 0, f"geNomad {label} masked")
             check(not outdir.exists() or not list(outdir.rglob("*")),
@@ -619,7 +642,7 @@ def test_dastool():
     tmp = temp_dir("g2-das-tool-")
     root = make_workdir(tmp)
     gstubs.install_annotation_stubs(root / "stubs")
-    write_gz(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa.gz", ">c1\nACGT\n>c2\nTTTT\n")
+    write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\nACGT\n>c2\nTTTT\n")
     for b in ("MetaBAT2", "MaxBin2", "CONCOCT", "COMEBin", "MetaBinner", "SemiBin2"):
         write_file(root, f"intermediates/refinement/contig2bin/SPAdes-{b}-S1_contiglist.tsv",
                    f"{b}\tc1\n")
@@ -747,7 +770,7 @@ def test_comebin_stats_and_metabat_timeout():
         tmp = temp_dir(f"g2-comebin-{sample}-")
         root = make_workdir(tmp)
         bstubs.install_comebin(root / "stubs")
-        write_file(root, f"intermediates/assembly/SPAdes/SPAdes-{sample}.scaffolds.fa", ">c1\nACGT\n")
+        write_file(root, f"intermediates/assembly/selected/SPAdes-{sample}.fa", ">c1\nACGT\n")
         write_file(root, f"intermediates/binning/alignments/SPAdes/SPAdes-{sample}-S1.bam", "bam1")
         write_file(root, f"intermediates/binning/alignments/SPAdes/SPAdes-{sample}-S2.bam", "bam2")
         p = run_shell(sh, root)

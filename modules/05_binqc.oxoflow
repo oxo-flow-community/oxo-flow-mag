@@ -3212,9 +3212,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -3356,9 +3356,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -3500,9 +3500,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -3644,9 +3644,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -3788,9 +3788,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -3932,9 +3932,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4076,9 +4076,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4220,9 +4220,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4364,9 +4364,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4508,9 +4508,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4652,9 +4652,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"
@@ -4796,9 +4796,9 @@ done
 """
 
 [rules.resources]
-threads = 4
-memory = "16G"
-time_limit = "12h"
+threads = 6
+memory = "42G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/checkm.yaml"

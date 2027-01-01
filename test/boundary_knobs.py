@@ -161,7 +161,7 @@ def test_concoct_knob():
         try:
             root = make_workdir(tmp)
             stubs.install_knob_stubs(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGTACGT\n")
+            write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\nACGTACGT\n")
             p = run_shell(shell, root)
             check(p.returncode == 0, f"concoct cutup {label} failed: {p.stderr}")
             args = [ln for ln in (root / "stub_args.txt").read_text().splitlines()
@@ -184,7 +184,7 @@ def test_concoct_knob():
         try:
             root = make_workdir(tmp)
             stubs.install_knob_stubs(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", "")
+            write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", "")
             write_file(root, "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.zero_bins.txt", "stale\n")
             p = run_shell(shell, root)
             check(p.returncode == 0, f"concoct cutup zero-contig {label} failed: {p.stderr}")
@@ -209,7 +209,7 @@ def test_concoct_knob():
         try:
             root = make_workdir(tmp)
             stubs.install_knob_stubs(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", content)
+            write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", content)
             p = run_shell(off, root, {"CUTUP_STUB_MODE": mode})
             check(p.returncode != 0, f"concoct cutup {label} was masked as success")
             for name in ("SPAdes-CONCOCT-S1.fasta", "SPAdes-CONCOCT-S1.bed", "SPAdes-CONCOCT-S1.zero_bins.txt"):
@@ -561,7 +561,7 @@ def test_cohort_guard():
     default_guard_lines = [ln for ln in out_default.splitlines() if "cohort_samples_guard" in ln]
     check(default_guard_lines and all("[skip" in ln for ln in default_guard_lines),
           f"default plan did not skip cohort_samples_guard: {default_guard_lines}")
-    check("Plan: would run: 120" in out_default, "default plan rule count changed")
+    check("Plan: would run: 122" in out_default, "default plan rule count changed")
     bad_tmp = tempfile.mkdtemp(prefix="oxo-cohort-bad-")
     TEMP_ROOTS.append(bad_tmp)
     bad_root = make_variant(bad_tmp, [('cohort_samples = "S1 S2"', 'cohort_samples = "S3 S4"')])
@@ -640,7 +640,7 @@ def _setup_metabat2(tmp):
     root = make_workdir(tmp)
     stubs.install_timeout_and_bgzip(root / "stubs")
     stubs.install_metabat2(root / "stubs")
-    write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\n" + "ACGT" * 600 + "\n")
+    write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\n" + "ACGT" * 600 + "\n")
     write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz", "contigName\tcontigLen\ttotalAvgDepth\nc1\t2400\t5\n")
     return root
 
@@ -691,7 +691,7 @@ def test_mutations():
             root = make_workdir(tmp)
             stubs.install_timeout_and_bgzip(root / "stubs")
             stubs.install_metabat2(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+            write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa",
                        ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n")
             write_file_gz(root, "intermediates/binning/depths/SPAdes-S1-depth.txt.gz",
                           "contigName\tcontigLen\ttotalAvgDepth\nc1\t2400\t5\nc2\t2400\t5\n")
@@ -717,7 +717,7 @@ def test_mutations():
         try:
             root = make_workdir(tmp)
             stubs.install_metabinner(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+            write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa",
                        ">c1\n" + "ACGT" * 600 + "\n>c2\n" + "ACGT" * 600 + "\n")
             write_file_gz(root, "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.tsv.gz", "")
             p = run_shell(shell, root, {"METABINNER_STUB_MODE": "no_bins_duplicate"})
@@ -735,9 +735,9 @@ def test_mutations():
     # Global sort is required before cmp for both MetaBAT2 rules: per-file
     # sorted lists can interleave lexicographically across output files.
     for rule, asm_rel, depth_rel in [
-        ("metabat2_spades", "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+        ("metabat2_spades", "intermediates/assembly/selected/SPAdes-S1.fa",
          "intermediates/binning/depths/SPAdes-S1-depth.txt.gz"),
-        ("metabat2_megahit", "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa",
+        ("metabat2_megahit", "intermediates/assembly/selected/MEGAHIT-S1.fa",
          "intermediates/binning/depths/MEGAHIT-S1-depth.txt.gz"),
     ]:
         fixed_rule = shell_for(default_shells(), rule)
@@ -769,9 +769,9 @@ def test_mutations():
 
     # Global sort is required before cmp for both MetaBinner bins rules.
     for rule, asm_rel, tsv_rel in [
-        ("metabinner_bins_spades", "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+        ("metabinner_bins_spades", "intermediates/assembly/selected/SPAdes-S1.fa",
          "intermediates/binning/metabinner/S1/SPAdes-MetaBinner-S1.tsv.gz"),
-        ("metabinner_bins_megahit", "intermediates/assembly/MEGAHIT/MEGAHIT-S1.contigs.fa",
+        ("metabinner_bins_megahit", "intermediates/assembly/selected/MEGAHIT-S1.fa",
          "intermediates/binning/metabinner/S1/MEGAHIT-MetaBinner-S1.tsv.gz"),
     ]:
         fixed_rule = shell_for(default_shells(), rule)
@@ -949,7 +949,7 @@ def test_mutations():
         try:
             root = make_workdir(tmp)
             stubs.install_comebin(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGTACGT\n")
+            write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\nACGTACGT\n")
             write_file(root, "intermediates/binning/alignments/SPAdes/SPAdes-S1-S1.bam", "bam1")
             p = run_shell(shell, root, {"COMEBIN_STUB_MODE": "fail_after_output"})
             if expect_fail:
@@ -971,7 +971,7 @@ def test_mutations():
         try:
             root = make_workdir(tmp)
             stubs.install_maxbin2(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+            write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa",
                        ">c1\nACGTACGT\n>c2\nACGTACGT\n")
             write_file(root, "intermediates/binning/maxbin2_abund/SPAdes/SPAdes-S1-S1.abund", "c1\t5\n")
             p = run_shell(shell, root, {"MAXBIN_STUB_MODE": "unbinnable_rc1"})
@@ -992,7 +992,7 @@ def test_mutations():
         try:
             root = make_workdir(tmp)
             stubs.install_maxbin2(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+            write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa",
                        ">c1\nACGTACGT\n>c2\nACGTACGT\n")
             write_file(root, "intermediates/binning/maxbin2_abund/SPAdes/SPAdes-S1-S1.abund", "c1\t5\n")
             p = run_shell(shell, root, {"MAXBIN_STUB_MODE": "unbinnable_wrong_message"})
@@ -1015,7 +1015,7 @@ def test_mutations():
         try:
             root = make_workdir(tmp)
             stubs.install_maxbin2(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa",
+            write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa",
                        ">c1\nACGTACGT\n>c2\nACGTACGT\n")
             write_file(root, "intermediates/binning/maxbin2_abund/SPAdes/SPAdes-S1-S1.abund", "c1\t5\n")
             p = run_shell(shell, root, {"MAXBIN_STUB_MODE": "unbinnable_tooshort"})
@@ -1040,7 +1040,7 @@ def test_mutations():
         try:
             root = make_workdir(tmp)
             stubs.install_semibin(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGTACGT\n")
+            write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\nACGTACGT\n")
             write_file(root, "intermediates/binning/alignments/SPAdes/SPAdes-S1-S1.bam", "bam1")
             p = run_shell(shell, root, {"SEMIBIN_STUB_MODE": "zero_bins_no_log_evidence"})
             if expect_fail:
@@ -1089,7 +1089,7 @@ def test_mutations():
         try:
             root = make_workdir(tmp)
             stubs.install_seqkit_split_concoct_stubs(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n>c2\nTTTT\n")
+            write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\nACGT\n>c2\nTTTT\n")
             write_file(root, "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.csv",
                        "contig_id,cluster_id\nc1,1\nc2,2\n")
             write_file_gz(root, "results/GenomeBinning/CONCOCT/bins/1.fa.gz", b">stale\nA\n")
@@ -1121,7 +1121,7 @@ def test_mutations():
         try:
             root = make_workdir(tmp)
             stubs.install_seqkit_split_concoct_stubs(root / "stubs")
-            write_file(root, "intermediates/assembly/SPAdes/SPAdes-S1.scaffolds.fa", ">c1\nACGT\n")
+            write_file(root, "intermediates/assembly/selected/SPAdes-S1.fa", ">c1\nACGT\n")
             write_file(root, "intermediates/binning/concoct/S1/SPAdes-CONCOCT-S1.csv",
                        "contig_id,cluster_id\n")
             write_file(root, "results/GenomeBinning/CONCOCT/stats/SPAdes-CONCOCT-S1.zero_bins.txt",

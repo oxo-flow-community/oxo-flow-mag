@@ -24,18 +24,41 @@ if mode == "fail_after_output":
 def install_preprocessing_branch_stubs(bindir):
     write_sh_stub(bindir, "bbnorm.sh", r"""
 set -euo pipefail
+out=""
 out1=""
 out2=""
+in=""
+in2=""
 for a in "$@"; do
   case "$a" in
+    in=*) in="${a#in=}" ;;
+    in2=*) in2="${a#in2=}" ;;
+    out=*) out="${a#out=}" ;;
     out1=*) out1="${a#out1=}" ;;
     out2=*) out2="${a#out2=}" ;;
   esac
 done
 echo "bbnorm.sh $*" >> "${STUB_ARGS:-/dev/null}"
+if [ -n "$in" ]; then [ -s "$in" ] || exit 1; fi
+if [ -n "$in2" ]; then [ -s "$in2" ] || exit 1; fi
+if [ -n "$out" ]; then
+  if [ -n "$out1" ] || [ -n "$out2" ] || [ -n "$in2" ]; then
+    echo "bbnorm stub: single-end out= mixed with paired args" 1>&2
+    exit 2
+  fi
+else
+  if [ -z "$out1" ] || [ -z "$out2" ] || [ -z "$in" ] || [ -z "$in2" ]; then
+    echo "bbnorm stub: paired mode requires in/in2/out1/out2" 1>&2
+    exit 2
+  fi
+fi
 if [ "${BBNORM_STUB_MODE:-success}" = fail_no_output ]; then exit 1; fi
-printf '@r\nACGT\n+\nIIII\n' | gzip -n > "$out1"
-printf '@r\nTGCA\n+\nIIII\n' | gzip -n > "$out2"
+if [ -n "$out" ]; then
+  printf '@r\nACGT\n+\nIIII\n' | gzip -n > "$out"
+else
+  printf '@r\nACGT\n+\nIIII\n' | gzip -n > "$out1"
+  printf '@r\nTGCA\n+\nIIII\n' | gzip -n > "$out2"
+fi
 echo "bbnorm log"
 if [ "${BBNORM_STUB_MODE:-success}" = fail_after_output ]; then exit 1; fi
 """)
@@ -83,10 +106,10 @@ mode = os.environ.get("PYDAMAGE_STUB_MODE", "success")
 if mode == "fail_no_output":
     sys.exit(1)
 os.makedirs("pydamage_results", exist_ok=True)
-if args and args[0] == "analyze":
+if "analyze" in args:
     open("pydamage_results/pydamage_results.csv", "w").write(
         "reference,mean,std\nc1,1.0,0.2\nc2,3.0,0.4\n")
-elif args and args[0] == "filter":
+elif "filter" in args:
     open("pydamage_results/pydamage_filtered_results.csv", "w").write(
         "reference,mean,std\nc1,1.0,0.2\n")
 else:
@@ -140,14 +163,46 @@ with open(os.environ.get("STUB_ARGS", "/dev/null"), "a") as fh:
 mode = os.environ.get("BCFTOOLS_STUB_MODE", "success")
 if mode == "fail_no_output":
     sys.exit(1)
-ref = sys.stdin.buffer.read()
-try:
-    open(args[-1], "rb").read()
-except Exception:
-    pass
-sys.stdout.buffer.write(ref)
-if mode == "fail_after_output":
-    sys.exit(1)
+if not args:
+    sys.exit(2)
+sub = args[0]
+if sub == "index":
+    if "-t" not in args:
+        sys.exit(3)
+    vcf = args[-1]
+    if not os.path.isfile(vcf):
+        sys.exit(4)
+    open(vcf + ".tbi", "wb").write(b"TBI\n")
+    if mode == "fail_after_output":
+        sys.exit(1)
+elif sub == "view":
+    out = args[args.index("--output") + 1]
+    vcf = args[-1]
+    if not os.path.isfile(vcf) or not os.path.isfile(vcf + ".tbi"):
+        sys.exit(4)
+    if "-Oz" not in args or "-W=tbi" not in args:
+        sys.exit(3)
+    try:
+        body = gzip.open(vcf, "rb").read()
+    except Exception:
+        body = open(vcf, "rb").read()
+    open(out, "wb").write(gzip.compress(body, mtime=0))
+    if "-W=tbi" in args:
+        open(out + ".tbi", "wb").write(b"TBI\n")
+    if mode == "fail_after_output":
+        sys.exit(1)
+elif sub == "consensus":
+    vcf = args[-1]
+    if not os.path.isfile(vcf) or not os.path.isfile(vcf + ".tbi"):
+        sys.exit(4)
+    ref = sys.stdin.buffer.read()
+    if not ref:
+        sys.exit(4)
+    sys.stdout.buffer.write(ref)
+    if mode == "fail_after_output":
+        sys.exit(1)
+else:
+    sys.exit(2)
 """)
 
 

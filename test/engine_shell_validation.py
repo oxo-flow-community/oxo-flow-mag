@@ -78,6 +78,13 @@ VARIANTS = [
         ("\nsamples = [\"S1\", \"S2\"]\n",
          '\nsamples = ["S1", "S2", "SE1", "IL1", "S1_lane1", "S1_lane2"]\n'),
     ]),
+    # Sheet variant without bbnorm renders the unnormalized sheet assembly
+    # templates (the bbnorm variants above render their *_bbnorm twins).
+    ("sheet-plain", [
+        ("\nreads_sheet = \"\"\n", '\nreads_sheet = "test/fixtures/reads_sheet.tsv"\n'),
+        ("\nsamples = [\"S1\", \"S2\"]\n",
+         '\nsamples = ["S1", "S2", "SE1", "IL1", "S1_lane1", "S1_lane2"]\n'),
+    ]),
 ]
 
 

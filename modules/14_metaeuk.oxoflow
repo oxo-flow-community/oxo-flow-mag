@@ -5,10 +5,15 @@ description = "nf-core/mag 5.5.0 10_eukaryotic_annotation fragment"
 # oxo-flow port of nf-core/mag 5.5.0 eukaryotic gene prediction
 # (upstream METAEUK_EASYPREDICT + MMSEQS_DATABASES). Gated on a non-empty
 # config.metaeuk_db (direct FASTA/HH-suite/MMseqs database path) or
-# config.metaeuk_mmseqs_db (MMseqs database archive/directory; unpacked by
-# metaeuk_mmseqs_db_preparation). Runs on ALL bins like the shipped PROKKA
-# rules; upstream restricts to Tiara eukarya/unclassified domains when
-# --bin_domain_classification is on — documented deviation (see README).
+# config.metaeuk_mmseqs_db (local MMseqs database archive/directory copied
+# and unpacked by metaeuk_mmseqs_db_preparation; upstream's
+# `mmseqs databases <name>` download is not implemented).
+# Port deviations (see README): only MetaBAT2 bins and unbinned chunks are
+# processed (upstream runs all binner groups including unbinned, filtered to
+# Tiara eukarya/unclassified domains when --bin_domain_classification is on);
+# no domain filter is applied; config.metaeuk_db takes precedence when both
+# database settings are supplied (upstream gives metaeuk_mmseqs_db
+# precedence).
 # ---------------------------------------------------------------------------
 [[rules]]
 name = "metaeuk_mmseqs_db_preparation"
@@ -132,9 +137,9 @@ fi
 """
 
 [rules.resources]
-threads = 8
-memory = "32G"
-time_limit = "16h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/metaeuk.yaml"
@@ -215,9 +220,9 @@ fi
 """
 
 [rules.resources]
-threads = 8
-memory = "32G"
-time_limit = "16h"
+threads = 6
+memory = "36G"
+time_limit = "8h"
 
 [rules.environment]
 conda = "envs/metaeuk.yaml"

@@ -51,6 +51,8 @@ OPTIONAL_ANY_EXPECTED = {
     "spades_hybrid",
     "bin_summary",
     "multiqc",
+    "assembly_select_spades",
+    "assembly_select_megahit",
 }
 # A real, always-present anchor for each optional-any rule so the 0.38
 # planner does not mark it skipped when its producer is only in-plan.
@@ -60,6 +62,8 @@ ANCHOR_TEXT = {
     "spades_hybrid": "{config.long_reads}",
     "bin_summary": "scripts/combine_tables.py",
     "multiqc": "assets/multiqc_config.yml",
+    "assembly_select_spades": "scripts/select_assembly.sh",
+    "assembly_select_megahit": "scripts/select_assembly.sh",
 }
 
 
@@ -242,7 +246,7 @@ def static_optional_contract_at(root):
 def test_default_plan_and_engine_boundary():
     plan = assert_plan_clean(REPO, samples="first:1")
     names = run_names(plan)
-    check(len(names) == 120, f"default plan run count changed: {len(names)}")
+    check(len(names) == 122, f"default plan run count changed: {len(names)}")
     for required in (
         "spades_cohort_S1", "megahit_cohort_S1", "phix_align_cohort_S1",
         "fastqc_trimmed_cohort_S1", "ale_spades_cohort_S1", "ale_megahit_cohort_S1",
@@ -410,8 +414,10 @@ def test_custom_sheet_and_cohort_recipe():
 
 
 def test_anchor_removal_mutation_engine_038():
-    """On 0.38 (when optional_skipped is reported), removing an anchor
-    reproduces the #1667 skip; the static guard catches it on every engine."""
+    """On 0.38.0 (when optional_skipped is reported), removing an anchor
+    reproduces the #1667 skip; oxo-flow 0.38.1 fixed in-plan directory
+    producer crediting, so the same mutation must leave multiqc planned.
+    The static guard catches a missing anchor on every engine."""
     if "optional_skipped" not in g2.dryrun_plan(REPO, samples="first:1"):
         print("  (engine has no optional_skipped field; static mutation covers)")
         return
@@ -431,8 +437,14 @@ def test_anchor_removal_mutation_engine_038():
     mod.write_text(text.replace(old, "", 1))
     plan = g2.dryrun_plan(root, samples="first:1")
     skipped = {item.get("rule") for item in plan.get("optional_skipped", [])}
-    check("multiqc" in skipped,
-          f"anchor mutation did not reproduce optional-any skip: {skipped}")
+    if skipped:
+        check("multiqc" in skipped,
+              f"anchor mutation reproduced an unexpected optional-any skip: {skipped}")
+    else:
+        check("multiqc" in run_names(plan),
+              "anchor mutation removed multiqc from the plan on a fixed engine")
+        check(plan.get("runnable") is True,
+              "anchor-mutated plan is not runnable on a fixed engine")
 
 
 # ---------------------------------------------------------------------------
